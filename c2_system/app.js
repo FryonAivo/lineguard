@@ -716,6 +716,7 @@
         return `<div class="card${conf ? ' done' : ''}">
           <div class="row"><b>${d.id}: ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
           <p>${conf ? conf.properties.details.finding : d.reason}</p>
+          ${d.chosen === 'drone' ? UAV_CARD : ''}
           ${thumb}
           ${payload}
           <details><summary>Details</summary>
@@ -743,6 +744,8 @@
       if (u.gnss === 'DENIED') stEl.textContent += ' · GNSS denied';
     }
 
+    const tkd = state.find((x) => x.d.chosen === 'drone');
+    renderUavStat(u, f, tkd && tkd.d, nowMs);
     renderFeed2(u);
     updateSens(f);
 
@@ -764,6 +767,35 @@
       L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
       L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.sensor ? `<br>Sensor: ${u.sensor_why}` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
     }
+  }
+
+  // UAV status block in the T3 card: wireframe model + live stats (all from the simulator; airframe and figures assumed)
+  const UAV_CARD = `<div class="uavstat">
+    <svg class="uavmodel" viewBox="-60 -60 120 120" aria-hidden="true">
+      <g class="frame"><line x1="-36" y1="-36" x2="36" y2="36"/><line x1="36" y1="-36" x2="-36" y2="36"/><rect x="-11" y="-14" width="22" height="28" rx="5"/><path d="M-6 -14 L0 -24 L6 -14"/><circle cx="0" cy="4" r="4"/></g>
+      ${[[-36, -36], [36, -36], [36, 36], [-36, 36]].map(([x, y], i) => `<g transform="translate(${x} ${y})"><circle r="17" class="disc"/><g class="blade${i % 2 ? ' ccw' : ''}"><line x1="-15" y1="0" x2="15" y2="0"/></g></g>`).join('')}
+    </svg>
+    <div class="uavspec"><div class="uavname">LG-UAV · VTOL quadcopter <span class="sim">assumed airframe</span></div><dl id="uavkv"></dl><div class="uavfoot">Simulated. * assumed values, not a product spec.</div></div>
+  </div>`;
+  function renderUavStat(u, f, d, nowMs) {
+    const el = document.getElementById('uavkv'); if (!el || !u || !d) return;
+    const i = frames.indexOf(f), pf = i > 0 ? frames[i - 1].uav : null;
+    const gs = pf && pf.pos ? kmBetween(pf.pos, u.pos) / (stepMs / 3.6e6) : 0;
+    const air = nowMs - Date.parse(d.created) - d.drone.launch_min * 6e4;
+    const phase = u.phase === 'launching' ? 'Launching' : u.acquired ? (u.lock ? 'Tracking target' : 'Reacquiring') : (u.phase || '').startsWith('search') ? 'Searching' : 'Transit to intercept';
+    const row = (k, v, cls = '') => `<dt>${k}</dt><dd class="${cls}">${v}</dd>`;
+    el.innerHTML = [
+      row('Status', phase, u.acquired && u.lock ? 'ok' : ''),
+      row('Ground speed', u.phase === 'launching' ? '—' : `${Math.round(gs)} km/h`),
+      row('Altitude', u.phase === 'launching' ? '—' : '~300 m AGL*'),
+      row('Flight time', air > 0 ? mmss(air) : '—'),
+      row('From base', `${kmBetween(d.drone.base, u.pos).toFixed(1)} km`),
+      row(u.acquired ? 'Geolocation' : 'To intercept', u.acquired ? `±${d.drone.geolocation_sigma_m || 25} m (1σ)*` : u.intercept ? `${kmBetween(u.pos, u.intercept).toFixed(1)} km` : '—'),
+      row('Sensor', u.sensor && u.phase !== 'launching' ? SENSOR_NAME[u.sensor] || u.sensor.toUpperCase() : 'EO/IR standby'),
+      row('Navigation', u.phase === 'launching' ? 'Pre-flight' : u.gnss === 'DENIED' ? 'GNSS denied · VIO' : 'GNSS + OSNMA', u.gnss === 'DENIED' && u.phase !== 'launching' ? 'warn' : ''),
+    ].join('');
+    document.querySelector('.uavmodel')?.classList.toggle('lock', !!(u.acquired && u.lock));
+    document.querySelector('.uavmodel')?.classList.toggle('idle', u.phase === 'launching');
   }
 
   // live UAV feed: stand-in imagery styled by the active sensor (thermal / EO / LiDAR), clearly labelled
