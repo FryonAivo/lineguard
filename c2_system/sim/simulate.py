@@ -1181,12 +1181,10 @@ def run(sc, layout, mode):
             if sxy is not None:
                 k_new, old = snap_seg.get("trk"), shown.get("trk")
                 if old and k_new is not None:
-                    pth, dnet = net_path(old[0], old[1], sxy, k_new)
-                    if pth is None or dnet > 2.5 * math.dist(old[0], sxy) + 0.6:
-                        # no sensible way between the two fixes: the estimate hopped to another road, hold it
-                        sxy, k_new, pth = old[0], old[1], None
-                        snap_prev["trk"] = sxy
-                    via = [to_ll(q) for q in pth] if pth else None
+                    # the way from the last drawn point to this one; no hold: the vehicle is never frozen
+                    pth, dnet = net_path(old[0], old[1], sxy, k_new, cutoff=max(4.0, 3 * math.dist(old[0], sxy) + 1))
+                    if pth is not None and dnet <= 3 * math.dist(old[0], sxy) + 0.5:
+                        via = [to_ll(q) for q in pth]
                 shown["trk"] = (sxy, k_new)
                 spd = math.hypot(*st["v"])  # km/min
                 if spd > 0.05 and k_new is not None:
@@ -1203,7 +1201,7 @@ def run(sc, layout, mode):
             track_out = {"pos": to_ll(sxy or dxy), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
                          "heading_deg": round(math.degrees(math.atan2(st["v"][0], st["v"][1])) % 360),
                          "sigma_km": round(st["sp"], 2), "pred": preds, "path": path, "fixes": st["n"],
-                         "source": source if meas else "coasting", **({"via": [[round(x, 5), round(y, 5)] for x, y in via]} if via else {})}
+                         "source": source if meas else "coasting", **({"via": [[round(x, 5), round(y, 5)] for x, y in via]} if via else {}), **({"matched": True} if sxy is not None else {})}
 
         new_cue = [c for c in changed_to_cue if c["id"] not in tasked_cells]
         # a task stays open while its UAV is still on the target: new cue cells along the same pursuit join it

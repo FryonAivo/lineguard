@@ -1995,6 +1995,8 @@
         let s = tot * t, j = 0; while (j < seg.length - 1 && s > seg[j]) { s -= seg[j]; j++; }
         const u = seg[j] ? Math.min(1, s / seg[j]) : 0;
         o.track.pos = [v[j][0] + (v[j + 1][0] - v[j][0]) * u, v[j][1] + (v[j + 1][1] - v[j][1]) * u];
+      } else if (a.track.matched && b.track.matched) {
+        o.track.pos = t < 0.5 ? a.track.pos : b.track.pos; // a re-fix on another way: jump, never slide across forest
       }
     }
     if (a.uav && b.uav) o.uav = { ...a.uav, pos: lerpDeep(a.uav.pos, b.uav.pos, t) };
