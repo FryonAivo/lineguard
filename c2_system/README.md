@@ -52,6 +52,8 @@ Two lines of posts: one ~1.5 km from the border, a second 5 km in, shifted half 
 
 At CUE the tasking card picks the asset: at night or for a moving target a UAV, in daylight with no urgency a VHR satellite. The UAV flies from an assumed base (Malko Tarnovo, 5 min launch, 90 km/h cruise, all assumptions) with a countdown, orbits on arrival with a ~300 m camera footprint, and turns green on CONFIRMED. "Show satellite option" plays a satellite pass and drops a high-res tile over the Sentinel-2 10 m view. "Open T3 view" is a before/after slider: Sentinel-2 cloudless 2021 (EOX, real Copernicus mosaic) vs Esri World Imagery. The high-res imagery and the card thumbnail are example stand-ins, not captures of this event.
 
+UAV status in the T3 card: a black-and-white hologram of an assumed quadcopter airframe ("LG-UAV", not a real product) and live stats from the simulator: status, control mode (always AUTO here: autopilot, onboard auto-track, return-to-base; manual takeover possible), battery, speed, altitude, flight time, distances, sensor and navigation. Battery assumes 90 min endurance with linear drain and a 20 % reserve that forces return to base. At 22:45 the incident is handed to a ground patrol (scripted), the UAV is released and flies back to base on autopilot, then lands.
+
 ## Tracking, path prediction and intercept (simulated)
 
 - A constant-velocity Kalman filter tracks the localisation fixes (measurement noise from each fix's ellipse, assumed acceleration noise 0.15 km/min²).

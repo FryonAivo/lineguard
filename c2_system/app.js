@@ -525,6 +525,8 @@
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'cue', ms: e.ms, last: e.ms, at, sev: 'critical', status: 'active', posts: [], title: `CUE: ${d.asset} tasked`, note: d.reason || '' });
         const j = ALERTS.filter((x) => x.kind === 'jam' && e.ms - x.ms <= 20 * 60e3 && kmBetween(x.at, at) <= 15).pop();
         if (j) { j.sev = 'high'; j.note = 'Escalated to CUE'; }
+      } else if (p.type === 'confirmation' && d.result === 'RELEASED') {
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'clear', ms: e.ms, last: e.ms, at, sev: 'info', status: 'active', posts: [], title: 'Situation cleared: UAV returning to base', note: d.finding || '' });
       } else if (p.type === 'confirmation' && d.result === 'CONFIRMED') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'confirm', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: 'T3 confirmed: hostile vehicle', note: d.finding || '' });
       } else if (p.type === 'bft' && d.kind === 'unknown_near_friendly') {
@@ -737,11 +739,11 @@
     }
     const stEl = document.getElementById('tkstatus');
     if (stEl && u) {
-      stEl.textContent = u.acquired ? (u.lock ? (u.confirmed ? 'Confirmed, auto-tracking' : 'Auto-tracking, operator to confirm') : 'Lock lost, reacquiring')
+      stEl.textContent = u.landed ? 'Released, UAV landed' : u.rtb ? 'Released, UAV returning to base' : u.acquired ? (u.lock ? (u.confirmed ? 'Confirmed, auto-tracking' : 'Auto-tracking, operator to confirm') : 'Lock lost, reacquiring')
         : u.phase === 'launching' ? 'Launching'
         : u.phase.startsWith('searching') ? 'Searching corridor'
         : u.intercept_eta ? `Intercept in ${mmss(Date.parse(u.intercept_eta) - nowMs)}` : 'Searching';
-      if (u.gnss === 'DENIED') stEl.textContent += ' · GNSS denied';
+      if (u.gnss === 'DENIED' && u.phase !== 'launching' && !u.landed) stEl.textContent += ' · GNSS denied';
     }
 
     const tkd = state.find((x) => x.d.chosen === 'drone');
@@ -764,38 +766,99 @@
           .bindTooltip(`Intercept point on the predicted path<br>±${u.intercept_r_km} km (2σ), retargeted ${u.retargets}×`).addTo(droneLayer);
       }
       const col = C.friend;
-      L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
+      if (!u.rtb) L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
       L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.sensor ? `<br>Sensor: ${u.sensor_why}` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
     }
   }
 
   // UAV status block in the T3 card: wireframe model + live stats (all from the simulator; airframe and figures assumed)
   const UAV_CARD = `<div class="uavstat">
-    <svg class="uavmodel" viewBox="-60 -60 120 120" aria-hidden="true">
-      <g class="frame"><line x1="-36" y1="-36" x2="36" y2="36"/><line x1="36" y1="-36" x2="-36" y2="36"/><rect x="-11" y="-14" width="22" height="28" rx="5"/><path d="M-6 -14 L0 -24 L6 -14"/><circle cx="0" cy="4" r="4"/></g>
-      ${[[-36, -36], [36, -36], [36, 36], [-36, 36]].map(([x, y], i) => `<g transform="translate(${x} ${y})"><circle r="17" class="disc"/><g class="blade${i % 2 ? ' ccw' : ''}"><line x1="-15" y1="0" x2="15" y2="0"/></g></g>`).join('')}
-    </svg>
+    <div class="holo"><canvas class="uavmodel" width="480" height="220"></canvas><span class="hololbl">HOLO · LG-UAV</span></div>
     <div class="uavspec"><div class="uavname">LG-UAV · VTOL quadcopter <span class="sim">assumed airframe</span></div><dl id="uavkv"></dl><div class="uavfoot">Simulated. * assumed values, not a product spec.</div></div>
   </div>`;
+  // Holographic black-and-white wireframe of the quadcopter, rotating on a canvas (no WebGL needed).
+  const HOLO = { lock: false, idle: false, landed: false, raf: 0 };
+  function holoLoop(ts) {
+    HOLO.raf = 0;
+    const cv = document.querySelector('canvas.uavmodel');
+    if (!cv) return;
+    HOLO.raf = requestAnimationFrame(holoLoop);
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height, t = ts / 1000;
+    g.clearRect(0, 0, W, H);
+    const yaw = t * 0.6, pitch = 0.55 + 0.06 * Math.sin(t * 0.7), S = H / 19, cx = W / 2, cy = H / 2 + H / 9;
+    const bob = HOLO.landed ? 0 : Math.sin(t * 1.8) * 0.25;
+    const P = ([x, y, z]) => { // y up; rotate about y (yaw) then x (pitch), simple perspective
+      const x1 = x * Math.cos(yaw) - z * Math.sin(yaw), z1 = x * Math.sin(yaw) + z * Math.cos(yaw);
+      const y2 = (y + bob) * Math.cos(pitch) - z1 * Math.sin(pitch), z2 = (y + bob) * Math.sin(pitch) + z1 * Math.cos(pitch);
+      const k = 1 / (1 + z2 * 0.035);
+      return [cx + x1 * S * k, cy - y2 * S * k];
+    };
+    const flick = 0.82 + 0.18 * Math.sin(t * 23) * Math.sin(t * 7.1);
+    const base = HOLO.lock ? 1 : 0.8;
+    g.lineCap = 'round';
+    const seg = (pts, a = 1, w = 1.4, close = false) => {
+      g.beginPath(); pts.map(P).forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); if (close) g.closePath();
+      g.strokeStyle = `rgba(255,255,255,${(a * base * flick).toFixed(3)})`; g.lineWidth = w; g.stroke();
+    };
+    const ring = (c, r, y, n = 28) => Array.from({ length: n + 1 }, (_, k) => [c[0] + r * Math.cos(k / n * 2 * Math.PI), y, c[1] + r * Math.sin(k / n * 2 * Math.PI)]);
+    g.shadowColor = 'rgba(255,255,255,0.9)'; g.shadowBlur = 8;
+    // ground grid + shadow disc
+    for (let k = -3; k <= 3; k++) { seg([[k * 3, -4.5, -9], [k * 3, -4.5, 9]], 0.12, 1); seg([[-9, -4.5, k * 3], [9, -4.5, k * 3]], 0.12, 1); }
+    seg(ring([0, 0], 6.5, -4.5, 40), 0.25, 1);
+    // body: octagonal hull, top and bottom rings joined
+    const hull = (y, r) => Array.from({ length: 9 }, (_, k) => [r * Math.cos((k / 8) * 2 * Math.PI + Math.PI / 8), y, 1.3 * r * Math.sin((k / 8) * 2 * Math.PI + Math.PI / 8)]);
+    const top = hull(0.9, 1.6), mid = hull(0, 2.1), bot = hull(-0.8, 1.5);
+    seg(top, 1, 1.6); seg(mid, 1, 1.6); seg(bot, 0.9, 1.4);
+    for (let k = 0; k < 8; k++) { seg([top[k], mid[k], bot[k]], 0.55, 1); }
+    seg([[0, 0.3, 2.7], [0, 0.6, 3.6], [0.5, 0.2, 2.6]], 0.9, 1.3); // nose
+    // arms, motors, rotors
+    const tips = [[4.8, 4.8], [-4.8, 4.8], [-4.8, -4.8], [4.8, -4.8]];
+    tips.forEach(([x, z], k) => {
+      seg([[x * 0.3, 0.3, z * 0.3], [x, 0.5, z]], 1, 2.2);
+      seg([[x * 0.3, -0.1, z * 0.3], [x, 0.1, z]], 0.35, 1);
+      seg(ring([x, z], 0.45, 0.5, 10), 0.9, 1.2); seg(ring([x, z], 0.45, 1.1, 10), 0.9, 1.2);
+      seg(ring([x, z], 2.6, 1.3, 32), 0.28, 1); // rotor disc
+      const sp = (HOLO.idle || HOLO.landed ? t * 1.5 : t * 26) * (k % 2 ? -1 : 1) + k;
+      seg([[x + 2.5 * Math.cos(sp), 1.3, z + 2.5 * Math.sin(sp)], [x - 2.5 * Math.cos(sp), 1.3, z - 2.5 * Math.sin(sp)]], 1, 1.8);
+      seg([[x, -0.8, z], [x * 1.05, -2.2, z * 1.05]], 0.5, 1); // legs
+    });
+    seg([[-3.4, -2.2, 3.4], [3.4, -2.2, 3.4]], 0.4, 1); seg([[-3.4, -2.2, -3.4], [3.4, -2.2, -3.4]], 0.4, 1);
+    // gimbal ball + view cone to the ground
+    seg(ring([0, 0.6], 0.8, -1.2, 14), 1, 1.3);
+    if (!HOLO.landed) { const a = HOLO.lock ? 0.55 : 0.2; [[-2.2, -2.2], [2.2, -2.2], [2.2, 2.2], [-2.2, 2.2]].forEach(([x, z]) => seg([[0, -1.3, 0.6], [x, -4.5, z + 0.6]], a, 1)); seg([[-2.2, -4.5, -1.6], [2.2, -4.5, -1.6], [2.2, -4.5, 2.8], [-2.2, -4.5, 2.8]], a, 1, true); }
+    g.shadowBlur = 0;
+    // scanlines + sweep
+    g.fillStyle = 'rgba(0,0,0,0.28)'; for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
+    const sy = ((t * 60) % (H + 40)) - 20; const gr = g.createLinearGradient(0, sy - 20, 0, sy + 20);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.10)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, sy - 20, W, 40);
+  }
   function renderUavStat(u, f, d, nowMs) {
     const el = document.getElementById('uavkv'); if (!el || !u || !d) return;
+    if (!HOLO.raf) HOLO.raf = requestAnimationFrame(holoLoop);
     const i = frames.indexOf(f), pf = i > 0 ? frames[i - 1].uav : null;
     const gs = pf && pf.pos ? kmBetween(pf.pos, u.pos) / (stepMs / 3.6e6) : 0;
-    const air = nowMs - Date.parse(d.created) - d.drone.launch_min * 6e4;
-    const phase = u.phase === 'launching' ? 'Launching' : u.acquired ? (u.lock ? 'Tracking target' : 'Reacquiring') : (u.phase || '').startsWith('search') ? 'Searching' : 'Transit to intercept';
+    const air = u.air_min != null ? u.air_min * 6e4 : nowMs - Date.parse(d.created) - d.drone.launch_min * 6e4;
+    const phase = u.landed ? 'Landed at base' : u.rtb ? 'Returning to base' : u.phase === 'launching' ? 'Launching' : u.acquired ? (u.lock ? 'Tracking target' : 'Reacquiring') : (u.phase || '').startsWith('search') ? 'Searching' : 'Transit to intercept';
+    const ctrl = u.landed ? 'AUTO · on ground' : u.rtb ? 'AUTO · return-to-base' : u.phase === 'launching' ? 'AUTO · launch sequence' : u.acquired ? 'AUTO · onboard auto-track' : 'AUTO · autopilot to intercept';
+    const bp = u.battery_pct ?? 100, bcls = bp <= 20 ? 'bad' : bp <= 40 ? 'warn' : '';
+    const batt = `<span class="batt ${bcls}"><i style="width:${bp}%"></i></span>${bp}%*`;
+    const ground = u.phase === 'launching' || u.landed;
     const row = (k, v, cls = '') => `<dt>${k}</dt><dd class="${cls}">${v}</dd>`;
     el.innerHTML = [
-      row('Status', phase, u.acquired && u.lock ? 'ok' : ''),
-      row('Ground speed', u.phase === 'launching' ? '—' : `${Math.round(gs)} km/h`),
-      row('Altitude', u.phase === 'launching' ? '—' : '~300 m AGL*'),
+      row('Status', phase, u.acquired && u.lock && !u.rtb ? 'ok' : ''),
+      row('Control', `${ctrl} <span class="sub">· manual takeover available</span>`),
+      row('Battery', batt, bcls),
+      row('Ground speed', ground ? '—' : `${Math.round(gs)} km/h`),
+      row('Altitude', ground ? '—' : '~300 m AGL*'),
       row('Flight time', air > 0 ? mmss(air) : '—'),
       row('From base', `${kmBetween(d.drone.base, u.pos).toFixed(1)} km`),
-      row(u.acquired ? 'Geolocation' : 'To intercept', u.acquired ? `±${d.drone.geolocation_sigma_m || 25} m (1σ)*` : u.intercept ? `${kmBetween(u.pos, u.intercept).toFixed(1)} km` : '—'),
-      row('Sensor', u.sensor && u.phase !== 'launching' ? SENSOR_NAME[u.sensor] || u.sensor.toUpperCase() : 'EO/IR standby'),
-      row('Navigation', u.phase === 'launching' ? 'Pre-flight' : u.gnss === 'DENIED' ? 'GNSS denied · VIO' : 'GNSS + OSNMA', u.gnss === 'DENIED' && u.phase !== 'launching' ? 'warn' : ''),
+      u.rtb ? row('ETA base', u.landed ? 'landed' : `${Math.max(1, Math.round(kmBetween(d.drone.base, u.pos) / d.drone.cruise_kmh * 60))} min`)
+        : row(u.acquired ? 'Geolocation' : 'To intercept', u.acquired ? `±${d.drone.geolocation_sigma_m || 25} m (1σ)*` : u.intercept ? `${kmBetween(u.pos, u.intercept).toFixed(1)} km` : '—'),
+      row('Sensor', u.sensor && !ground && !u.rtb ? SENSOR_NAME[u.sensor] || u.sensor.toUpperCase() : 'EO/IR standby'),
+      row('Navigation', ground ? 'Pre-flight / on ground' : u.gnss === 'DENIED' ? 'GNSS denied · VIO' : 'GNSS + OSNMA', u.gnss === 'DENIED' && !ground ? 'warn' : ''),
     ].join('');
-    document.querySelector('.uavmodel')?.classList.toggle('lock', !!(u.acquired && u.lock));
-    document.querySelector('.uavmodel')?.classList.toggle('idle', u.phase === 'launching');
+    Object.assign(HOLO, { lock: !!(u.acquired && u.lock && !u.rtb), idle: u.phase === 'launching', landed: !!u.landed });
   }
 
   // live UAV feed: stand-in imagery styled by the active sensor (thermal / EO / LiDAR), clearly labelled
@@ -805,7 +868,7 @@
     const el = document.getElementById('uavfeed');
     document.querySelectorAll('.payload li').forEach((li) => li.classList.toggle('on', !!u && li.dataset.s === u.sensor));
     if (!el) return;
-    const show = u && (u.acquired || (u.phase || '').startsWith('search'));
+    const show = u && !u.rtb && (u.acquired || (u.phase || '').startsWith('search'));
     const key = show ? `${u.sensor}:${u.lock}:${u.acquired ? 1 : 0}` : '';
     if (key === feedKey) return;
     feedKey = key;
@@ -1048,7 +1111,7 @@
       m3.addLayer({ id: 'uavmast', type: 'fill-extrusion', source: 'uavmast', paint: { 'fill-extrusion-color': C.friend, 'fill-extrusion-base': 0, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.6 } });
       // sensor footprint on the ground under the drone, then the quadcopter itself (body, arms, rotors, nose)
       m3.addLayer({ id: 'uavfoot', type: 'fill', source: 'uavfoot', paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'o'] } });
-      m3.addLayer({ id: 'uavbody', type: 'fill-extrusion', source: 'uavbody', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.97 } });
+      m3.addLayer({ id: 'uavbody', type: 'fill-extrusion', source: 'uavbody', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.82 } });
       m3ready = true;
       sync3dImagery();
       IMG.onChange(sync3dImagery);
@@ -1076,7 +1139,7 @@
     const P = (x, y) => { const c = Math.cos(uavHdg), s_ = Math.sin(uavHdg); return [lon + (x * c + y * s_) * QC * mx, lat + (-x * s_ + y * c) * QC * my]; }; // x right, y forward (metres before scale)
     const poly = (pts, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[...pts.map(([x, y]) => P(x, y)), P(pts[0][0], pts[0][1])]] } });
     const circ = (cx, cy, r, n = 18) => Array.from({ length: n }, (_, k) => [cx + r * Math.cos((k / n) * 2 * Math.PI), cy + r * Math.sin((k / n) * 2 * Math.PI)]);
-    const lock = u.acquired && u.lock, col = lock ? '#7dffb0' : C.friend, dark = '#1b2a33';
+    const lock = u.acquired && u.lock, col = lock ? '#ffffff' : '#d9dde0', dark = '#8c9296'; // black-and-white hologram look
     const out = [];
     const A = 5.2, w = 0.45; // arm length and half-width (m, before scale)
     [45, 135, 225, 315].forEach((deg) => {
@@ -1088,7 +1151,7 @@
     });
     out.push(poly(circ(0, 0, 1.9, 8), { c: col, b: base, h: base + 18 })); // body
     out.push(poly([[-0.8, 1.6], [0, 3.6], [0.8, 1.6]], { c: '#ffffff', b: base + 8, h: base + 18 })); // nose / heading
-    out.push(poly(circ(0, -0.2, 0.9, 10), { c: lock ? '#7dffb0' : '#ff4d40', b: base - 6, h: base })); // gimbal camera under the body
+    out.push(poly(circ(0, -0.2, 0.9, 10), { c: lock ? '#ffffff' : '#5a5f63', b: base - 6, h: base })); // gimbal camera under the body
     return out;
   }
   function uavFootprint(u) {
@@ -1165,7 +1228,7 @@
     last3 = f;
     if (!m3 || !m3ready || document.getElementById('map3d').hidden) return;
     mirror3d();
-    const flying = f.uav && f.uav.phase !== 'launching' && map.hasLayer(droneLayer);
+    const flying = f.uav && f.uav.phase !== 'launching' && !f.uav.landed && map.hasLayer(droneLayer);
     // square footprint of side m metres around a point, for the extrusions
     const sq = ([lon, lat], m, props) => { const dy = m / 2 / 111320, dx = dy / Math.cos(lat * Math.PI / 180); return { type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]]] } }; };
     m3.getSource('uavmast').setData(fc(flying ? [sq(f.uav.pos, 18, { h: UAV_AGL * UAV_VIS })] : []));

@@ -233,6 +233,10 @@
         "reason": "vehicle under tree canopy (scripted to show fallback to ground posts)"
       },
       "operator_confirm_min": 1,
+      "endurance_min": 90,
+      "reserve_pct": 20,
+      "release": {"at": "22:45", "reason": "ground patrol on scene and the incident handed over (scripted)"},
+      "endurance_note": "ASSUMED: 90 min battery endurance, linear drain, automatic return to base at 20% reserve or when the operator releases the UAV.",
       "payload": {
         "comment": "ASSUMED payload of a small border-patrol UAV; figures are demo assumptions, not a product spec.",
         "eo": {

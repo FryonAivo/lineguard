@@ -550,16 +550,15 @@ body.noaside .leaflet-right { right: calc(var(--gap) + 34px) !important; }
 @media (min-width: 901px) { body.noaside footer { width: min(1200px, calc(100vw - 2 * (var(--gap) * 2 + 112px))) !important; } }
 
 /* T3 card: UAV model + live stats */
-.uavstat { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; padding: 8px; border: 1px solid rgba(120, 200, 255, .18); background: rgba(10, 20, 28, .45); }
-.uavmodel { width: 84px; height: 84px; flex-shrink: 0; }
-.uavmodel line, .uavmodel rect, .uavmodel path, .uavmodel circle { fill: none; stroke: #5fc8ff; stroke-width: 2.2; stroke-linecap: round; }
-.uavmodel .disc { stroke-opacity: .35; stroke-dasharray: 3 4; }
-.uavmodel .blade line { stroke: #e6f6ff; stroke-width: 2.6; }
-.uavmodel .blade { animation: uavspin .25s linear infinite; }
-.uavmodel .blade.ccw { animation-direction: reverse; }
-.uavmodel.idle .blade { animation-duration: 1.6s; }
-.uavmodel.lock line, .uavmodel.lock rect, .uavmodel.lock path, .uavmodel.lock circle { stroke: #7dffb0; }
-@keyframes uavspin { to { transform: rotate(360deg); } }
+.uavstat { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 8px; border: 1px solid rgba(120, 200, 255, .18); background: rgba(10, 20, 28, .45); }
+.holo { position: relative; width: 100%; background: radial-gradient(circle at 50% 62%, rgba(255,255,255,.10), rgba(0,0,0,.55) 70%); border: 1px solid rgba(255,255,255,.14); overflow: hidden; }
+.holo::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 0 85%, rgba(255,255,255,.06)); pointer-events: none; }
+.uavmodel { width: 100%; height: auto; aspect-ratio: 480 / 220; display: block; filter: grayscale(1) contrast(1.1); }
+.hololbl { position: absolute; left: 6px; bottom: 4px; font-size: 9px; letter-spacing: .12em; color: rgba(255,255,255,.55); }
+.batt { display: inline-block; width: 34px; height: 8px; border: 1px solid currentColor; margin-right: 5px; vertical-align: -1px; position: relative; }
+.batt i { position: absolute; left: 1px; top: 1px; bottom: 1px; max-width: calc(100% - 2px); background: currentColor; }
+#uavkv dd.bad { color: #ff5a4f; }
+#uavkv .sub { font-size: 9.5px; color: var(--muted); }
 .uavspec { flex: 1; min-width: 0; }
 .uavname { font-size: 12px; font-weight: 600; letter-spacing: .04em; margin-bottom: 4px; }
 .uavname .sim { font-weight: 400; color: var(--muted); font-size: 10px; margin-left: 4px; }
@@ -569,3 +568,4 @@ body.noaside .leaflet-right { right: calc(var(--gap) + 34px) !important; }
 #uavkv dd.ok { color: #7dffb0; }
 #uavkv dd.warn { color: #ffb347; }
 .uavfoot { margin-top: 4px; font-size: 10px; color: var(--muted); }
+#uavkv .sub { display: block; }
