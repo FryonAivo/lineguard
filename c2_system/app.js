@@ -1367,6 +1367,7 @@
     const c = map.getCenter();
     m3 = new maplibregl.Map({
       container: 'map3d', center: focus3d(), zoom: Math.max(11, map.getZoom() + 1), pitch: 68, bearing: -20, maxPitch: 80,
+      fadeDuration: 0, pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), // cap the render resolution on HiDPI screens
       maxBounds: [[map.options.maxBounds.getWest(), map.options.maxBounds.getSouth()], [map.options.maxBounds.getEast(), map.options.maxBounds.getNorth()]],
       attributionControl: { compact: true },
       style: {
@@ -1408,11 +1409,14 @@
     // 'style.load' instead of 'load': overlays appear at once, without waiting for every tile (OpenTopoMap is slow).
     m3.once('style.load', () => {
       const add = (id, data) => m3.addSource(id, { type: 'geojson', data });
-      ['vfill', 'vline', 'vdash', 'vdot', 'uavbody', 'uavmast', 'uavfoot'].forEach((id) => add(id, fc([])));
-      m3.addLayer({ id: 'vfill', type: 'fill', source: 'vfill', paint: { 'fill-color': ['get', 'fc'], 'fill-opacity': ['get', 'fo'] } });
-      m3.addLayer({ id: 'vline', type: 'line', source: 'vline', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'] } });
-      m3.addLayer({ id: 'vdash', type: 'line', source: 'vdash', paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'], 'line-dasharray': [2, 2] } });
-      m3.addLayer({ id: 'vdot', type: 'circle', source: 'vdot', paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'fc'], 'circle-opacity': ['get', 'fo'], 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': ['get', 'w'], 'circle-stroke-opacity': ['get', 'o'] } });
+      ['uavbody', 'uavmast', 'uavfoot'].forEach((id) => add(id, fc([])));
+      ['s', 'c', 'v'].forEach((t) => {
+        ['fill', 'line', 'dash', 'dot'].forEach((k) => add(t + k, fc([])));
+        m3.addLayer({ id: t + 'fill', type: 'fill', source: t + 'fill', paint: { 'fill-color': ['get', 'fc'], 'fill-opacity': ['get', 'fo'] } });
+        m3.addLayer({ id: t + 'line', type: 'line', source: t + 'line', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'] } });
+        m3.addLayer({ id: t + 'dash', type: 'line', source: t + 'dash', paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'], 'line-dasharray': [2, 2] } });
+        m3.addLayer({ id: t + 'dot', type: 'circle', source: t + 'dot', paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'fc'], 'circle-opacity': ['get', 'fo'], 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': ['get', 'w'], 'circle-stroke-opacity': ['get', 'o'] } });
+      });
       // UAV: a mast up to the flight altitude and the airframe as a floating block
       m3.addLayer({ id: 'uavmast', type: 'fill-extrusion', source: 'uavmast', paint: { 'fill-extrusion-color': C.friend, 'fill-extrusion-base': 0, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.6 } });
       // sensor footprint on the ground under the drone, then the quadcopter itself (body, arms, rotors, nose)
@@ -1471,16 +1475,21 @@
   // The 3D view mirrors the 2D overlays one to one: every vector layer currently on the 2D map (same
   // layer toggles, same styles) is converted to MapLibre lines, fills and dots, and every 2D symbol
   // marker becomes a DOM marker with the same SVG and label. So any feature added in 2D shows in 3D.
-  const MIRROR = () => [allBordersLayer, aoiLayer, priorLayer, cellLayer, borderLayer, t1Layer, t1RealLayer, kpLayer, ctxLayer, locLayer,
-    taskLayer, rayLayer, predLayer, rfLayer, postLayer, friendLayer, droneLayer, satLayer];
-  const m3markers = new Map();
+  // 3D mirroring in three tiers so each frame only re-sends what actually moves:
+  // static (once, and when overlays are toggled), per simulation step, and per animation frame
+  const MIRROR_TIERS = () => ({
+    s: [allBordersLayer, aoiLayer, priorLayer, borderLayer, t1Layer, t1RealLayer, ctxLayer, fleetLayer],
+    c: [cellLayer, kpLayer, taskLayer, rfLayer, postLayer, satLayer],
+    v: [locLayer, rayLayer, predLayer, friendLayer, droneLayer],
+  });
   const ringOf = (ll, r) => { const out = []; for (let i = 0; i <= 48; i++) { const t = (i / 48) * 2 * Math.PI; out.push([ll.lng + (r * Math.sin(t)) / (111320 * Math.cos(ll.lat * Math.PI / 180)), ll.lat + (r * Math.cos(t)) / 111320]); } return out; };
   const toC = (lls) => lls.map((p) => [p.lng, p.lat]);
   const tipText = (l) => { const t = l.getTooltip && l.getTooltip(); if (!t) return ''; const c = t.getContent(); const d = document.createElement('div'); d.innerHTML = typeof c === 'string' ? c.replace(/<br\s*\/?>/g, ' · ') : ''; return d.textContent; };
-  function mirror3d() {
+  const m3mk = { s: new Map(), c: new Map(), v: new Map() };
+  function mirror3d(tier) {
     const fills = [], lines = [], dashes = [], dots = [], mks = new Map();
     const lineFeat = (coords, o) => {
-      if (o.stroke === false || !coords.length) return;
+      if (o.stroke === false || !coords.length || o.weight === 0 || o.opacity === 0) return;
       (o.dashArray ? dashes : lines).push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { c: o.color || '#3388ff', w: Math.max(0.5, o.weight ?? 3), o: o.opacity ?? 1 } });
     };
     const polyFeat = (rings, o) => {
@@ -1509,12 +1518,13 @@
         if (L.LineUtil.isFlat(lls)) lineFeat(toC(lls), o); else lls.forEach((part) => lineFeat(toC(part), o));
       }
     };
-    MIRROR().forEach((g) => { if (g && map.hasLayer(g)) walk(g); });
-    m3.getSource('vfill').setData(fc(fills));
-    m3.getSource('vline').setData(fc(lines));
-    m3.getSource('vdash').setData(fc(dashes));
-    m3.getSource('vdot').setData(fc(dots));
+    MIRROR_TIERS()[tier].forEach((g) => { if (g && map.hasLayer(g)) walk(g); });
+    m3.getSource(tier + 'fill').setData(fc(fills));
+    m3.getSource(tier + 'line').setData(fc(lines));
+    m3.getSource(tier + 'dash').setData(fc(dashes));
+    m3.getSource(tier + 'dot').setData(fc(dots));
     // DOM markers with the same symbols as 2D
+    const m3markers = m3mk[tier];
     for (const [id, x] of m3markers) if (!mks.has(id)) { x.marker.remove(); m3markers.delete(id); }
     for (const [id, x] of mks) {
       let cur = m3markers.get(id);
@@ -1525,15 +1535,18 @@
         m3markers.set(id, cur);
       }
       if (cur.html !== x.html) { cur.el.innerHTML = x.html; cur.el.style.width = `${x.size[0]}px`; cur.el.style.height = `${x.size[1]}px`; cur.html = x.html; }
-      cur.marker.setLngLat([x.ll.lng, x.ll.lat]);
-      cur.el.style.opacity = x.op;
-      cur.el.title = x.title;
+      if (cur.lng !== x.ll.lng || cur.lat !== x.ll.lat) { cur.marker.setLngLat([x.ll.lng, x.ll.lat]); cur.lng = x.ll.lng; cur.lat = x.ll.lat; }
+      if (cur.op !== x.op) { cur.el.style.opacity = x.op; cur.op = x.op; }
+      if (cur.title !== x.title) { cur.el.title = x.title; cur.title = x.title; }
     }
   }
-  function update3d(f) {
+  // tiers: 'all' (entering 3D, overlay toggles), 'step' (a new simulation step), 'motion' (animation frame)
+  function update3d(f, what = 'all') {
     last3 = f;
     if (!m3 || !m3ready || document.getElementById('map3d').hidden) return;
-    mirror3d();
+    if (what === 'all') mirror3d('s');
+    if (what !== 'motion') mirror3d('c');
+    mirror3d('v');
     const flying = f.uav && f.uav.phase !== 'launching' && !f.uav.landed && map.hasLayer(droneLayer);
     // square footprint of side m metres around a point, for the extrusions
     const sq = ([lon, lat], m, props) => { const dy = m / 2 / 111320, dx = dy / Math.cos(lat * Math.PI / 180); return { type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]]] } }; };
@@ -1567,8 +1580,7 @@
   });
   function teardown3d() {
     if (!m3) return;
-    m3markers.forEach((x) => x.marker.remove());
-    m3markers.clear();
+    Object.values(m3mk).forEach((m) => { m.forEach((x) => x.marker.remove()); m.clear(); });
     m3.remove();
     m3 = null; m3ready = false;
   }
@@ -1682,6 +1694,7 @@
     renderFeed(nowMs, flash);
     if (!liveOn) renderAlerts(nowMs);
     renderCards(nowMs, f);
+    update3d(f, 'step');
     renderSky(f);
     fleetNow = { ms: nowMs, f }; renderFleet();
     updateKnownPaths(nowMs);
@@ -1712,7 +1725,7 @@
   let motionTs = 0;
   function smoothTo(ms, ts) {
     // throttle: ~30 fps in 2D, ~15 fps in 3D (the 3D mirror is heavier)
-    const gap = document.body.classList.contains('is3d') ? 66 : 33;
+    const gap = 33; // ~30 updates/s; the map itself still renders camera moves at full frame rate
     if (ts - motionTs < gap) return;
     motionTs = ts;
     const x = (ms - t0) / stepMs, i = Math.max(0, Math.min(frames.length - 1, Math.floor(x)));
@@ -1758,7 +1771,7 @@
     renderTrack(f);
     renderFriendlies(f);
     if (partial) renderDrone(f.uav);
-    update3d(f);
+    if (partial) update3d(f, 'motion');
   }
 
   // -------------------------------------------------------- playback ---
