@@ -292,7 +292,7 @@
     {
       "id": "A1",
       "label": "Smuggling vehicle (main event)",
-      "speed_kmh": 27.0,
+      "speed_kmh": 27.2,
       "depart": "21:40",
       "route": [
         [
@@ -344,20 +344,88 @@
           53.19372
         ],
         [
-          23.86947,
-          53.19439
+          23.87533,
+          53.19342
         ],
         [
-          23.85934,
-          53.19442
+          23.87257,
+          53.19184
         ],
         [
-          23.85515,
-          53.19481
+          23.87108,
+          53.19306
         ],
         [
-          23.85561,
-          53.19951
+          23.86971,
+          53.19302
+        ],
+        [
+          23.86935,
+          53.19335
+        ],
+        [
+          23.86855,
+          53.1935
+        ],
+        [
+          23.86659,
+          53.19462
+        ],
+        [
+          23.86464,
+          53.19488
+        ],
+        [
+          23.86335,
+          53.19532
+        ],
+        [
+          23.86324,
+          53.19556
+        ],
+        [
+          23.8637,
+          53.1958
+        ],
+        [
+          23.8636,
+          53.19597
+        ],
+        [
+          23.86195,
+          53.19727
+        ],
+        [
+          23.86294,
+          53.19783
+        ],
+        [
+          23.862,
+          53.19888
+        ],
+        [
+          23.86258,
+          53.19938
+        ],
+        [
+          23.86291,
+          53.20034
+        ],
+        [
+          23.86219,
+          53.2013
+        ],
+        [
+          23.86125,
+          53.20191
+        ],
+        [
+          23.86135,
+          53.20294
+        ],
+        [
+          23.85636,
+          53.20332
         ],
         [
           23.85631,
@@ -645,7 +713,7 @@
         ]
       ],
       "speed_drawn_kmh": 20,
-      "route_note": "Routed over OpenStreetMap ways and Sentinel-2 detected tracks (smuggler profile: prefers forest tracks and minor roads); 1.1 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
+      "route_note": "Routed over OpenStreetMap ways and Sentinel-2 detected tracks (smuggler profile: prefers forest tracks and minor roads); 0.3 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
     },
     {
       "id": "A2",

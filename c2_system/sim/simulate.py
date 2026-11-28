@@ -532,6 +532,13 @@ def run(sc, layout, mode):
     # Sentinel-2 linear clearings. A ground vehicle is drawn on the nearest way (within 250 m) instead of
     # wherever the constant-velocity filter puts it, which on a winding forest track cuts the bends.
     road_segs = []
+    try:  # the whole field's ways once (every tracked jammer, not only the scripted actors' corridors)
+        import route_actors
+        _r = json.load(open(os.path.join(OUT, site["id"], "aoi.geojson")))
+        _r = (_r["features"][0]["geometry"] if "features" in _r else _r.get("geometry", _r))["coordinates"][0]
+        route_actors.fetch((min(p[0] for p in _r), min(p[1] for p in _r), max(p[0] for p in _r), max(p[1] for p in _r)), f"{site['id']}_field_v2")
+    except SystemExit:
+        print("  field road network unavailable; matching to the actor corridors only")
     for fn in glob.glob(os.path.expanduser(f"~/.cache/lineguard/osm/{site['id']}_*.json")):
         for el in json.load(open(fn)).get("elements", []):
             g = [to_xy([q["lon"], q["lat"]]) for q in el.get("geometry", [])]
@@ -543,16 +550,45 @@ def run(sc, layout, mode):
                 ring = [to_xy(v) for v in f["geometry"]["coordinates"][0]]
                 road_segs.append(max(((u, v) for u in ring for v in ring), key=lambda uv: math.dist(*uv)))
 
-    def snap_road(xy, within=0.25):
-        best, bp = within, None
-        for a, b in road_segs:
-            if abs(a[0] - xy[0]) > 1.5 and abs(b[0] - xy[0]) > 1.5:
-                continue
+    seg_grid = {}  # 1 km cells (x/y are km) -> segment indices, so matching stays fast on big fields
+    for k, (a_, b_) in enumerate(road_segs):
+        n_ = max(1, int(math.dist(a_, b_)))
+        for q in range(n_ + 1):
+            px, py = a_[0] + (b_[0] - a_[0]) * q / n_, a_[1] + (b_[1] - a_[1]) * q / n_
+            seg_grid.setdefault((int(math.floor(px)), int(math.floor(py))), set()).add(k)
+    snap_prev = {}
+    _aoi = json.load(open(os.path.join(OUT, site["id"], "aoi.geojson")))
+    _aoi = (_aoi["features"][0]["geometry"] if "features" in _aoi else _aoi.get("geometry", _aoi))["coordinates"][0]
+
+    def in_land(p):
+        x, y, c = p[0], p[1], False
+        for i in range(len(_aoi)):
+            (xi, yi), (xj, yj) = _aoi[i][:2], _aoi[i - 1][:2]
+            if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+                c = not c
+        return c
+
+    def snap_road(xy, within=1.5, key="trk"):
+        # map-matching: nearest point on a way, with a pull towards the previous matched point so a rough
+        # estimate does not hop between parallel roads; a land vehicle is never drawn off the road network
+        prev = snap_prev.get(key)
+        best, bp = float("inf"), None
+        cx, cy = int(math.floor(xy[0])), int(math.floor(xy[1]))
+        cand = set()
+        for i in range(cx - 2, cx + 3):
+            for j in range(cy - 2, cy + 3):
+                cand.update(seg_grid.get((i, j), ()))
+        for k in cand:
+            a, b = road_segs[k]
             dx, dy = b[0] - a[0], b[1] - a[1]; L2 = dx * dx + dy * dy
             u = max(0.0, min(1.0, ((xy[0] - a[0]) * dx + (xy[1] - a[1]) * dy) / L2)) if L2 else 0.0
             p = (a[0] + u * dx, a[1] + u * dy); d = math.dist(p, xy)
-            if d < best:
-                best, bp = d, p
+            if d > within:
+                continue
+            c = d + (0.6 * math.dist(p, prev) if prev else 0.0)
+            if c < best:
+                best, bp = c, p
+        snap_prev[key] = bp
         return bp
     uav = None    # predictive UAV
     naive = None  # comparison: UAV sent to the fix at CUE time and held there
@@ -1046,7 +1082,9 @@ def run(sc, layout, mode):
             # displayed position: the UAV's own fix while it is locked (the filter lags on bends), else the
             # filter; a land vehicle is then matched to the nearest way
             dxy = to_xy([meas["lon"], meas["lat"]]) if source == "uav" and meas else st["xy"]
-            sxy = snap_road(dxy) if road_segs else None
+            # a boat at sea (outside the land AOI on the coast field) is not map-matched
+            at_sea = site["id"] == "blacksea" and not in_land(to_ll(dxy))
+            sxy = snap_road(dxy) if road_segs and not at_sea else None
             track_out = {"pos": to_ll(sxy or dxy), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
                          "heading_deg": round(math.degrees(math.atan2(st["v"][0], st["v"][1])) % 360),
                          "sigma_km": round(st["sp"], 2), "pred": preds, "path": path, "fixes": st["n"],

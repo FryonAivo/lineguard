@@ -104,8 +104,8 @@
           41.975
         ],
         [
-          27.72721,
-          41.97773
+          27.72716,
+          41.97772
         ],
         [
           27.72669,
@@ -480,9 +480,29 @@
     {
       "id": "A1",
       "label": "Smuggling vehicle (main event)",
-      "speed_kmh": 32.2,
+      "speed_kmh": 40.7,
       "depart": "21:40",
       "route": [
+        [
+          27.75563,
+          41.91595
+        ],
+        [
+          27.7565,
+          41.91684
+        ],
+        [
+          27.75799,
+          41.91747
+        ],
+        [
+          27.75814,
+          41.91769
+        ],
+        [
+          27.75809,
+          41.91793
+        ],
         [
           27.7563,
           41.91873
@@ -496,24 +516,28 @@
           41.92128
         ],
         [
-          27.75549,
-          41.9216
+          27.75584,
+          41.92147
         ],
         [
           27.75391,
           41.92184
         ],
         [
-          27.75041,
-          41.92349
+          27.75172,
+          41.92275
         ],
         [
-          27.74852,
-          41.92361
+          27.75073,
+          41.9234
         ],
         [
-          27.74817,
-          41.92329
+          27.74881,
+          41.92363
+        ],
+        [
+          27.7483,
+          41.9235
         ],
         [
           27.74796,
@@ -828,8 +852,8 @@
           41.975
         ],
         [
-          27.72721,
-          41.97773
+          27.72716,
+          41.97772
         ],
         [
           27.72669,
@@ -1221,7 +1245,7 @@
         ]
       ],
       "speed_drawn_kmh": 20,
-      "route_note": "Routed over OpenStreetMap ways and Sentinel-2 detected tracks (smuggler profile: prefers forest tracks and minor roads); 2.5 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
+      "route_note": "Routed over OpenStreetMap ways (car profile: prefers proper roads); 2.5 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
     },
     {
       "id": "A2",

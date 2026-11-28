@@ -16,10 +16,10 @@ import heapq, json, math, os, sys, time, urllib.parse, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.expanduser("~/.cache/lineguard/osm")
 API = "https://overpass-api.de/api/interpreter"
-KINDS = "track|unclassified|tertiary|residential|service|secondary|primary|tertiary_link|secondary_link"
+KINDS = "path|bridleway|track|unclassified|tertiary|residential|service|secondary|primary|tertiary_link|secondary_link"
 COST = {  # relative cost per km by road class: smuggler vs ordinary car
-    "smuggler": {"track": 1.0, "unclassified": 1.1, "service": 1.3, "tertiary": 1.6, "residential": 2.2, "secondary": 2.5, "primary": 3.5},
-    "car": {"track": 1.8, "unclassified": 1.2, "service": 1.5, "tertiary": 1.0, "residential": 1.3, "secondary": 0.9, "primary": 0.9},
+    "smuggler": {"path": 1.8, "bridleway": 1.6, "track": 1.0, "unclassified": 1.1, "service": 1.3, "tertiary": 1.6, "residential": 2.2, "secondary": 2.5, "primary": 3.5},
+    "car": {"path": 8.0, "bridleway": 8.0, "track": 1.8, "unclassified": 1.2, "service": 1.5, "tertiary": 1.0, "residential": 1.3, "secondary": 0.9, "primary": 0.9},
 }
 
 
@@ -177,7 +177,7 @@ def route_actor(fid, a):
     pts = [tuple(p) for p in drawn]
     w, e = min(p[0] for p in pts) - 0.05, max(p[0] for p in pts) + 0.05
     s, n = min(p[1] for p in pts) - 0.04, max(p[1] for p in pts) + 0.04
-    osm = fetch((w, s, e, n), f"{fid}_{a['id']}")
+    osm = fetch((w, s, e, n), f"{fid}_{a['id']}_v2")
     profile = "car" if a.get("speed_kmh", 20) >= 40 else "smuggler"
     G = graph(osm, profile, pts if profile == "smuggler" else None)  # an ordinary car just takes the roads
     if not G:
