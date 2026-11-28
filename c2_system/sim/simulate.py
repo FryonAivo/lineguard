@@ -278,6 +278,9 @@ def mat_add(A, B, sgn=1):
     return [[a + sgn * b for a, b in zip(ra, rb)] for ra, rb in zip(A, B)]
 
 
+GATE_KM = 3.0  # a fix further than this (and 4 sigma) from the track starts a new track
+
+
 class Tracker:
     """Constant-velocity Kalman filter on localisation fixes (km, minutes).
 
@@ -318,6 +321,11 @@ class Tracker:
             return
         H = [[1, 0, 0, 0], [0, 1, 0, 0]]
         S = mat_add(mat_mul(mat_mul(H, self.P), mat_T(H)), [[r, 0], [0, r]])
+        # gate: a fix far outside the track's uncertainty is a different emitter (another incident):
+        # start a new track instead of dragging this one across the map at hundreds of km/h
+        if math.hypot(z[0] - self.x[0][0], z[1] - self.x[1][0]) > max(GATE_KM, 4 * math.sqrt((S[0][0] + S[1][1]) / 2)):
+            self.x = None
+            return self.step(now_min, fix)
         det = S[0][0] * S[1][1] - S[0][1] * S[1][0]
         Si = [[S[1][1] / det, -S[0][1] / det], [-S[1][0] / det, S[0][0] / det]]
         K = mat_mul(mat_mul(self.P, mat_T(H)), Si)
@@ -529,143 +537,115 @@ def run(sc, layout, mode):
     tasked_cells = set()
     tracker = Tracker()
     tracks_xy = [[to_xy(p) for p in ch["line"]] for ch in sc["t1_changes"]]
-    # Road map for map-matching the displayed track: OSM ways (cached by route_actors.py) and the real
-    # Sentinel-2 linear clearings. A ground vehicle is drawn on the nearest way (within 250 m) instead of
-    # wherever the constant-velocity filter puts it, which on a winding forest track cuts the bends.
-    road_segs = []
     try:  # the whole field's ways once (every tracked jammer, not only the scripted actors' corridors)
         import route_actors
         _r = json.load(open(os.path.join(OUT, site["id"], "aoi.geojson")))
         _r = (_r["features"][0]["geometry"] if "features" in _r else _r.get("geometry", _r))["coordinates"][0]
         route_actors.fetch((min(p[0] for p in _r), min(p[1] for p in _r), max(p[0] for p in _r), max(p[1] for p in _r)), f"{site['id']}_field_v2")
     except SystemExit:
-        print("  field road network unavailable; matching to the actor corridors only")
-    for fn in glob.glob(os.path.expanduser(f"~/.cache/lineguard/osm/{site['id']}_*.json")):
-        for el in json.load(open(fn)).get("elements", []):
-            g = [to_xy([q["lon"], q["lat"]]) for q in el.get("geometry", [])]
-            road_segs += list(zip(g, g[1:]))
-    kp = os.path.join(OUT, site["id"], "known_paths.geojson")
-    if os.path.exists(kp):  # documented illegal crossing channels (incident history) are ways too
-        for f in json.load(open(kp))["features"]:
-            pr = f["properties"]
-            if pr.get("kind") == "jamming" and not pr.get("valid_from") and f["geometry"]["type"] == "LineString":
-                g = [to_xy(c) for c in f["geometry"]["coordinates"]]
-                road_segs += list(zip(g, g[1:]))
-    t1r = os.path.join(OUT, site["id"], "t1_real.geojson")
-    if os.path.exists(t1r):
-        for f in json.load(open(t1r))["features"]:
-            if f["properties"].get("details", {}).get("linear"):
-                ring = [to_xy(v) for v in f["geometry"]["coordinates"][0]]
-                road_segs.append(max(((u, v) for u in ring for v in ring), key=lambda uv: math.dist(*uv)))
+        print("  field road network unavailable; using the actor corridors only")
+    import roadnet
+    sea_test = roadnet.sea_test(site["id"])
 
-    seg_grid = {}  # 1 km cells (x/y are km) -> segment indices, so matching stays fast on big fields
-    for k, (a_, b_) in enumerate(road_segs):
-        n_ = max(1, int(math.dist(a_, b_)))
-        for q in range(n_ + 1):
-            px, py = a_[0] + (b_[0] - a_[0]) * q / n_, a_[1] + (b_[1] - a_[1]) * q / n_
-            seg_grid.setdefault((int(math.floor(px)), int(math.floor(py))), set()).add(k)
-    snap_prev = {}
-    _aoi = json.load(open(os.path.join(OUT, site["id"], "aoi.geojson")))
-    _aoi = (_aoi["features"][0]["geometry"] if "features" in _aoi else _aoi.get("geometry", _aoi))["coordinates"][0]
-
-    def in_land(p):
-        x, y, c = p[0], p[1], False
-        for i in range(len(_aoi)):
-            (xi, yi), (xj, yj) = _aoi[i][:2], _aoi[i - 1][:2]
-            if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
-                c = not c
-        return c
-
-    def snap_road(xy, within=1.5, key="trk"):
-        # map-matching: nearest point on a way, with a pull towards the previous matched point so a rough
-        # estimate does not hop between parallel roads; a land vehicle is never drawn off the road network
-        prev = snap_prev.get(key)
-        best, bp, bk = float("inf"), None, None
-        cx, cy = int(math.floor(xy[0])), int(math.floor(xy[1]))
-        cand = set()
-        for i in range(cx - 2, cx + 3):
-            for j in range(cy - 2, cy + 3):
-                cand.update(seg_grid.get((i, j), ()))
-        for k in cand:
-            a, b = road_segs[k]
-            dx, dy = b[0] - a[0], b[1] - a[1]; L2 = dx * dx + dy * dy
-            u = max(0.0, min(1.0, ((xy[0] - a[0]) * dx + (xy[1] - a[1]) * dy) / L2)) if L2 else 0.0
-            p = (a[0] + u * dx, a[1] + u * dy); d = math.dist(p, xy)
-            if d > within:
-                continue
-            c = d + (0.6 * math.dist(p, prev) if prev else 0.0)
-            if c < best:
-                best, bp, bk = c, p, k
-        snap_prev[key] = bp
-        snap_seg[key] = bk if bp else None
-        return bp
-
-    # ---- the road network as a graph, so the drawn vehicle moves ALONG ways between samples and its
-    # predicted path follows them too (nothing is ever drawn across forest)
-    nkey = lambda p: (round(p[0], 4), round(p[1], 4))
-    NET = {}
-    for a_, b_ in road_segs:
-        ka, kb = nkey(a_), nkey(b_)
-        if ka == kb:
+    # ---- Road-network tracker for the DRAWN vehicle. The Kalman filter (or the UAV fix) gives a position
+    # estimate every step; the drawn vehicle is a point ON the network (OSM ways, documented illegal channels,
+    # S2-detected tracks) that moves along it, at most VMAX per step, to the reachable point nearest the
+    # estimate. So it never leaves the ways, never jumps across forest and never freezes while the estimate
+    # moves. The way it drove is emitted as "via" so the map animates along it between samples.
+    # the SAME network the scenario routes were built on (roadnet.py), here in km coordinates
+    _ll_net = roadnet.build(site["id"])
+    _xy = {n: tuple(round(c, 5) for c in to_xy(n)) for n in _ll_net}
+    NET = {_xy[u]: {_xy[v]: L for v, (L, _k) in nb.items()} for u, nb in _ll_net.items()}
+    del _ll_net, _xy
+    comp, comp_size = {}, {}  # connected pieces of the network; the drawn vehicle is placed on big ones only
+    for n0 in NET:
+        if n0 in comp:
             continue
-        d_ = math.dist(a_, b_)
-        NET.setdefault(ka, {})[kb] = d_; NET.setdefault(kb, {})[ka] = d_
-    node_grid = {}
-    for n_ in NET:
-        node_grid.setdefault((int(n_[0] // 0.5), int(n_[1] // 0.5)), []).append(n_)
-    for n_ in list(NET):  # dead ends (channel and S2 track ends, unconnected OSM stubs) join the nearest way node
-        if len(NET[n_]) > 1:
-            continue
-        gx, gy = int(n_[0] // 0.5), int(n_[1] // 0.5)
-        near = [m for i in (-1, 0, 1) for j in (-1, 0, 1) for m in node_grid.get((gx + i, gy + j), ()) if m != n_ and m not in NET[n_]]
-        if near:
-            m = min(near, key=lambda m: math.dist(m, n_))
-            if math.dist(m, n_) <= 0.4:
-                d_ = math.dist(m, n_)
-                NET[n_][m] = d_; NET[m][n_] = d_
+        stack, members = [n0], []
+        comp[n0] = n0
+        while stack:
+            u = stack.pop(); members.append(u)
+            for v in NET[u]:
+                if v not in comp:
+                    comp[v] = n0; stack.append(v)
+        comp_size[n0] = len(members)
+    edge_grid = {}  # 0.5 km cells -> edges (u, v), for locating a point on the network
+    for u in NET:
+        for v in NET[u]:
+            if u < v:
+                n_ = max(1, int(math.dist(u, v) / 0.5))
+                for q in range(n_ + 1):
+                    x_, y_ = u[0] + (v[0] - u[0]) * q / n_, u[1] + (v[1] - u[1]) * q / n_
+                    edge_grid.setdefault((int(x_ // 0.5), int(y_ // 0.5)), set()).add((u, v))
 
-    def net_path(p0, k0, p1, k1, cutoff=4.0):
-        """Shortest way from p0 (on segment k0) to p1 (on segment k1), as xy points; None if not within cutoff."""
-        if k0 == k1:
-            return [p0, p1], math.dist(p0, p1)
-        a0, b0 = (nkey(q) for q in road_segs[k0]); a1, b1 = (nkey(q) for q in road_segs[k1])
-        goal = {a1: math.dist(a1, p1), b1: math.dist(b1, p1)}
+    def proj(p, u, v):
+        dx, dy = v[0] - u[0], v[1] - u[1]; L2 = dx * dx + dy * dy
+        f_ = max(0.0, min(1.0, ((p[0] - u[0]) * dx + (p[1] - u[1]) * dy) / L2)) if L2 else 0.0
+        return (u[0] + f_ * dx, u[1] + f_ * dy)
+
+    def net_locate(p, within=1.5):
+        """Nearest point on the network to p (within `within` km): (point, (u, v)) or None."""
+        gx, gy, r = int(p[0] // 0.5), int(p[1] // 0.5), int(within // 0.5) + 1
+        best = None
+        for i in range(-r, r + 1):
+            for j in range(-r, r + 1):
+                for u, v in edge_grid.get((gx + i, gy + j), ()):
+                    if comp_size[comp[u]] < 100:  # isolated stubs: the vehicle could not drive on from there
+                        continue
+                    q = proj(p, u, v); d_ = math.dist(q, p)
+                    if d_ <= within and (best is None or d_ < best[0]):
+                        best = (d_, q, (u, v))
+        return (best[1], best[2]) if best else None
+
+    def net_step(state, est, reach):
+        """Move the drawn point along the network, at most `reach` km, to the reachable point nearest `est`.
+        Returns (new state, path driven as xy points)."""
+        p0, (u0, v0) = state
+        best = (math.dist(p0, est), 0.0, p0, (u0, v0), [p0])  # staying put is always allowed
+        # along the current edge
+        q = proj(est, u0, v0)
+        if math.dist(p0, q) <= reach:
+            best = min(best, (math.dist(q, est), math.dist(p0, q), q, (u0, v0), [p0, q]), key=lambda b_: (b_[0], b_[1]))
         dist_, prev_, pq = {}, {}, []
-        for n_ in (a0, b0):
-            if n_ in NET:
-                dist_[n_] = math.dist(p0, n_); heapq.heappush(pq, (dist_[n_], n_))
-        best_, end_ = float("inf"), None
+        for n_ in (u0, v0):
+            d_ = math.dist(p0, n_)
+            if d_ <= reach:
+                dist_[n_] = d_; heapq.heappush(pq, (d_, n_))
         while pq:
             d_, u = heapq.heappop(pq)
-            if d_ > dist_.get(u, 1e9) or d_ > cutoff or d_ >= best_:
+            if d_ > dist_.get(u, 1e9):
                 continue
-            if u in goal and d_ + goal[u] < best_:
-                best_, end_ = d_ + goal[u], u
             for v, w in NET.get(u, {}).items():
+                # the best point on edge u-v that is still within reach
+                q = proj(est, u, v); dq = math.dist(u, q)
+                if d_ + dq > reach:
+                    f_ = (reach - d_) / w if w else 0
+                    q = (u[0] + (v[0] - u[0]) * f_, u[1] + (v[1] - u[1]) * f_); dq = reach - d_
+                cand = (math.dist(q, est), d_ + dq)
+                if cand < best[:2]:
+                    chain_ = [u]
+                    while chain_[-1] in prev_:
+                        chain_.append(prev_[chain_[-1]])
+                    best = (cand[0], cand[1], q, (u, v), [p0] + chain_[::-1] + [q])
                 nd = d_ + w
-                if nd < dist_.get(v, 1e9):
+                if nd <= reach and nd < dist_.get(v, 1e9):
                     dist_[v], prev_[v] = nd, u; heapq.heappush(pq, (nd, v))
-        if end_ is None:
-            return None, None
-        chain_ = [end_]
-        while chain_[-1] in prev_:
-            chain_.append(prev_[chain_[-1]])
-        return [p0] + chain_[::-1] + [p1], best_
+        return (best[2], best[3]), best[4]
 
-    def net_walk(p0, k0, heading, km_):
-        """Follow the ways from p0 for km_ along the heading (the most straight-ahead way at each junction)."""
-        a0, b0 = (nkey(q) for q in road_segs[k0])
+    def net_walk(state, heading, km_):
+        """Follow the network ahead for km_ (straightest way at each junction): the predicted path."""
+        p0, (u0, v0) = state
         hx, hy = math.sin(heading), math.cos(heading)
-        u = max((a0, b0), key=lambda n_: (n_[0] - p0[0]) * hx + (n_[1] - p0[1]) * hy)
-        pts_, left, prev_n, cur = [p0], km_, None, p0
-        for _ in range(400):
+        u = max((u0, v0), key=lambda n_: (n_[0] - p0[0]) * hx + (n_[1] - p0[1]) * hy)
+        pts_, left, cur, prev_n = [p0], km_, p0, None
+        for _ in range(500):
             step = math.dist(cur, u)
             if step >= left:
                 f_ = left / step if step else 0
                 pts_.append((cur[0] + (u[0] - cur[0]) * f_, cur[1] + (u[1] - cur[1]) * f_)); return pts_
             left -= step; pts_.append(u)
-            dx_, dy_ = u[0] - cur[0], u[1] - cur[1]; nrm = math.hypot(dx_, dy_) or 1
-            hx, hy = dx_ / nrm, dy_ / nrm
+            if step > 1e-9:
+                hx, hy = (u[0] - cur[0]) / step, (u[1] - cur[1]) / step
             opts = [v for v in NET.get(u, {}) if v != cur and v != prev_n] or [v for v in NET.get(u, {}) if v != cur]
             if not opts:
                 return pts_
@@ -681,7 +661,8 @@ def run(sc, layout, mode):
                 return (a_[0] + (b_[0] - a_[0]) * f_, a_[1] + (b_[1] - a_[1]) * f_)
             s_ -= d_
         return pts_[-1]
-    snap_seg, shown = {}, {}
+    VMAX_KMPM = 100 / 60  # the drawn vehicle never moves faster than 100 km/h along the ways
+    drawn = {"state": None, "gen": None, "stuck": 0}
     uav = None    # predictive UAV
     naive = None  # comparison: UAV sent to the fix at CUE time and held there
     retargets = 0
@@ -1175,29 +1156,33 @@ def run(sc, layout, mode):
             # filter; a land vehicle is then matched to the nearest way
             dxy = to_xy([meas["lon"], meas["lat"]]) if source == "uav" and meas else st["xy"]
             # a boat at sea (outside the land AOI on the coast field) is not map-matched
-            at_sea = site["id"] == "blacksea" and not in_land(to_ll(dxy))
-            sxy = snap_road(dxy) if road_segs and not at_sea else None
-            via = None
-            if sxy is not None:
-                k_new, old = snap_seg.get("trk"), shown.get("trk")
-                if old and k_new is not None:
-                    # the way from the last drawn point to this one; no hold: the vehicle is never frozen
-                    pth, dnet = net_path(old[0], old[1], sxy, k_new, cutoff=max(4.0, 3 * math.dist(old[0], sxy) + 1))
-                    if pth is not None and dnet <= 3 * math.dist(old[0], sxy) + 0.5:
+            # at sea = seaward of the (coarse, +/- 0.5 km) coastline AND no way within 300 m
+            at_sea = sea_test(to_ll(dxy)) and net_locate(dxy, 0.3) is None
+            sxy, via = None, None
+            if NET and not at_sea:
+                stt = drawn["state"]
+                reach = VMAX_KMPM * sc["step_s"] / 60 + 0.2
+                if stt is not None and drawn["gen"] == st["gen"] and drawn["stuck"] < 2:
+                    stt, pth = net_step(stt, dxy, reach)
+                    if len(pth) > 1 and math.dist(pth[0], pth[-1]) > 1e-6:
                         via = [to_ll(q) for q in pth]
-                shown["trk"] = (sxy, k_new)
-                spd = math.hypot(*st["v"])  # km/min
-                if spd > 0.05 and k_new is not None:
-                    walk = net_walk(sxy, k_new, math.atan2(st["v"][0], st["v"][1]), spd * 15)
+                    # no way on towards an estimate that keeps away: the network here is cut off, re-place
+                    moved = sum(math.dist(p_, q_) for p_, q_ in zip(pth, pth[1:]))
+                    drawn["stuck"] = drawn["stuck"] + 1 if moved < 0.02 and math.dist(stt[0], dxy) > 0.6 else 0
+                else:  # a new track (another incident), or stuck: place it afresh on the network
+                    drawn["stuck"] = 0
+                    loc_ = net_locate(dxy)
+                    stt = (loc_[0], loc_[1]) if loc_ else None
+                drawn["state"], drawn["gen"] = stt, st["gen"]
+                if stt is not None:
+                    sxy = stt[0]
+                    spd = math.hypot(*st["v"])  # km/min
+                    walk = net_walk(stt, math.atan2(st["v"][0], st["v"][1]), spd * 15) if spd > 0.05 else [sxy]
                     path = [to_ll(along(walk, spd * tau)) for tau in range(0, 16)]
                     for q in preds:
                         q["pos"] = path[q["t_min"]]; q["how"] = "road"
-                else:  # stopped (or no way to follow): it stays where it is on the way
-                    path = [to_ll(sxy)] * 16
-                    for q in preds:
-                        q["pos"] = path[0]; q["how"] = "road"
             else:
-                shown.pop("trk", None)
+                drawn["state"] = None
             track_out = {"pos": to_ll(sxy or dxy), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
                          "heading_deg": round(math.degrees(math.atan2(st["v"][0], st["v"][1])) % 360),
                          "sigma_km": round(st["sp"], 2), "pred": preds, "path": path, "fixes": st["n"],
