@@ -95,7 +95,7 @@
     <canvas id="tlc" aria-label="Timeline: click to seek, scroll to zoom, drag to pan" title="Click to seek · scroll to zoom · drag to pan"></canvas>
     <div id="tlhint" aria-live="polite"></div>
   </div>
-  <select id="speed" aria-label="Playback speed">
+  <select id="speed" autocomplete="off" aria-label="Playback speed">
     <option value="15">15×</option>
     <option value="30">30×</option>
     <option value="60" selected>60×</option>
@@ -103,8 +103,8 @@
   </select>
   <div class="dvr">
     <button id="golive" class="livebadge" title="Jump to the live edge">● LIVE</button>
-    <input id="gotime" type="datetime-local" step="60" aria-label="Go to date and time" title="Go to a date and time">
-    <select id="archive" aria-label="Recordings" title="Recorded nights and archived incidents"></select>
+    <input id="gotime" autocomplete="off" type="datetime-local" step="60" aria-label="Go to date and time" title="Go to a date and time">
+    <select id="archive" autocomplete="off" aria-label="Recordings" title="Recorded nights and archived incidents"></select>
   </div>
   <div class="jumps">
     <button data-jump="21:44">Main event</button>
