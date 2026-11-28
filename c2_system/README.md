@@ -1,0 +1,40 @@
+# Lineguard C2 mock-up (Strandzha)
+
+Single-page map dashboard that plays back a precomputed, seeded scenario.
+
+```bash
+./serve.sh          # from the repo root; serves on 0.0.0.0:8080
+```
+
+Open `http://<fedora-ip>:8080` from any machine on the LAN. Re-generate the data after editing the scenario:
+
+```bash
+python3 c2_system/sim/simulate.py
+```
+
+## What is real and what is simulated
+
+| Layer | Status |
+| --- | --- |
+| BG–TR border line | Real (Natural Earth 10 m, public domain) |
+| T1 change (new forest track, Day −10) | **Placeholder geometry**. Replace `t1_changes` in the scenario with Sentinel-1/2 change polygons from CDSE |
+| T2 posts, readings, localisation | Simulated |
+| T3 tasking and result | Simulated; the "T3 view" is Esri basemap imagery, not a capture |
+
+## Model (all in `sim/scenario_strandzha.json`)
+
+- Path loss: `PL(d) = 36.4 + 10·2.7·log10(d/1 m)` dB at E1/L1, shadowing σ = 3 dB. Exponent and jammer EIRP (1 W) are assumptions.
+- C/N0 under jamming: `1/(1/CN0 + J/(C·Q·Rc))`, Q = 1.5, Rc = 1.023 Mcps, C = −128 dBm. Lock lost below 28 dB-Hz → OSNMA `NO_DATA`.
+- jamInd: linear map of interference power, −110 dBm → 0, −80 dBm → 255.
+- Spoofing: post is captured when spoofer power > C + 3 dB → OSNMA `FAIL`, position drift grows.
+- Localisation: RSSI least-squares grid search with unknown EIRP, non-detecting posts as constraints, 2σ ellipse. Rough.
+- Fusion: `score = strength × agreement × (0.3 + 0.7 × prior)`; WATCH ≥ 0.2, CUE ≥ 0.5; 15 min half-life. CUE creates one T3 tasking; the result (CONFIRMED) adds +0.1 to the cell prior.
+- T3 time-to-eyes (18 min) is a demo assumption, not a sourced figure.
+
+## Scenario beats
+
+1. Day −10: T1 change, new track 4.5 km north of the border east of Malko Tarnovo → corridor cells get prior 0.85.
+2. Day 0 21:40: vehicle departs from the Turkish side along that track; drone link 21:41, jammer on 21:47, spoofer 21:57–22:01.
+3. Posts P12/P13 light up, localisation tightens, corridor cells hit CUE at 21:56 → T3 tasking → CONFIRMED 22:14.
+4. 22:50: single-post false positive at P05 → no escalation.
+5. 23:00: same jammer type on a car in the west (low-prior area) → WATCH only. That is why T1 matters.

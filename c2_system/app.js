@@ -1,0 +1,290 @@
+/* Lineguard C2 mock-up: plays back data/timeline.json produced by sim/simulate.py */
+(async function () {
+  const load = (p) => fetch(p).then((r) => r.json());
+  const [border, posts, grid, t1, TL] = await Promise.all([
+    load('data/border.geojson'), load('data/posts.geojson'), load('data/grid.geojson'),
+    load('data/t1.geojson'), load('data/timeline.json'),
+  ]);
+
+  const STATE_COLOR = { WATCH: '#ffc83d', CUE: '#ff5a4f', CONFIRMED: '#c77dff', CLEARED: '#3ccf7a' };
+  const frames = TL.frames;
+  const t0 = Date.parse(frames[0].t);
+  const stepMs = TL.meta.step_s * 1000;
+  const hhmm = (iso) => iso.slice(11, 16);
+  const frameAt = (hm) => Math.max(0, frames.findIndex((f) => hhmm(f.t) >= hm));
+
+  // ---------------------------------------------------------------- map ---
+  const map = L.map('map', { preferCanvas: true, zoomControl: true }).setView([42.0, 27.5], 10);
+  const bases = {
+    'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri World Imagery', maxZoom: 18 }),
+    'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }),
+    'Topo': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap, SRTM, © OpenTopoMap', maxZoom: 17 }),
+  };
+  bases['Satellite (Esri)'].addTo(map);
+
+  const borderLayer = L.geoJSON(border, { style: { color: '#e8e8e8', weight: 2, dashArray: '6 4' } })
+    .bindTooltip('BG–TR border (Natural Earth 10 m, real)');
+
+  const priorLayer = L.geoJSON(grid, {
+    style: (f) => ({ stroke: false, fillColor: '#4fb3ff', fillOpacity: Math.max(0, (f.properties.prior - 0.1)) * 0.55 }),
+  });
+
+  const cellById = {};
+  const cellLayer = L.geoJSON(grid, {
+    style: () => ({ weight: 0.4, color: '#2a3642', opacity: 0.5, fillOpacity: 0 }),
+    onEachFeature: (f, l) => { cellById[f.properties.id] = l; l.feature = f; },
+  });
+
+  const t1Layer = L.layerGroup();
+  t1.features.forEach((f) => {
+    const ll = f.geometry.coordinates.map(([x, y]) => [y, x]);
+    L.polyline(ll, { color: '#4fb3ff', weight: 9, opacity: 0.25 }).addTo(t1Layer);
+    L.polyline(ll, { color: '#4fb3ff', weight: 3 }).addTo(t1Layer)
+      .bindTooltip(`<b>T1 change ${f.properties.time.slice(0, 10)} (Day −10)</b><br>${f.properties.details.label}<br>${f.properties.source}<br><span style="color:#4fb3ff">PLACEHOLDER geometry: real CDSE export pending</span>`);
+  });
+
+  const postMarkers = posts.features.map((f) => {
+    const [x, y] = f.geometry.coordinates;
+    const m = L.circleMarker([y, x], { radius: 7, color: '#0b1015', weight: 2, fillColor: '#3ccf7a', fillOpacity: 1 });
+    m.bindTooltip('', { className: 'post-tip' });
+    m.rf = L.circleMarker([y, x], { radius: 13, color: '#ffb020', weight: 2, fill: false, dashArray: '3 3' });
+    return m;
+  });
+  const postLayer = L.layerGroup(postMarkers);
+  const rfLayer = L.layerGroup();
+
+  const locLayer = L.layerGroup();
+  const locPoly = L.polygon([], { color: '#ffb020', weight: 2, dashArray: '5 4', fillOpacity: 0.08 });
+  const locDot = L.circleMarker([0, 0], { radius: 4, color: '#ffb020', fillOpacity: 1 });
+  locPoly.bindTooltip('');
+
+  const taskLayer = L.layerGroup();
+  const truthLayer = L.layerGroup();
+  TL.meta.actors.forEach((a) => {
+    L.polyline(a.route.map(([x, y]) => [y, x]), { color: '#ff4fd8', weight: 1.5, dashArray: '2 6', opacity: 0.7 })
+      .bindTooltip(`Ground truth (simulated): ${a.label}`).addTo(truthLayer);
+  });
+  const actorMarkers = {};
+
+  [cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, postLayer, locLayer, taskLayer, truthLayer].forEach((l) => l.addTo(map));
+  L.control.layers(bases, {
+    'Border (real)': borderLayer,
+    'T1 changes (placeholder)': t1Layer,
+    'T1 prior (heat)': priorLayer,
+    'Fusion cells': cellLayer,
+    'T2 posts (sim)': postLayer,
+    'T2 RF activity (sim)': rfLayer,
+    'Localisation (sim)': locLayer,
+    'T3 tasking AOI (sim)': taskLayer,
+    'Ground truth (sim)': truthLayer,
+  }, { collapsed: true }).addTo(map);
+
+  const legend = L.control({ position: 'bottomleft' });
+  legend.onAdd = () => {
+    const d = L.DomUtil.create('div', 'legend');
+    d.innerHTML = `
+      <div><i style="background:#4fb3ff;opacity:.6"></i>T1 prior / change</div>
+      <div><i style="background:#ffc83d"></i>WATCH cell</div>
+      <div><i style="background:#ff5a4f"></i>CUE cell</div>
+      <div><i style="background:#c77dff"></i>CONFIRMED (T3)</div>
+      <div><i style="background:#3ccf7a;border-radius:50%"></i>Post OK · <i style="background:#ffb020;border-radius:50%"></i>jammed · <i style="background:#ff5a4f;border-radius:50%"></i>no lock · <i style="background:#ff4fd8;border-radius:50%"></i>spoofed</div>
+      <div><i style="border:2px dashed #ffb020"></i>Localisation (rough)</div>
+      <div><i style="border:2px dotted #ff4fd8"></i>Ground truth (sim)</div>`;
+    return d;
+  };
+  legend.addTo(map);
+  map.fitBounds(borderLayer.getBounds(), { padding: [10, 10] });
+
+  // ------------------------------------------------------------ panels ---
+  const tbody = document.querySelector('#posts tbody');
+  tbody.innerHTML = TL.posts.map((p, i) => `<tr data-i="${i}"><td>${p.id}</td><td class="num"></td><td class="num"></td><td></td><td></td><td class="num"></td><td></td></tr>`).join('');
+  const rows = [...tbody.querySelectorAll('tr')];
+  rows.forEach((r, i) => r.addEventListener('click', () => map.setView(postMarkers[i].getLatLng(), 12)));
+
+  const feed = document.getElementById('feed');
+  const cardsEl = document.getElementById('cards');
+  const events = TL.events.map((e) => ({ ...e, ms: Date.parse(e.properties.time) }));
+
+  function describe(p) {
+    const d = p.details || {};
+    switch (p.type) {
+      case 'change': return `T1 change: ${d.label}${d.placeholder ? ' <span class="tag ph">PLACEHOLDER</span>' : ''}`;
+      case 'jamming': return `Jamming at ${d.post}: jamInd ${d.jamInd}, C/N0 ${d.cn0} dB-Hz, OSNMA ${d.osnma}`;
+      case 'spoofing': return `Spoofing flagged at ${d.post}, position drift ${d.position_drift_m ?? '?'} m`;
+      case 'osnma_fail': return `OSNMA authentication FAIL at ${d.post}`;
+      case 'rf_activity': return `RF activity at ${d.post}: ${d.label}`;
+      case 'localisation': return `Rough source fix from ${d.n_posts} posts, ellipse ${d.a_km}×${d.b_km} km`;
+      case 'tasking': return `<b>CUE → T3 tasking</b>: ${d.asset}`;
+      case 'confirmation': return `<b>T3 result: ${d.result}</b>. ${d.finding}`;
+      default: return p.type;
+    }
+  }
+
+  function geomCenter(g) {
+    if (g.type === 'Point') return [g.coordinates[1], g.coordinates[0]];
+    const ring = g.type === 'Polygon' ? g.coordinates[0] : g.coordinates;
+    const n = ring.length;
+    return [ring.reduce((s, c) => s + c[1], 0) / n, ring.reduce((s, c) => s + c[0], 0) / n];
+  }
+
+  let shownEvents = -1;
+  function renderFeed(nowMs, flash) {
+    const visible = events.filter((e) => e.ms <= nowMs);
+    if (visible.length === shownEvents) return;
+    const added = visible.length - Math.max(shownEvents, 0);
+    shownEvents = visible.length;
+    feed.innerHTML = visible.slice().reverse().map((e, i) => {
+      const p = e.properties;
+      const day = p.tier === 1 ? p.time.slice(5, 10) : p.time.slice(11, 16);
+      return `<li class="${flash && i < added ? 'new' : ''}" data-id="${p.id}"><span class="t">${day}</span><span class="tier tier${p.tier}">T${p.tier}</span>${describe(p)} <span class="tag ${p.simulated ? 'sim' : 'real'}">${p.simulated ? 'SIM' : 'REAL'}</span></li>`;
+    }).join('');
+    feed.querySelectorAll('li').forEach((li) => li.addEventListener('click', () => {
+      const e = events.find((x) => x.properties.id === li.dataset.id);
+      map.setView(geomCenter(e.geometry), 12);
+    }));
+  }
+
+  function renderCards(nowMs) {
+    const tasks = events.filter((e) => e.properties.type === 'tasking' && e.ms <= nowMs);
+    if (!tasks.length) { cardsEl.innerHTML = '<div class="empty">No tasking yet. A cell must reach CUE.</div>'; taskLayer.clearLayers(); return; }
+    taskLayer.clearLayers();
+    cardsEl.innerHTML = tasks.map((e) => {
+      const d = e.properties.details;
+      const conf = events.find((c) => c.properties.type === 'confirmation' && c.properties.details.task === d.id && c.ms <= nowMs);
+      const done = !!conf;
+      L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: done ? '#c77dff' : '#ff5a4f', weight: 2, fillOpacity: 0.05 })
+        .bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
+      return `<div class="card">
+        <div class="row"><b>${d.id}</b><span class="status ${done ? 'confirmed' : 'pending'}">${done ? 'CONFIRMED' : 'TASKED · en route'}</span></div>
+        <div class="small">Created ${hhmm(d.created)} · ETA ${hhmm(d.eta)} (time-to-eyes ${d.time_to_eyes_min} min: ${d.time_to_eyes_note})</div>
+        <div><b>Asset:</b> ${d.asset}</div>
+        <div><b>Why:</b> ${d.reason}</div>
+        ${done ? `<div><b>Result:</b> ${conf.properties.details.finding}</div><button data-aoi='${JSON.stringify(d.aoi)}'>Open T3 view</button>` : ''}
+        <div><span class="tag sim">SIMULATED</span></div>
+      </div>`;
+    }).join('');
+    cardsEl.querySelectorAll('button[data-aoi]').forEach((b) => b.addEventListener('click', () => openT3(JSON.parse(b.dataset.aoi))));
+  }
+
+  // ------------------------------------------------------- T3 modal ---
+  let t3map;
+  function openT3(aoi) {
+    const modal = document.getElementById('modal');
+    modal.hidden = false;
+    const ll = aoi.map(([x, y]) => [y, x]);
+    if (!t3map) {
+      t3map = L.map('t3map', { zoomControl: true });
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri World Imagery', maxZoom: 18 }).addTo(t3map);
+      t1.features.forEach((f) => L.polyline(f.geometry.coordinates.map(([x, y]) => [y, x]), { color: '#4fb3ff', weight: 3 }).addTo(t3map));
+    }
+    setTimeout(() => {
+      t3map.invalidateSize();
+      const poly = L.polygon(ll, { color: '#c77dff', fill: false }).addTo(t3map);
+      t3map.fitBounds(poly.getBounds());
+    }, 50);
+  }
+  document.getElementById('modal-close').onclick = () => { document.getElementById('modal').hidden = true; };
+
+  // --------------------------------------------------------- render ---
+  let lastCells = {};
+  function render(i, flash) {
+    const f = frames[i];
+    const nowMs = Date.parse(f.t);
+    document.getElementById('clock').textContent = `Day 0 ${hhmm(f.t)} (UTC${f.t.slice(19)})`;
+
+    // posts
+    rfLayer.clearLayers();
+    f.posts.forEach((r, k) => {
+      const [ji, cn0, spoof, osnma, drift, rf] = r;
+      const m = postMarkers[k];
+      let col = '#3ccf7a';
+      if (ji >= 40) col = '#ffb020';
+      if (osnma === 'NO_DATA') col = '#ff5a4f';
+      if (spoof === 2) col = '#ff4fd8';
+      m.setStyle({ fillColor: col, radius: ji >= 40 ? 9 : 7 });
+      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:#ffb020">SIMULATED</span><br>jamInd ${ji}/255 · C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma} · spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m · RF ${rf ? 'yes' : 'no'}`);
+      if (rf) m.rf.addTo(rfLayer);
+      const tds = rows[k].children;
+      tds[1].innerHTML = `<span class="bar" style="width:${Math.round(ji / 255 * 50)}px"></span>${ji}`;
+      tds[2].textContent = cn0.toFixed(1);
+      tds[3].innerHTML = `<span class="osnma-${osnma}">${osnma}</span>`;
+      tds[4].innerHTML = spoof === 2 ? '<span class="osnma-FAIL">YES</span>' : '–';
+      tds[5].textContent = drift == null ? 'no fix' : drift;
+      tds[6].textContent = rf ? '2.4G' : '';
+      rows[k].classList.toggle('hot', ji >= 40 || spoof === 2);
+    });
+
+    // cells (only restyle what changed)
+    const touched = new Set([...Object.keys(lastCells), ...Object.keys(f.cells)]);
+    touched.forEach((id) => {
+      const l = cellById[id]; if (!l) return;
+      const c = f.cells[id];
+      if (!c || c[1] === 'NONE') {
+        const s = c ? c[0] : 0;
+        l.setStyle({ fillColor: '#ffc83d', fillOpacity: s * 0.6, weight: 0.4, color: '#2a3642' });
+      } else {
+        l.setStyle({ fillColor: STATE_COLOR[c[1]], fillOpacity: c[1] === 'WATCH' ? 0.35 : 0.6, weight: 1, color: STATE_COLOR[c[1]] });
+      }
+      const pr = l.feature.properties.prior;
+      l.bindTooltip(`cell ${id} · prior ${pr}<br>score ${c ? c[0] : 0} · ${c ? c[1] : 'NONE'}`);
+    });
+    lastCells = f.cells;
+
+    // localisation
+    if (f.loc) {
+      locPoly.setLatLngs(f.loc_poly.map(([x, y]) => [y, x]));
+      locPoly.setTooltipContent(`Rough localisation (simulated)<br>${f.loc.n_posts} posts · ${f.loc.a_km}×${f.loc.b_km} km (2σ)<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
+      locDot.setLatLng([f.loc.lat, f.loc.lon]);
+      if (!locLayer.hasLayer(locPoly)) { locPoly.addTo(locLayer); locDot.addTo(locLayer); }
+    } else {
+      locLayer.clearLayers();
+    }
+
+    // actors (ground truth)
+    const seen = new Set();
+    f.actors.forEach((a) => {
+      seen.add(a.id);
+      if (!actorMarkers[a.id]) actorMarkers[a.id] = L.circleMarker([a.lat, a.lon], { radius: 5, color: '#ff4fd8', weight: 2, fillColor: '#111', fillOpacity: 1 }).addTo(truthLayer);
+      actorMarkers[a.id].setLatLng([a.lat, a.lon]).bindTooltip(`${a.id} ground truth (simulated)${a.jam ? ' · jammer ON' : ''}${a.spoof ? ' · spoofer ON' : ''}${a.rf ? ' · drone link' : ''}`);
+      actorMarkers[a.id].setStyle({ fillColor: a.jam ? '#ff4fd8' : '#111' });
+    });
+    Object.keys(actorMarkers).forEach((id) => { if (!seen.has(id)) { truthLayer.removeLayer(actorMarkers[id]); delete actorMarkers[id]; } });
+
+    renderFeed(nowMs, flash);
+    renderCards(nowMs);
+    scrub.value = i;
+  }
+
+  // -------------------------------------------------------- playback ---
+  const scrub = document.getElementById('scrub');
+  const playBtn = document.getElementById('play');
+  const speedSel = document.getElementById('speed');
+  scrub.max = frames.length - 1;
+  let simMs = t0, playing = false, lastTs = null, cur = -1;
+
+  function show(i, flash) { if (i !== cur) { cur = i; render(i, flash); } }
+  function tick(ts) {
+    if (!playing) return;
+    if (lastTs != null) simMs += (ts - lastTs) * Number(speedSel.value);
+    lastTs = ts;
+    let i = Math.floor((simMs - t0) / stepMs);
+    if (i >= frames.length - 1) { i = frames.length - 1; setPlaying(false); }
+    show(i, true);
+    requestAnimationFrame(tick);
+  }
+  function setPlaying(p) {
+    playing = p; playBtn.textContent = p ? '❚❚' : '▶'; lastTs = null;
+    if (p) requestAnimationFrame(tick);
+  }
+  playBtn.onclick = () => setPlaying(!playing);
+  scrub.oninput = () => { const i = Number(scrub.value); simMs = t0 + i * stepMs; show(i, false); };
+  document.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
+    const i = frameAt(b.dataset.jump); simMs = t0 + i * stepMs; show(i, false);
+    const a = TL.meta.actors[b.dataset.jump < '22:30' ? 0 : 1];
+    map.fitBounds(L.polyline(a.route.map(([x, y]) => [y, x])).getBounds().pad(0.8));
+    setPlaying(true);
+  }));
+  document.addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); setPlaying(!playing); } });
+
+  show(0, false);
+})();

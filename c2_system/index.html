@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lineguard C2</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><b>LINEGUARD</b> <span>tiered tip-and-cue · Strandzha, BG–TR border</span></div>
+  <div class="badges">
+    <span class="badge t1" title="T1 should be real Copernicus data. The current change geometry is a placeholder until the CDSE export is in.">T1 Copernicus · <b>PLACEHOLDER</b></span>
+    <span class="badge t2">T2 ground posts · <b>SIMULATED</b></span>
+    <span class="badge t3">T3 tasking · <b>SIMULATED</b></span>
+  </div>
+</header>
+
+<main>
+  <div id="map"></div>
+  <aside>
+    <section id="fusion">
+      <h3>Fusion rule</h3>
+      <div class="formula">score = T2 strength × agreement × (0.3 + 0.7 × T1 prior)</div>
+      <div class="states">
+        <span class="st none">NONE</span> → <span class="st watch">WATCH ≥ 0.2</span> → <span class="st cue">CUE ≥ 0.5</span> → <span class="st confirmed">CONFIRMED</span>
+      </div>
+      <div class="small">strength = max jamInd / 255 · agreement = min(1, 0.5 + 0.25 × posts ≥ 40) · decay half-life 15 min</div>
+    </section>
+    <section id="tasking">
+      <h3>T3 tasking</h3>
+      <div id="cards"><div class="empty">No tasking yet.</div></div>
+    </section>
+    <section id="postsec">
+      <h3>T2 posts <span class="small">(simulated)</span></h3>
+      <table id="posts"><thead><tr><th>Post</th><th>jamInd</th><th>C/N0</th><th>OSNMA</th><th>Spoof</th><th>Drift m</th><th>RF</th></tr></thead><tbody></tbody></table>
+    </section>
+    <section id="feedsec">
+      <h3>Event feed</h3>
+      <ul id="feed"></ul>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  <button id="play" title="Play / pause (space)">▶</button>
+  <div id="clock">--:--</div>
+  <input id="scrub" type="range" min="0" max="0" value="0">
+  <select id="speed" title="Playback speed">
+    <option value="15">15×</option>
+    <option value="30">30×</option>
+    <option value="60" selected>60×</option>
+    <option value="120">120×</option>
+  </select>
+  <div class="jumps">
+    <button data-jump="21:44">Main event</button>
+    <button data-jump="22:58">Contrast event</button>
+  </div>
+</footer>
+
+<div id="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><b>T3 view</b> <span class="tag sim">ILLUSTRATIVE</span><button id="modal-close">✕</button></div>
+    <div id="t3map"></div>
+    <p class="small">Esri World Imagery basemap of the tasking area. This is NOT a drone or VHR capture; it stands in for the T3 image in the mock-up.</p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
