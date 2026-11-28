@@ -389,6 +389,7 @@ def main():
 def run(sc, layout, mode):
     rng = random.Random(sc["seed"])
     rng_df = random.Random(sc["seed"] + 1)  # separate stream: power readings stay identical across modes
+    rng_uav = random.Random(sc["seed"] + 2)
     df = sc["direction_finding"].get(mode)
     clock = Clock(sc)
     pp = sc["propagation"]
@@ -644,7 +645,20 @@ def run(sc, layout, mode):
             last_loc_ev = t
 
         now_min = (t - t0).total_seconds() / 60
-        tracker.step(now_min, loc)
+        # measurement source: UAV visual track once locked, ground-post fix otherwise
+        source, meas = "posts", loc
+        uav_lock = False
+        if uav and uav["acquired"]:
+            ll = uav["lock_loss"]
+            occluded = ll and clock.at(ll["from"]) <= t < clock.at(ll["to"])
+            truth_now = next((a for a in actors_now if a["id"] == uav["truth"]), None) or uav.get("last_truth")
+            if truth_now and not occluded:
+                uav_lock = True
+                sg = uav["geo_sigma_km"]
+                txy = to_xy([truth_now["lon"], truth_now["lat"]])
+                up = to_ll([txy[0] + rng_uav.gauss(0, sg), txy[1] + rng_uav.gauss(0, sg)])
+                source, meas = "uav", {"lon": up[0], "lat": up[1], "a_km": 2 * sg, "b_km": 2 * sg}
+        tracker.step(now_min, meas)
         st = tracker.state()
         track_out = None
         if st and st["n"] >= 2:
@@ -655,7 +669,8 @@ def run(sc, layout, mode):
             path = [to_ll(predict(st, tau, tracks_xy)[0]) for tau in range(0, 16)]
             track_out = {"pos": to_ll(st["xy"]), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
                          "heading_deg": round(math.degrees(math.atan2(st["v"][0], st["v"][1])) % 360),
-                         "sigma_km": round(st["sp"], 2), "pred": preds, "path": path, "fixes": st["n"]}
+                         "sigma_km": round(st["sp"], 2), "pred": preds, "path": path, "fixes": st["n"],
+                         "source": source if meas else "coasting"}
 
         new_cue = [c for c in changed_to_cue if c["id"] not in tasked_cells]
         open_tk = [tk for tk in taskings if not tk.get("done")]
@@ -699,7 +714,8 @@ def run(sc, layout, mode):
                 kmpm = dr["cruise_kmh"] / 60
                 base_xy = to_xy(dr["base"])
                 uav = {"xy": base_xy, "ready": ready, "kmpm": kmpm, "task": card["id"], "acquired": None,
-                       "gen": st["gen"] if st else None, "detect_km": dr["detect_radius_km"],
+                       "gen": st["gen"] if st else None, "detect_km": dr["detect_radius_km"], "operator_min": dr["operator_confirm_min"],
+                       "geo_sigma_km": dr["geolocation_sigma_m"] / 1000, "lock_loss": dr.get("lock_loss"),
                        "truth": truth_actor["id"] if truth_actor else None, "fp_km": dr["camera_footprint_m"] / 1000}
                 naive = {"xy": list(base_xy), "tgt": to_xy(aoi_c), "ready": ready, "kmpm": kmpm, "min_miss": 1e9, "acquired": None}
                 if st and st["n"] >= 2:
@@ -724,6 +740,9 @@ def run(sc, layout, mode):
                     retargets += 1
                 uav["tgt"], uav["tau"], uav["r"], uav["how"] = ip, tau, ir, how
             phase = "launching" if now_min < uav["ready"] else "en route"
+            at_ip = uav.get("tgt") and math.hypot(uav["tgt"][0] - uav["xy"][0], uav["tgt"][1] - uav["xy"][1]) < 0.3
+            if now_min >= uav["ready"] and at_ip and not uav["acquired"]:
+                phase = "searching corridor (thermal scan)"
             if now_min >= uav["ready"] and uav.get("tgt"):
                 dx, dy = uav["tgt"][0] - uav["xy"][0], uav["tgt"][1] - uav["xy"][1]
                 d = math.hypot(dx, dy)
@@ -737,6 +756,13 @@ def run(sc, layout, mode):
                 uav["min_miss"] = min(uav.get("min_miss", 1e9), miss)
             if miss is not None and miss <= uav["detect_km"] and not uav["acquired"]:
                 uav["acquired"] = clock.iso(t)
+                uav["confirm_at"] = t + timedelta(minutes=uav["operator_min"])
+                ev(3, "confirmation", t, 0.7, "T3 UAV onboard detector (simulated)", {"type": "Point", "coordinates": to_ll(uav["xy"])},
+                   {"task": uav["task"], "result": "AUTO-TRACK",
+                    "finding": "Onboard thermal detector found a vehicle and started auto-tracking; operator asked to confirm (SIMULATED)",
+                    "retargets": retargets})
+            if uav.get("confirm_at") and t >= uav["confirm_at"] and not uav.get("confirmed"):
+                uav["confirmed"] = clock.iso(t)
                 tk = next(tk for tk in taskings if tk["card"]["id"] == uav["task"])
                 tk["done"] = True
                 for cid in tk["cells"]:
@@ -745,18 +771,28 @@ def run(sc, layout, mode):
                 for c in cells:
                     if c["id"] in tk["cells"]:
                         c["prior"] = min(1.0, c["prior"] + 0.1)  # feedback into prior
-                ev(3, "confirmation", t, 0.9, "T3 UAV (simulated)", {"type": "Point", "coordinates": to_ll(uav["xy"])},
+                ev(3, "confirmation", t, 0.9, "T3 operator (simulated)", {"type": "Point", "coordinates": to_ll(uav["xy"])},
                    {"task": tk["card"]["id"], "result": "CONFIRMED",
-                    "finding": "Camera acquired the vehicle on the forest track (SIMULATED result)",
+                    "finding": "Operator confirmed from the auto-tracked feed: vehicle on the forest track (SIMULATED result)",
                     "retargets": retargets, "prior_feedback": "+0.1 on confirmed cells"})
             if uav["acquired"]:
-                phase = "tracking target"
-                if truth:  # camera keeps the target in view
+                if uav["acquired"] == clock.iso(t):
+                    uav_lock = True  # acquired this frame: lock starts now
+                if uav_lock and truth:  # onboard auto-track keeps the target in view, no manual control needed
+                    phase = "auto-tracking" + ("" if uav.get("confirmed") else ", awaiting operator confirm")
                     uav["tgt"] = to_xy([truth["lon"], truth["lat"]])
-            uav_out = {"pos": to_ll(uav["xy"]), "phase": phase, "miss_km": round(miss, 2) if miss is not None else None,
+                else:  # lock lost: fly to the track's current estimate and reacquire
+                    phase = "lock lost, reacquiring"
+                    if st:
+                        uav["tgt"] = st["xy"]
+            # GNSS at the UAV: same jamming model, line of sight from the air (assumed exponent 2.0)
+            jmw = sum(dbm_to_mw(eirp - (pp["pl0_db"] + 20 * math.log10(max(dist_km(pos, to_ll(uav["xy"])) * 1000, 10)))) for pos, eirp in jam_src)
+            uav_gnss = "DENIED" if jmw and cn0_eff(mw_to_dbm(jmw), pp) < pp["lock_loss_cn0"] else "OK"
+            uav_out = {"pos": to_ll(uav["xy"]), "phase": phase, "gnss": uav_gnss, "confirmed": uav.get("confirmed"), "miss_km": round(miss, 2) if miss is not None else None,
                        "intercept": to_ll(uav["tgt"]) if uav.get("tgt") else None,
                        "intercept_eta": clock.iso(t + timedelta(minutes=uav.get("tau", 0))) if uav.get("tgt") and not uav["acquired"] else None,
-                       "intercept_r_km": round(uav.get("r", 0), 2), "retargets": retargets, "acquired": uav["acquired"]}
+                       "intercept_r_km": round(uav.get("r", 0), 2), "retargets": retargets, "acquired": uav["acquired"],
+                       "lock": uav_lock}
             # comparison UAV: flies to the CUE fix and orbits there
             if now_min >= naive["ready"]:
                 dx, dy = naive["tgt"][0] - naive["xy"][0], naive["tgt"][1] - naive["xy"][1]

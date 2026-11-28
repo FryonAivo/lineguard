@@ -203,7 +203,7 @@
     const u = f.uav, nf = f.uav_fixed_point;
     const state = tasks.map((e) => {
       const d = e.properties.details;
-      const conf = events.find((c) => c.properties.type === 'confirmation' && c.properties.details.task === d.id && c.ms <= nowMs);
+      const conf = events.find((c) => c.properties.type === 'confirmation' && c.properties.details.result === 'CONFIRMED' && c.properties.details.task === d.id && c.ms <= nowMs);
       return { e, d, conf };
     });
     const key = state.map((x) => `${x.d.id}:${!!x.conf}`).join('|');
@@ -225,6 +225,7 @@
           <details><summary>Details</summary>
             <p>Why this asset: ${d.choice_reason}</p>
             <p>Created ${hhmm(d.created)}. ${d.drone.base_name}, ${d.drone.launch_min} min launch, ${d.drone.cruise_kmh} km/h, ~1 km night detection radius (all assumed).</p>
+            <p>Sequence: the UAV flies to the intercept, its onboard thermal detector finds the vehicle and auto-tracks it (no manual flying; the operator can take over), the operator confirms from the feed, and from then on the UAV track is the position source. Near the jammer the UAV has no GNSS and navigates visual-inertially.</p>
             <p>Path prediction: Kalman filter on the fixes, path follows the T1 track when the vehicle is on it, corridor is 2σ. The UAV flies to the earliest point on that path it can reach and retargets on every new fix.</p>
             ${conf ? `<p>Why tasked: ${d.reason}</p>` : ''}
             <p>Alternative: ${d.satellite.label}. ${d.satellite.note}</p>
@@ -239,8 +240,9 @@
     }
     const stEl = document.getElementById('tkstatus');
     if (stEl && u) {
-      stEl.textContent = u.acquired ? 'Confirmed, tracking'
+      stEl.textContent = u.acquired ? (u.lock ? (u.confirmed ? 'Confirmed, auto-tracking' : 'Auto-tracking, operator to confirm') : 'Lock lost, reacquiring')
         : u.phase === 'launching' ? 'Launching'
+        : u.phase.startsWith('searching') ? 'Searching corridor'
         : u.intercept_eta ? `Intercept in ${mmss(Date.parse(u.intercept_eta) - nowMs)}` : 'Searching';
     }
 
@@ -261,7 +263,8 @@
       }
       const col = u.acquired ? '#49c47e' : '#f0a23a';
       L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
-      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.miss_km != null ? `, ${u.miss_km} km from the vehicle (sim truth)` : ''}`).addTo(droneLayer);
+      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.miss_km != null ? `, ${u.miss_km} km from the vehicle (sim truth)` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
+      if (u.gnss === 'DENIED') L.marker(pos, { icon: L.divIcon({ className: '', html: '<div class="gnssflag">GNSS denied · visual-inertial nav</div>', iconSize: [170, 14], iconAnchor: [-24, 7] }), interactive: false }).addTo(droneLayer);
       if (nf) {
         L.marker(L.latLng(nf.pos[1], nf.pos[0]), { icon: uavIcon('ghost') }).bindTooltip(`Comparison: UAV sent to the fixed cue point${nf.miss_km != null ? `, ${nf.miss_km} km from the vehicle` : ''}`).addTo(fixedLayer);
       }
@@ -292,8 +295,9 @@
       L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="pmark">+${q.t_min}′</div>`, iconSize: [30, 14], iconAnchor: [15, 7] }) })
         .bindTooltip(`Predicted position +${q.t_min} min, ±${q.r_km} km (2σ)`).addTo(predLayer);
     });
-    L.circleMarker(path[0], { radius: 6, color: '#ff5fcf', weight: 3, fillColor: '#111', fillOpacity: 1 })
-      .bindTooltip(`Tracked vehicle (Kalman filter on ${tr.fixes} fixes), ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
+    const uavSrc = tr.source === 'uav';
+    L.circleMarker(path[0], { radius: uavSrc ? 8 : 6, color: uavSrc ? '#49c47e' : '#ff5fcf', weight: 3, fillColor: '#111', fillOpacity: 1 })
+      .bindTooltip(`Tracked vehicle, source: ${uavSrc ? 'UAV auto-track' : tr.source === 'posts' ? 'ground posts' : 'none (coasting)'}<br>Kalman filter, ${tr.fixes} fixes, ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
   }
 
   // satellite option: pass + high-res tile drop
@@ -413,30 +417,33 @@
 
     // signal lines from each hearing post to the estimated source
     rayLayer.clearLayers();
+    const SRC = f.track ? f.track.source : 'posts';
+    const dim = SRC === 'uav' ? 0.25 : 1; // posts become secondary once the UAV is auto-tracking
     if (f.loc) {
       const src = [f.loc.lat, f.loc.lon];
       f.posts.map((r, k) => [r, k]).filter(([r]) => r[0] >= 8 || r[6] != null).sort((a, b) => a[0][0] - b[0][0]).forEach(([r, k]) => {
         const ji = r[0];
         const f01 = Math.min(1, ji / 255);
         const from = postMarkers[k].getLatLng();
-        const style = { color: rayColor(ji), weight: 1.5 + 7 * f01, opacity: 0.45 + 0.5 * f01, lineCap: 'round' };
+        const style = { color: rayColor(ji), weight: (1.5 + 7 * f01) * (dim < 1 ? 0.5 : 1), opacity: (0.45 + 0.5 * f01) * dim, lineCap: 'round' };
         if (r[6] != null) {
           // bearing line along the measured direction, plus a ±1σ wedge
           const len = Math.max(3, from.distanceTo(src) / 1000 + 3);
           const end = dest(from, r[6], len);
-          L.polygon([from, dest(from, r[6] - r[7], len), dest(from, r[6] + r[7], len)], { stroke: false, fillColor: rayColor(ji), fillOpacity: 0.12 }).addTo(rayLayer);
+          L.polygon([from, dest(from, r[6] - r[7], len), dest(from, r[6] + r[7], len)], { stroke: false, fillColor: rayColor(ji), fillOpacity: 0.12 * dim }).addTo(rayLayer);
           L.polyline([from, end], style).bindTooltip(`${TL.posts[k].id} bearing ${Math.round(r[6])}° ±${r[7]}° (1σ)<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
         } else {
           L.polyline([from, src], style).bindTooltip(`${TL.posts[k].id} → estimated source<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
         }
       });
-      L.circleMarker(src, { radius: 7, color: '#ffffff', weight: 2.5, fill: false }).addTo(rayLayer)
+      L.circleMarker(src, { radius: 7, color: '#ffffff', weight: 2.5, opacity: dim, fill: false }).addTo(rayLayer)
         .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts · uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
       L.circleMarker(src, { radius: 2, color: '#ffffff', fillOpacity: 1 }).addTo(rayLayer);
     }
-    document.getElementById('fix').textContent = f.loc
-      ? `Jammer fix from ${f.loc.n_posts} posts: ${f.loc.area_km2 ?? '–'} km² area, ${f.loc.err_km ?? '–'} km from truth (simulated)`
-      : 'No jammer fix. Fewer than 2 posts hear one.';
+    const srcTxt = { uav: 'Position source: UAV auto-track (thermal, ~25 m, assumed). Ground posts are secondary.', posts: 'Position source: ground posts.', coasting: 'Position source: none right now, track coasting on prediction.' }[SRC];
+    document.getElementById('fix').innerHTML = `<b class="src src-${SRC}">${srcTxt}</b> ` + (f.loc
+      ? `Post fix from ${f.loc.n_posts} posts: ${f.loc.area_km2 ?? '–'} km² area, ${f.loc.err_km ?? '–'} km from truth (simulated).`
+      : 'No post fix: fewer than 2 posts hear a jammer.');
 
     // localisation
     if (f.loc) {

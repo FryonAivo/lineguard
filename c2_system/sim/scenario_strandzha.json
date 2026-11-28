@@ -228,8 +228,15 @@
       "launch_min": 5,
       "cruise_kmh": 90,
       "camera_footprint_m": 300,
-      "note": "Assumed small VTOL/fixed-wing UAV with EO/IR camera; base location, 5 min launch, 90 km/h cruise and 1 km night detection radius for a vehicle are assumptions",
-      "detect_radius_km": 1.0
+      "note": "Assumed small VTOL/fixed-wing UAV with EO/IR camera and onboard thermal detection + auto-tracking (no manual flying needed; manual takeover optional). Assumptions: base location, 5 min launch, 90 km/h cruise, ~1 km night detection radius, 25 m (1 sigma) target geolocation, 1 min for the operator to confirm. Near the jammer the UAV loses GNSS and holds position/track by visual-inertial navigation.",
+      "detect_radius_km": 1.0,
+      "geolocation_sigma_m": 25,
+      "lock_loss": {
+        "from": "22:25",
+        "to": "22:27",
+        "reason": "vehicle under tree canopy (scripted to show fallback to ground posts)"
+      },
+      "operator_confirm_min": 1
     },
     "satellite": {
       "label": "VHR optical satellite tasking (Pleiades Neo class, simulated)",
