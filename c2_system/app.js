@@ -1319,6 +1319,21 @@
         <label class="iop"><span>Opacity</span><input type="range" min="0" max="100" value="${Math.round(x.opacity * 100)}" aria-label="${x.name} opacity"><output>${Math.round(x.opacity * 100)}%</output></label>
         <details class="imore"><summary>Details</summary><dl>${x.rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>
       </li>`).join('')}</ul></details>`;
+    // Collapsed, the panel shrinks to a slim icon tab on the left edge (no bar across the map); open, it
+    // slides out as before. The state is remembered.
+    const det = box.querySelector('details');
+    const tab = document.createElement('button');
+    tab.className = 'imgtab'; tab.title = 'Layers: imagery and databases';
+    tab.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2 L15 5.5 L8 9 L1 5.5 Z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1 8.5 L8 12 L15 8.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>LAYERS</span><b class="tabcount"></b>';
+    document.body.appendChild(tab);
+    const setImgOpen = (o) => {
+      det.open = o; box.classList.toggle('closed', !o); tab.hidden = o;
+      try { localStorage.setItem('lg-layers', o ? 'open' : 'closed'); } catch (e) { /* storage blocked */ }
+    };
+    det.querySelector('summary').addEventListener('click', (e) => { e.preventDefault(); setImgOpen(false); });
+    tab.addEventListener('click', () => setImgOpen(true));
+    let imgOpen = true; try { imgOpen = localStorage.getItem('lg-layers') !== 'closed'; } catch (e) { /* ignore */ }
+    setImgOpen(imgOpen);
     const count = box.querySelector('.count');
     const apply = (x) => {
       if (x.on) { if (!map.hasLayer(x.layer)) x.layer.addTo(map); } else map.removeLayer(x.layer);
@@ -1328,6 +1343,7 @@
       li.querySelector('.ihead input[type=checkbox]').checked = x.on;
       const r = li.querySelector('input[type=range]'); r.value = Math.round(x.opacity * 100); li.querySelector('output').textContent = `${r.value}%`;
       count.textContent = `${SRC.filter((y) => y.on).length} of ${SRC.length} on`;
+      const tc = document.querySelector('.imgtab .tabcount'); if (tc) tc.textContent = `${SRC.filter((y) => y.on).length}/${SRC.length}`;
       if (x.id === 'esri' && x.on) lookupEsri();
     };
     const hli = box.querySelector('li[data-id="paths"]');

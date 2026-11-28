@@ -433,3 +433,15 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 
 #boot #b-globe { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .85; }
 #boot .b-inner { z-index: 2; background: radial-gradient(closest-side, rgba(3,5,6,.85), rgba(3,5,6,0)); padding: 24px 28px; }
+
+/* Layers panel: collapses to a slim vertical tab on the left edge */
+.imagery { transition: transform .25s ease, opacity .25s ease; }
+.imagery.closed { transform: translateX(calc(-100% - 20px)); opacity: 0; pointer-events: none; }
+.imagery summary { cursor: pointer; }
+.imagery summary::after { content: '‹'; float: right; margin-left: 10px; color: var(--muted); }
+.imgtab { position: fixed; z-index: 1000; left: 0; top: calc(var(--head-h) + 4px); width: 28px; padding: 10px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  color: var(--ink); background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--hair); border-left: 0; cursor: pointer; }
+.imgtab span { writing-mode: vertical-rl; transform: rotate(180deg); font: 600 10px var(--sans); letter-spacing: .14em; }
+.imgtab .tabcount { font: 400 9.5px var(--mono); color: var(--faint); writing-mode: vertical-rl; transform: rotate(180deg); }
+.imgtab:hover { color: #000; background: var(--friend); }
+.imgtab[hidden] { display: none; }
