@@ -49,13 +49,12 @@
 
 <aside>
   <section id="status" class="panel">
-    <h2>Threat state</h2>
-    <div class="ladstate" id="ladstate" aria-live="polite">None</div>
-    <div class="ladder" id="ladder">
+    <div class="statrow"><h2>Threat</h2><div class="ladstate" id="ladstate" aria-live="polite">None</div></div>
+    <div class="ladder" id="ladder" hidden>
       <span data-s="NONE">None</span><span data-s="WATCH">Watch</span><span data-s="CUE">Cue</span><span data-s="CONFIRMED">Confirmed</span>
     </div>
-    <p id="statusline" class="muted">Highest cell score 0.00</p>
-    <p id="fix" class="muted"></p>
+    <p id="statusline" class="action">All quiet.</p>
+    <details class="why"><summary>Why</summary><p id="scoreline" class="muted"></p><p id="fix" class="muted"></p></details>
   </section>
 
   <section id="gnsssky" class="panel" hidden>
@@ -87,11 +86,6 @@
     <p id="quiet" class="muted">All posts quiet.</p>
   </section>
 
-  <details id="fusion" class="panel">
-    <summary>How the score works</summary>
-    <p class="formula">score = T2 strength × agreement × (0.3 + 0.7 × T1 prior)</p>
-    <p class="muted">Watch at 0.2, cue at 0.5. Strength is the highest jamInd / 255. Agreement is min(1, 0.5 + 0.25 × posts with jamInd ≥ 40). Scores decay with a 15 min half-life.</p>
-  </details>
 </aside>
 
 <footer>

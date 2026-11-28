@@ -803,7 +803,17 @@
     const g1 = gap('S1'), g2 = gap('S2');
     const span = 30 * 864e5, a0 = day0 - span + 3 * 864e5, a1 = day0 + 3 * 864e5;
     const tick = (p) => `<i class="pt ${p.mission.toLowerCase()}${p.mission === 'S2' && (p.cloud_pct ?? 0) > 60 ? ' cloudy' : ''}" style="left:${((p.ms - a0) / (a1 - a0) * 100).toFixed(1)}%" title="${p.platform} ${fmt(p.ms)}${p.cloud_pct != null ? `, cloud ${p.cloud_pct}%` : ''}${p.orbit_dir ? `, ${p.orbit_dir.toLowerCase()}` : ''}"></i>`;
-    el.innerHTML = `<dl class="passkv">
+    // compact: what the operator is looking at and how old it is; the rest folds away
+    const t1d = t1Real.features.length ? t1Real.features[0].properties.time.slice(0, 10) : null;
+    const t1age = t1d ? Math.round((day0 - Date.parse(t1d)) / 864e5) : null;
+    el.innerHTML = `<dl class="passkv brief">
+        <dt>Backdrop</dt><dd>Sentinel-2 mosaic, 2021 (10 m)</dd>
+        ${t1d ? `<dt>Change layer</dt><dd>S2 of ${t1d} · ${t1age} days old</dd>` : ''}
+        <dt>Newest radar</dt><dd>${s1 ? `${fmt(s1.ms)} · ${ago(s1.ms)} ${DAY0_LABEL}` : '—'}</dd>
+        <dt>Newest clear optical</dt><dd>${s2c ? `${fmt(s2c.ms)} · ${ago(s2c.ms)} ${DAY0_LABEL}` : 'none in 60 days'}</dd>
+      </dl>
+      <details class="why"><summary>All passes</summary>
+      <dl class="passkv">
         <dt>Last S1 radar pass</dt><dd>${s1 ? `${s1.platform} ${fmt(s1.ms)} · ${ago(s1.ms)} ${DAY0_LABEL}` : '—'}</dd>
         <dt>Last S2 optical pass</dt><dd>${s2 ? `${s2.platform} ${fmt(s2.ms)} · cloud ${s2.cloud_pct ?? '?'}%` : '—'}</dd>
         <dt>Last clear S2 (≤20% cloud)</dt><dd>${s2c ? `${fmt(s2c.ms)} · ${ago(s2c.ms)}` : 'none in window'}</dd>
@@ -813,7 +823,7 @@
       <div class="passleg"><span><i class="pt s1"></i>S1 radar</span><span><i class="pt s2"></i>S2 optical</span><span><i class="pt s2 cloudy"></i>S2 cloudy</span><span><b class="d0"></b>${DAY0_LABEL}</span></div>
       ${LC.posts ? `<dl class="passkv lc"><dt>Tree cover around posts</dt><dd>median ${Math.round(LC.posts_tree_median)}% within 1 km</dd>${LC.lock_loss ? `<dt>Where the UAV lost the vehicle</dt><dd>tree ${Math.round(LC.lock_loss.shares.tree || 0)}% within 300 m</dd>` : ''}</dl>
       <p class="muted passnote">Land cover: ESA WorldCover 10 m 2021 (from Sentinel-1/2), real. It backs the forest path-loss exponent (n = 2.7, assumed) and the canopy lock-loss in the scenario.</p>` : ''}
-      <p class="muted passnote">Real acquisitions over this area from the Copernicus Data Space Ecosystem catalogue, fetched ${P.fetched.slice(0, 10)}. Why T1 is a lagging indicator: the newest 10 m view of a night crossing is the next pass, hours to days later, and optical needs a clear sky.</p>`;
+      <p class="muted passnote">Real acquisitions over this area from the Copernicus Data Space Ecosystem catalogue, fetched ${P.fetched.slice(0, 10)}. Why T1 is a lagging indicator: the newest 10 m view of a night crossing is the next pass, hours to days later, and optical needs a clear sky.</p></details>`;
     document.getElementById('passes').hidden = false;
   }).catch(() => {});
 
@@ -1846,8 +1856,9 @@
     ladstate.dataset.s = top; ladstate.textContent = top[0] + top.slice(1).toLowerCase();
     ladderSpans.forEach((el, k) => { el.classList.toggle('on', k <= RANK[top]); el.classList.toggle('cur', k === RANK[top]); });
     if (peakScore.length <= i) for (let k = peakScore.length; k <= i; k++) peakScore[k] = Math.max(peakScore[k - 1] || 0, ...Object.values(frames[k].cells).map((c) => c[0]), 0);
-    document.getElementById('statusline').textContent = top === 'CONFIRMED' ? `Cued at score ${peakScore[i].toFixed(2)}, confirmed by T3`
-      : `Highest cell score ${topScore.toFixed(2)}${top === 'NONE' ? '' : `, ${top === 'CUE' ? 'cue at 0.5' : 'watch at 0.2'}`}`;
+    document.getElementById('scoreline').textContent = top === 'CONFIRMED' ? `Cued at score ${peakScore[i].toFixed(2)}, confirmed by T3.`
+      : `Highest cell score ${topScore.toFixed(2)}${top === 'NONE' ? '' : `, ${top === 'CUE' ? 'cue at 0.5' : 'watch at 0.2'}`}. Score = interference strength × post agreement × (0.3 + 0.7 × T1 prior).`;
+    threatTop = top;
     const live = top !== 'NONE';
     if (KP.live !== live) { KP.live = live; kpLayer.setStyle(kpStyle); }
 
@@ -1914,6 +1925,7 @@
     renderFeed(nowMs, flash);
     if (!liveOn) renderAlerts(nowMs);
     renderCards(nowMs, f);
+    document.getElementById('statusline').innerHTML = threatNote(threatTop, f, nowMs);
     update3d(f, 'step');
     renderSky(f);
     fleetNow = { ms: nowMs, f }; renderFleet();
@@ -1921,6 +1933,27 @@
     scrub.value = i;
   }
 
+  // One actionable line for the operator: what is happening and what happens next
+  let threatTop = 'NONE';
+  function threatNote(top, f, nowMs) {
+    const hot = f.posts.map((r, k) => [r[0], TL.posts[k].id]).filter(([ji]) => ji >= 40).sort((a, b) => b[0] - a[0]).map(([, id]) => id);
+    const near = hot.slice(0, 3).join(', ') + (hot.length > 3 ? ` +${hot.length - 3}` : '');
+    const u = f.uav, d = droneTask;
+    if (top === 'CONFIRMED' || (u && u.acquired)) {
+      if (u && u.landed) return '<b>Cleared.</b> Incident handed to ground units; UAV back at base.';
+      if (u && u.rtb) return '<b>Cleared.</b> Incident handed to ground units; UAV returning to base.';
+      if (u && u.acquired && !u.lock) return '<b>Lock lost.</b> UAV reacquiring; posts keep the track meanwhile.';
+      return `<b>Hostile vehicle confirmed.</b> UAV tracking${f.track ? ` at ${Math.round(f.track.speed_kmh)} km/h` : ''}. Send ground patrol to intercept.`;
+    }
+    if (top === 'CUE' || u) {
+      if (u && u.phase === 'launching') return `<b>Jammer localised${f.loc ? ` ±${f.loc.a_km} km` : ''}.</b> UAV launching from ${d ? d.drone.base_name.replace(/ \(.*\)$/, '') : 'base'}.`;
+      if (u && u.intercept_eta) return `<b>UAV en route.</b> Eyes on in ${mmss(Date.parse(u.intercept_eta) - nowMs)}${hot.length ? ` · jamming at ${near}` : ''}.`;
+      return `<b>Cue raised.</b> Tasking T3 asset${hot.length ? ` · jamming at ${near}` : ''}.`;
+    }
+    if (top === 'WATCH') return `<b>Possible jammer</b> near ${near || 'the line'}. Watching, no tasking yet.`;
+    if (hot.length) return `<b>Interference</b> at ${near}. Not yet corroborated.`;
+    return `<b>All quiet.</b> ${f.posts.length} posts reporting normally.`;
+  }
   // Everything that moves (rays, fix, track, friendlies, UAV, 3D) is redrawn from an interpolated frame
   // on every animation frame, so motion glides between the 30 s simulator steps instead of jumping.
   const ANG = (a, b, t) => { const d = ((b - a + 540) % 360) - 180; return (a + d * t + 360) % 360; };
@@ -2286,10 +2319,10 @@
     setAside(shown);
   }
   await breathe();
-  // Demo start: the recording opens live, one minute before the first jamming detection, and plays in
+  // Demo start: the recording opens live, 45 s before the first real alert, and plays in
   // real time, so the first threat appears straight away. Everything earlier is still in the recording.
-  const firstThreat = events.filter((e) => ['jamming', 'spoofing', 'osnma_fail'].includes(e.properties.type) && e.ms >= t0).reduce((m, e) => Math.min(m, e.ms), Infinity);
-  const DEMO_START = Number.isFinite(firstThreat) ? Math.max(t0, firstThreat - 60e3) : t0;
+  const firstThreat = ALERTS.filter((a) => !a.field && a.status === 'active' && SEV_RANK[a.sev] >= 2).reduce((m, a) => Math.min(m, a.ms), Infinity);
+  const DEMO_START = Number.isFinite(firstThreat) ? Math.max(t0, firstThreat - 45e3) : t0;
   const i0 = Math.floor((DEMO_START - t0) / stepMs);
   simMs = t0 + i0 * stepMs; liveMs = simMs;
   show(i0, false);

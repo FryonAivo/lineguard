@@ -687,3 +687,14 @@ body:not(.is3d) .btnfollow { display: none; }
 .sym.app6 svg { filter: drop-shadow(0 0 2px rgba(0,0,0,.85)); }
 .legend svg { max-height: 18px; width: auto; }
 .bft svg { filter: drop-shadow(0 0 2px rgba(0,0,0,.85)); }
+
+/* compact threat panel: state chip + one actionable line; the reasoning folds away */
+#status .statrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#status .statrow h2 { margin: 0; }
+#status .ladstate { font-size: 15px !important; line-height: 1.2; padding: 2px 8px; border: 1px solid currentColor; margin: 0 !important; }
+#status .action { margin: 8px 0 4px; font-size: 13px; line-height: 1.45; color: var(--ink); }
+#status .action b { font-weight: 600; }
+details.why > summary { cursor: pointer; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); list-style: none; margin-top: 4px; }
+details.why > summary::before { content: '▸ '; }
+details.why[open] > summary::before { content: '▾ '; }
+.passkv.brief { margin-bottom: 2px; }
