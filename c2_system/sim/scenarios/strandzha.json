@@ -104,8 +104,8 @@
           41.975
         ],
         [
-          27.72716,
-          41.97772
+          27.72721,
+          41.97773
         ],
         [
           27.72669,
@@ -480,7 +480,7 @@
     {
       "id": "A1",
       "label": "Smuggling vehicle (main event)",
-      "speed_kmh": 40.7,
+      "speed_kmh": 33.7,
       "depart": "21:40",
       "route": [
         [
@@ -508,12 +508,8 @@
           41.91873
         ],
         [
-          27.75653,
-          41.92071
-        ],
-        [
-          27.75619,
-          41.92128
+          27.75644,
+          41.92099
         ],
         [
           27.75584,
@@ -524,20 +520,20 @@
           41.92184
         ],
         [
-          27.75172,
-          41.92275
+          27.75206,
+          41.92259
         ],
         [
           27.75073,
           41.9234
         ],
         [
-          27.74881,
-          41.92363
+          27.74852,
+          41.92361
         ],
         [
-          27.7483,
-          41.9235
+          27.74817,
+          41.92329
         ],
         [
           27.74796,
@@ -576,28 +572,36 @@
           41.92479
         ],
         [
-          27.73649,
-          41.92609
+          27.73374,
+          41.92293
         ],
         [
-          27.73635,
-          41.92721
+          27.73232,
+          41.92583
         ],
         [
           27.73573,
           41.92771
         ],
         [
-          27.73539,
-          41.92838
+          27.73537,
+          41.92865
         ],
         [
           27.73599,
           41.93131
         ],
         [
-          27.73516,
-          41.93235
+          27.73525,
+          41.93214
+        ],
+        [
+          27.73514,
+          41.93257
+        ],
+        [
+          27.73558,
+          41.93356
         ],
         [
           27.73567,
@@ -852,8 +856,8 @@
           41.975
         ],
         [
-          27.72716,
-          41.97772
+          27.72721,
+          41.97773
         ],
         [
           27.72669,
@@ -1245,7 +1249,7 @@
         ]
       ],
       "speed_drawn_kmh": 20,
-      "route_note": "Routed over OpenStreetMap ways (car profile: prefers proper roads); 2.5 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
+      "route_note": "Routed over OpenStreetMap ways and Sentinel-2 detected tracks (smuggler profile: prefers forest tracks and minor roads); 2.5 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
     },
     {
       "id": "A2",

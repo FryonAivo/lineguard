@@ -72,6 +72,10 @@ def graph(osm, profile, corridor):
     return G
 
 
+VIA_KM = 1.5  # how far off the drawn corridor a detected track may be and still be used
+S2_COST = 0.4  # relative cost per km on a Sentinel-2 detected (illegal) track: preferred over any official road
+
+
 def add_s2_tracks(G, fid, profile, corridor):
     """Real Sentinel-2 'linear clearing (possible new track)' detections (data/<fid>/t1_real.geojson) join the
     network as tracks: the polygon's long axis becomes a way, linked to the nearest ways within 400 m.
@@ -80,23 +84,26 @@ def add_s2_tracks(G, fid, profile, corridor):
     if profile != "smuggler" or not os.path.exists(p):
         return 0
     off = lambda q: min(seg_km(q, a, b) for a, b in zip(corridor, corridor[1:]))
-    nodes, n = list(G), 0
+    nodes, n, s2_ends = list(G), 0, []
+    add_s2_tracks.axes = []
     for f in json.load(open(p))["features"]:
         if not f["properties"].get("details", {}).get("linear"):
             continue
         ring = [tuple(v) for v in f["geometry"]["coordinates"][0]]
         a, b = max(((u, v) for u in ring for v in ring), key=lambda uv: km(*uv))
         a, b = (round(a[0], 6), round(a[1], 6)), (round(b[0], 6), round(b[1], 6))
-        if off(a) > 3 and off(b) > 3:
+        if off(a) > 5 and off(b) > 5:
             continue
         mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        d = km(a, b) * COST["smuggler"]["track"] * (1 + (off(mid) / 1.5) ** 2)
+        d = km(a, b) * S2_COST * (1 + (off(mid) / 4.0) ** 2)  # illegal tracks first: cheapest, and worth a detour
         G.setdefault(a, []).append((b, d)); G.setdefault(b, []).append((a, d))
+        s2_ends += [a, b]
+        add_s2_tracks.axes.append((a, b))
         for e in (a, b):
-            near = sorted((q for q in nodes if abs(q[0] - e[0]) < 0.006 and abs(q[1] - e[1]) < 0.004), key=lambda q: km(q, e))[:2]
+            near = sorted((q for q in nodes + s2_ends if q != e and abs(q[0] - e[0]) < 0.008 and abs(q[1] - e[1]) < 0.006), key=lambda q: km(q, e))[:3]
             for q in near:
-                if km(q, e) <= 0.4:
-                    w = km(q, e) * 3.0
+                if km(q, e) <= 0.6:
+                    w = km(q, e) * 2.0  # short cross-country link (clearing edge) between tracks
                     G[e].append((q, w)); G[q].append((e, w))
         n += 1
     return n
@@ -178,7 +185,7 @@ def route_actor(fid, a):
     w, e = min(p[0] for p in pts) - 0.05, max(p[0] for p in pts) + 0.05
     s, n = min(p[1] for p in pts) - 0.04, max(p[1] for p in pts) + 0.04
     osm = fetch((w, s, e, n), f"{fid}_{a['id']}_v2")
-    profile = "car" if a.get("speed_kmh", 20) >= 40 else "smuggler"
+    profile = "car" if a.get("speed_drawn_kmh", a.get("speed_kmh", 20)) >= 40 else "smuggler"
     G = graph(osm, profile, pts if profile == "smuggler" else None)  # an ordinary car just takes the roads
     if not G:
         return None
@@ -211,7 +218,37 @@ def route_actor(fid, a):
         for q in sorted(near, key=lambda q: km(q, c))[:3]:
             w_ = km(q, c) * CROSS
             G[c].append((q, w_)); G[q].append((c, w_))
-    clean = dijkstra(G, chain[0], chain[-1])
+    # Illegal tracks first: a smuggler drives the Sentinel-2 detected tracks near its corridor (up to
+    # VIA_KM off the drawn line, nearest 2), in order along the corridor, and uses official roads
+    # only to get between them and to the end.
+    seq = [chain[0]]
+    if profile == "smuggler" and ns2:
+        def along(q):
+            best, at, acc = 1e9, 0.0, 0.0
+            for p0, p1 in zip(pts, pts[1:]):
+                d = seg_km(q, p0, p1)
+                if d < best:
+                    best, at = d, acc + km(p0, q)
+                acc += km(p0, p1)
+            return best, at
+        vias = []
+        for va, vb in getattr(add_s2_tracks, "axes", []):
+            (da, ta), (db, tb) = along(va), along(vb)
+            if min(da, db) <= VIA_KM:
+                vias.append((min(da, db), min(ta, tb), (va, vb) if ta <= tb else (vb, va)))
+        for _, _, (va, vb) in sorted(sorted(vias)[:2], key=lambda v: v[1]):
+            seq += [va, vb]
+    seq.append(chain[-1])
+    clean = []
+    for u, v in zip(seq, seq[1:]):
+        p = dijkstra(G, u, v)
+        if p is None:
+            clean = None; break
+        clean += p if not clean else p[1:]
+    if not clean:
+        clean = dijkstra(G, chain[0], chain[-1])
+    elif len(seq) > 2:
+        print(f"  {fid} {a['id']}: drives {(len(seq) - 2) // 2} Sentinel-2 detected track(s) on the way")
     chainset = set(chain)
     # start and finish on the network: drop off-road lead-in/lead-out (the drawn end points are notional)
     while len(clean) > 2 and clean[0] in chainset and clean[1] in chainset:
