@@ -509,14 +509,31 @@ def run(sc, layout, mode):
             for c in new_cue:
                 tasked_cells.add(c["id"])
             maxs = max(score[c["id"]] for c in new_cue)
-            eta = t + timedelta(minutes=fu["t3_time_to_eyes_min"])
+            t3 = sc["t3_assets"]
+            ring = ellipse_polygon(loc)
+            aoi_c = [loc["lon"], loc["lat"]]
+            dr = t3["drone"]
+            d_km = dist_km(dr["base"], aoi_c)
+            tte = dr["launch_min"] + d_km / dr["cruise_kmh"] * 60
+            hour = t.hour
+            night = hour >= t3["daylight_end_h"] or hour < t3["daylight_start_h"]
+            if night:
+                chosen, why = "drone", (f"Night ({t.strftime('%H:%M')}) and moving target: the UAV can be overhead in ~{tte:.0f} min. "
+                                        "An optical VHR satellite needs daylight and a scheduled pass, hours away.")
+            else:
+                chosen, why = "satellite", "Daylight, no urgency: a VHR satellite image confirms the site without flying."
+            eta = t + timedelta(minutes=tte)
             card = {"id": f"task-{len(taskings) + 1}", "created": clock.iso(t), "eta": clock.iso(eta),
                     "cells": [c["id"] for c in new_cue],
-                    "aoi": ellipse_polygon(loc),
+                    "aoi": ring, "aoi_center": [round(aoi_c[0], 5), round(aoi_c[1], 5)],
+                    "chosen": chosen, "choice_reason": why,
+                    "drone": {"base": dr["base"], "base_name": dr["base_name"], "launch_min": dr["launch_min"],
+                              "cruise_kmh": dr["cruise_kmh"], "distance_km": round(d_km, 1), "note": dr["note"]},
+                    "satellite": t3["satellite"],
                     "reason": f"GNSS jamming seen by {len(strong)} posts (max jamInd {int(strength * 255)}) inside a T1 known-corridor cell (prior {max(c['prior'] for c in new_cue):.2f}); score {maxs:.2f} >= CUE {fu['cue']}",
-                    "asset": "Border Police UAV (simulated)",
-                    "time_to_eyes_min": fu["t3_time_to_eyes_min"],
-                    "time_to_eyes_note": fu["t3_time_to_eyes_note"]}
+                    "asset": dr["label"] if chosen == "drone" else t3["satellite"]["label"],
+                    "time_to_eyes_min": round(tte),
+                    "time_to_eyes_note": "from assumed base, launch time and cruise speed (not sourced)"}
             taskings.append({"card": card, "due": eta, "cells": [c["id"] for c in new_cue]})
             ev(3, "tasking", t, round(maxs, 2), "fusion", {"type": "Polygon", "coordinates": [card["aoi"]]}, card)
 

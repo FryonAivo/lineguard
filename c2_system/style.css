@@ -70,3 +70,20 @@ button:hover { background: #2b3845; }
 #cmp tr.cur td { background: #1d2a36; font-weight: 600; }
 #fix { margin-top: 4px; }
 #cmp th, #cmp td { white-space: normal; font-size: 11px; }
+
+.uav, .sat, .base { font: 700 10px/18px system-ui, sans-serif; text-align: center; border-radius: 9px; color: #111; box-shadow: 0 0 0 2px rgba(0,0,0,.5); }
+.uav { background: #ffb020; } .uav.scene { background: #ffd166; } .uav.ok { background: #3ccf7a; }
+.sat { background: #c77dff; } .base { background: #e8e8e8; border-radius: 3px; }
+.thumb { position: relative; margin-top: 6px; height: 120px; overflow: hidden; border-radius: 4px; border: 1px solid #34424f; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb.dronecam img { filter: grayscale(1) brightness(1.7) contrast(1.15); }
+.thumb .cross { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px; border: 1px solid #3ccf7a; border-radius: 50%; }
+.thumb .lbl { position: absolute; left: 4px; bottom: 4px; font-size: 10px; background: rgba(0,0,0,.7); color: #ffb020; padding: 1px 4px; border-radius: 2px; }
+.card .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+#swipewrap { position: relative; height: 420px; }
+#t3a, #t3b { position: absolute; inset: 0; }
+#swipeline { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; z-index: 1000; pointer-events: none; }
+#swipewrap .side { position: absolute; top: 6px; z-index: 1000; font-size: 11px; background: rgba(0,0,0,.7); padding: 2px 6px; border-radius: 3px; pointer-events: none; }
+#swipewrap .side.l { left: 6px; } #swipewrap .side.r { right: 6px; }
+#swipe { width: 100%; margin-top: 6px; }
+#t3a { z-index: 1; } #t3b { z-index: 2; }

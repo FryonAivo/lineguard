@@ -33,6 +33,7 @@
   const map = L.map('map', { preferCanvas: true, zoomControl: true }).setView([42.0, 27.5], 10);
   const bases = {
     'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri World Imagery', maxZoom: 18 }),
+    'Sentinel-2 10 m (EOX cloudless)': L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg', { attribution: 'Sentinel-2 cloudless 2021 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2021)', maxZoom: 19, maxNativeZoom: 15 }),
     'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }),
     'Topo': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap, SRTM, © OpenTopoMap', maxZoom: 17 }),
   };
@@ -174,43 +175,134 @@
     }));
   }
 
+  // ---------------------------------------------------------- T3 visuals ---
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+  const S2 = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg';
+  const S2_ATTR = 'Sentinel-2 cloudless 2021 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2021)';
+  const droneLayer = L.layerGroup().addTo(map);
+  const satLayer = L.layerGroup().addTo(map);
+  const tileUrl = (lat, lon, z) => {
+    const n = 2 ** z, x = Math.floor((lon + 180) / 360 * n);
+    const r = lat * Math.PI / 180, y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
+    return ESRI.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+  };
+  const lerp = (a, b, f) => L.latLng(a.lat + (b.lat - a.lat) * f, a.lng + (b.lng - a.lng) * f);
+  const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  const uavIcon = (cls) => L.divIcon({ className: '', html: `<div class="uav ${cls}">UAV</div>`, iconSize: [40, 18], iconAnchor: [20, 9] });
+  const baseIcon = L.divIcon({ className: '', html: '<div class="base">BASE</div>', iconSize: [44, 18], iconAnchor: [22, 9] });
+
+  let cardKey = '';
   function renderCards(nowMs) {
     const tasks = events.filter((e) => e.properties.type === 'tasking' && e.ms <= nowMs);
-    if (!tasks.length) { cardsEl.innerHTML = '<div class="empty">No tasking yet. A cell must reach CUE.</div>'; taskLayer.clearLayers(); return; }
-    taskLayer.clearLayers();
-    cardsEl.innerHTML = tasks.map((e) => {
+    const state = tasks.map((e) => {
       const d = e.properties.details;
       const conf = events.find((c) => c.properties.type === 'confirmation' && c.properties.details.task === d.id && c.ms <= nowMs);
-      const done = !!conf;
-      L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: done ? '#c77dff' : '#ff5a4f', weight: 2, fillOpacity: 0.05 })
-        .bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
-      return `<div class="card">
-        <div class="row"><b>${d.id}</b><span class="status ${done ? 'confirmed' : 'pending'}">${done ? 'CONFIRMED' : 'TASKED · en route'}</span></div>
-        <div class="small">Created ${hhmm(d.created)} · ETA ${hhmm(d.eta)} (time-to-eyes ${d.time_to_eyes_min} min: ${d.time_to_eyes_note})</div>
-        <div><b>Asset:</b> ${d.asset}</div>
-        <div><b>Why:</b> ${d.reason}</div>
-        ${done ? `<div><b>Result:</b> ${conf.properties.details.finding}</div><button data-aoi='${JSON.stringify(d.aoi)}'>Open T3 view</button>` : ''}
-        <div><span class="tag sim">SIMULATED</span></div>
-      </div>`;
-    }).join('');
-    cardsEl.querySelectorAll('button[data-aoi]').forEach((b) => b.addEventListener('click', () => openT3(JSON.parse(b.dataset.aoi))));
+      return { e, d, conf, arrived: nowMs >= Date.parse(d.eta) };
+    });
+    const key = state.map((x) => `${x.d.id}:${!!x.conf}:${x.arrived}`).join('|');
+    if (key !== cardKey) {
+      cardKey = key;
+      taskLayer.clearLayers();
+      if (!tasks.length) cardsEl.innerHTML = '<div class="empty">No tasking yet. A cell must reach CUE.</div>';
+      else cardsEl.innerHTML = state.map(({ d, conf, arrived }) => {
+        L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: conf ? '#3ccf7a' : '#ff5a4f', weight: 2, fillOpacity: 0.05 }).bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
+        const [clon, clat] = d.aoi_center;
+        const thumb = arrived ? `<div class="thumb ${d.chosen === 'drone' ? 'dronecam' : ''}"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="cross"></span><span class="lbl">${d.chosen === 'drone' ? 'UAV FEED · ' : ''}EXAMPLE IMAGE (Esri basemap, not a capture)</span></div>` : '';
+        return `<div class="card">
+          <div class="row"><b>${d.id} · ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}">${conf ? 'CONFIRMED' : arrived ? 'ON SCENE' : `EN ROUTE · T−<span class="cd" data-eta="${d.eta}"></span>`}</span></div>
+          <div><b>Why this asset:</b> ${d.choice_reason}</div>
+          <div class="small">Created ${hhmm(d.created)} · ETA ${hhmm(d.eta)} · ${d.drone.base_name}, ${d.drone.distance_km} km, launch ${d.drone.launch_min} min + ${d.drone.cruise_kmh} km/h (assumed)</div>
+          <div><b>Why tasked:</b> ${d.reason}</div>
+          ${conf ? `<div><b>Result:</b> ${conf.properties.details.finding}</div>` : ''}
+          ${thumb}
+          <div class="btns"><button data-act="t3" data-id="${d.id}">Open T3 view</button><button data-act="sat" data-id="${d.id}">Show satellite option</button></div>
+          <div class="small">Alternative: ${d.satellite.label}. ${d.satellite.note}</div>
+          <div><span class="tag sim">SIMULATED</span></div>
+        </div>`;
+      }).join('');
+      cardsEl.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', () => {
+        const d = state.find((x) => x.d.id === b.dataset.id).d;
+        if (b.dataset.act === 't3') openT3(d); else satPass(d);
+      }));
+    }
+    cardsEl.querySelectorAll('.cd').forEach((el) => { el.textContent = mmss(Date.parse(el.dataset.eta) - nowMs); });
+
+    // drone animation
+    droneLayer.clearLayers();
+    state.filter((x) => x.d.chosen === 'drone').forEach(({ d, conf }) => {
+      const base = L.latLng(d.drone.base[1], d.drone.base[0]);
+      const tgt = L.latLng(d.aoi_center[1], d.aoi_center[0]);
+      const t0m = Date.parse(d.created), launch = t0m + d.drone.launch_min * 60000, eta = Date.parse(d.eta);
+      L.marker(base, { icon: baseIcon }).bindTooltip(`UAV base: ${d.drone.base_name}`).addTo(droneLayer);
+      L.polyline([base, tgt], { color: '#ffffff', weight: 2, dashArray: '2 7', opacity: 0.8 }).addTo(droneLayer);
+      const f = nowMs <= launch ? 0 : Math.min(1, (nowMs - launch) / (eta - launch));
+      let pos = lerp(base, tgt, f);
+      if (f >= 1) { // orbit over the target
+        const a = (nowMs - eta) / 60000 * 2 * Math.PI / 2;
+        pos = L.latLng(tgt.lat + 0.0035 * Math.cos(a), tgt.lng + 0.0047 * Math.sin(a));
+        const col = conf ? '#3ccf7a' : '#ffb020';
+        L.polygon([pos, L.latLng(tgt.lat + 0.0014, tgt.lng - 0.0018), L.latLng(tgt.lat - 0.0014, tgt.lng + 0.0018)], { stroke: false, fillColor: col, fillOpacity: 0.25 }).addTo(droneLayer);
+        L.circle(tgt, { radius: 150, color: col, weight: 2, fillOpacity: 0.15 }).bindTooltip('Camera footprint ~300 m (assumed)').addTo(droneLayer);
+      }
+      L.marker(pos, { icon: uavIcon(conf ? 'ok' : f >= 1 ? 'scene' : '') }).bindTooltip(nowMs < launch ? `UAV launching (${mmss(launch - nowMs)})` : f < 1 ? `UAV en route, ETA ${mmss(eta - nowMs)}` : conf ? 'UAV on scene: CONFIRMED' : 'UAV on scene').addTo(droneLayer);
+    });
   }
 
-  // ------------------------------------------------------- T3 modal ---
-  let t3map;
-  function openT3(aoi) {
-    const modal = document.getElementById('modal');
-    modal.hidden = false;
-    const ll = aoi.map(([x, y]) => [y, x]);
-    if (!t3map) {
-      t3map = L.map('t3map', { zoomControl: true });
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri World Imagery', maxZoom: 18 }).addTo(t3map);
-      t1.features.forEach((f) => L.polyline(f.geometry.coordinates.map(([x, y]) => [y, x]), { color: '#4fb3ff', weight: 3 }).addTo(t3map));
+  // satellite option: pass + high-res tile drop
+  let satTimer;
+  function satPass(d) {
+    clearInterval(satTimer); satLayer.clearLayers();
+    // show the drop over the 10 m Sentinel-2 view so the resolution jump is visible
+    Object.values(bases).forEach((l) => map.removeLayer(l));
+    bases['Sentinel-2 10 m (EOX cloudless)'].addTo(map);
+    const c = L.latLng(d.aoi_center[1], d.aoi_center[0]);
+    const from = L.latLng(c.lat + 0.6, c.lng + 0.12), to = L.latLng(c.lat - 0.6, c.lng - 0.12); // descending sun-synchronous-like track
+    map.fitBounds(L.latLngBounds([L.latLng(c.lat + 0.25, c.lng - 0.3), L.latLng(c.lat - 0.25, c.lng + 0.3)]), { animate: false });
+    L.polyline([from, to], { color: '#c77dff', weight: 1.5, dashArray: '4 6' }).bindTooltip('Satellite ground track (illustrative)').addTo(satLayer);
+    const sat = L.marker(from, { icon: L.divIcon({ className: '', html: '<div class="sat">SAT</div>', iconSize: [40, 18], iconAnchor: [20, 9] }) }).addTo(satLayer);
+    const t0 = performance.now(), dur = 3000;
+    satTimer = setInterval(() => {
+      const f = Math.min(1, (performance.now() - t0) / dur);
+      sat.setLatLng(lerp(from, to, f));
+      if (f >= 0.5 && !satLayer.tile) {
+        const b = L.latLngBounds([L.latLng(c.lat - 0.011, c.lng - 0.015), L.latLng(c.lat + 0.011, c.lng + 0.015)]);
+        satLayer.tile = b;
+        L.rectangle(b, { color: '#c77dff', weight: 2, fill: false }).bindTooltip('VHR tile: EXAMPLE (Esri World Imagery), not a tasked capture').addTo(satLayer);
+      }
+      if (f >= 1) {
+        clearInterval(satTimer); satLayer.removeLayer(sat); satLayer.tile = null;
+        const vb = L.latLngBounds([L.latLng(c.lat - 0.011, c.lng - 0.015), L.latLng(c.lat + 0.011, c.lng + 0.015)]);
+        if (!map.getPane('vhr')) map.createPane('vhr').style.zIndex = 350;
+        map.setView(c, 14, { animate: false });
+        L.tileLayer(ESRI, { bounds: vb, maxZoom: 19, maxNativeZoom: 18, pane: 'vhr' }).addTo(satLayer);
+        L.popup({ autoPan: false }).setLatLng(L.latLng(c.lat + 0.011, c.lng)).setContent(`<b>VHR satellite option</b><br>${d.satellite.note}<br><button id="cmpbtn">Compare with Sentinel-2 10 m</button>`).openOn(map);
+        setTimeout(() => { const btn = document.getElementById('cmpbtn'); if (btn) btn.onclick = () => openT3(d); }, 0);
+      }
+    }, 40);
+  }
+
+  // T3 modal: before/after slider, Sentinel-2 (10 m) under, high-res on top
+  let mA, mB;
+  function openT3(d) {
+    document.getElementById('modal').hidden = false;
+    const c = L.latLng(d.aoi_center[1], d.aoi_center[0]);
+    if (!mA) {
+      mA = L.map('t3a', { zoomControl: false, attributionControl: true });
+      L.tileLayer(S2, { attribution: S2_ATTR, maxZoom: 19, maxNativeZoom: 15 }).addTo(mA);
+      mB = L.map('t3b', { zoomControl: true, attributionControl: true });
+      L.tileLayer(ESRI, { attribution: 'Esri World Imagery (example stand-in for T3)', maxZoom: 19, maxNativeZoom: 18 }).addTo(mB);
+      mB.on('move zoom', () => mA.setView(mB.getCenter(), mB.getZoom(), { animate: false }));
+      const slider = document.getElementById('swipe');
+      const clip = () => { document.getElementById('t3b').style.clipPath = `inset(0 0 0 ${slider.value}%)`; document.getElementById('swipeline').style.left = `${slider.value}%`; };
+      slider.oninput = clip; clip();
     }
     setTimeout(() => {
-      t3map.invalidateSize();
-      const poly = L.polygon(ll, { color: '#c77dff', fill: false }).addTo(t3map);
-      t3map.fitBounds(poly.getBounds());
+      mA.invalidateSize(); mB.invalidateSize();
+      mB.setView(c, 16);
+      [mA, mB].forEach((m) => {
+        if (m.aoiPoly) m.removeLayer(m.aoiPoly);
+        m.aoiPoly = L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: '#c77dff', weight: 2, fill: false }).addTo(m);
+      });
     }, 50);
   }
   document.getElementById('modal-close').onclick = () => { document.getElementById('modal').hidden = true; };

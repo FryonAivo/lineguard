@@ -45,9 +45,7 @@
     "comment": "score = T2 strength x agreement x (0.3 + 0.7 x T1 prior). WATCH >= 0.2, CUE >= 0.5. Score decays with a 15 min half-life.",
     "watch": 0.2,
     "cue": 0.5,
-    "half_life_min": 15,
-    "t3_time_to_eyes_min": 18,
-    "t3_time_to_eyes_note": "ASSUMPTION for the demo, not a sourced figure (TODO)"
+    "half_life_min": 15
   },
   "t1_changes": [
     {
@@ -214,6 +212,28 @@
       "update_s": 0.1,
       "system_error_deg": 5,
       "moving_parts": false
+    }
+  },
+  "t3_assets": {
+    "comment": "ASSUMPTIONS for the demo, not sourced: base location, launch time, cruise speed and satellite latency.",
+    "daylight_start_h": 7,
+    "daylight_end_h": 17,
+    "drone": {
+      "label": "Border Police UAV (simulated)",
+      "base_name": "Malko Tarnovo (assumed base)",
+      "base": [
+        27.528,
+        41.979
+      ],
+      "launch_min": 5,
+      "cruise_kmh": 90,
+      "camera_footprint_m": 300,
+      "note": "Assumed small VTOL/fixed-wing UAV with EO/IR camera; base location, 5 min launch and 90 km/h cruise are assumptions"
+    },
+    "satellite": {
+      "label": "VHR optical satellite tasking (Pleiades Neo class, simulated)",
+      "resolution_m": 0.3,
+      "note": "Daylight only; tasking-to-image latency is hours (TODO: check Copernicus Contributing Missions / commercial tasking latency)"
     }
   }
 }

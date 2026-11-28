@@ -29,7 +29,7 @@ python3 c2_system/sim/simulate.py   # ~2-3 min, runs 2 layouts x 3 sensing modes
 - Spoofing: post is captured when spoofer power > C + 3 dB → OSNMA `FAIL`, position drift grows.
 - Localisation: RSSI least-squares grid search with unknown EIRP, non-detecting posts as constraints, 2σ ellipse. Rough.
 - Fusion: `score = strength × agreement × (0.3 + 0.7 × prior)`; WATCH ≥ 0.2, CUE ≥ 0.5; 15 min half-life. CUE creates one T3 tasking; the result (CONFIRMED) adds +0.1 to the cell prior.
-- T3 time-to-eyes (18 min) is a demo assumption, not a sourced figure.
+- T3 time-to-eyes is computed from the assumed UAV base, launch time and cruise speed (about 18 min here).
 
 ## Post layouts
 
@@ -43,6 +43,10 @@ Footer selector "Power only / + Servo DF antenna / + 8-patch DF ring", or `?mode
 - **ring**: 8 fixed patches (~70° beams), electronically switched, amplitude comparison. System error 5°. No moving parts, near-instant.
 
 Power readings use the same random stream in every mode, so differences come from DF alone. `data/layouts.json` has all six layout × mode results.
+
+## T3 (simulated)
+
+At CUE the tasking card picks the asset: at night or for a moving target a UAV, in daylight with no urgency a VHR satellite. The UAV flies from an assumed base (Malko Tarnovo, 5 min launch, 90 km/h cruise, all assumptions) with a countdown, orbits on arrival with a ~300 m camera footprint, and turns green on CONFIRMED. "Show satellite option" plays a satellite pass and drops a high-res tile over the Sentinel-2 10 m view. "Open T3 view" is a before/after slider: Sentinel-2 cloudless 2021 (EOX, real Copernicus mosaic) vs Esri World Imagery. The high-res imagery and the card thumbnail are example stand-ins, not captures of this event.
 
 ## Scenario beats
 

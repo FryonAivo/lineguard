@@ -74,9 +74,13 @@
 
 <div id="modal" hidden>
   <div class="modal-box">
-    <div class="modal-head"><b>T3 view</b> <span class="tag sim">ILLUSTRATIVE</span><button id="modal-close">✕</button></div>
-    <div id="t3map"></div>
-    <p class="small">Esri World Imagery basemap of the tasking area. This is NOT a drone or VHR capture; it stands in for the T3 image in the mock-up.</p>
+    <div class="modal-head"><b>T3 view: why high resolution matters</b> <span class="tag sim">EXAMPLE IMAGERY</span><button id="modal-close">✕</button></div>
+    <div id="swipewrap">
+      <div id="t3a"></div><div id="t3b"></div><div id="swipeline"></div>
+      <span class="side l">Sentinel-2, 10 m (real Copernicus mosaic)</span><span class="side r">High-res example (Esri), stands in for UAV / VHR</span>
+    </div>
+    <input id="swipe" type="range" min="0" max="100" value="50">
+    <p class="small">Left: Sentinel-2 cloudless 2021 mosaic (EOX, modified Copernicus data), what T1 sees. Right: Esri World Imagery basemap standing in for a T3 capture. Neither is a real tasked image of this event. Drag the slider to compare.</p>
   </div>
 </div>
 
