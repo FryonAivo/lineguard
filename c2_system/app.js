@@ -18,11 +18,11 @@
   laySel.onchange = reload; modeSel.onchange = reload;
   const DF = TL.meta.direction_finding;
   const fmt = (v, u) => (v == null ? '–' : `${v} ${u}`);
-  document.getElementById('cmp').innerHTML = `${DF ? `<div class="small"><b>DF (assumed):</b> ${DF.label}. Bearing error 1σ = hypot(${DF.system_error_deg}°, ${DF.beamwidth_deg}° / (2·√SNR)).</div>` : ''}<table><thead><tr><th>Sensing</th><th>Posts</th><th>Median error</th><th>Median area</th><th>First CUE</th></tr></thead><tbody>${
+  document.getElementById('cmp').innerHTML = `<table><thead><tr><th>Setup</th><th>Posts</th><th>Median error</th><th>Median area</th><th>First cue</th></tr></thead><tbody>${
     LAY.layouts.map((l) => `<tr class="${l.layout === LAYOUT && l.mode === MODE ? 'cur' : ''}"><td>${l.label}</td><td>${l.n_posts}</td><td>${fmt(l.A1.median_err_km, 'km')}</td><td>${fmt(l.A1.median_area_km2, 'km²')}</td><td>${l.first_cue ?? '–'}</td></tr>`).join('')
-  }</tbody></table><div class="small">Main event (A1), all fixes while the jammer is on. Error = distance from estimate to the simulated true position. Area = uncertainty ellipse. Contrast event (A2): ${LAY.layouts.map((l) => `${l.layout}/${l.mode} ${fmt(l.A2.median_err_km, 'km')} / ${fmt(l.A2.median_area_km2, 'km²')}`).join(', ')}.</div><div id="fix" class="small"></div>`;
+  }</tbody></table><p>Simulated. Main event, every fix while the jammer is on. Error is the distance from the estimate to the true position; area is the uncertainty ellipse.${DF ? ` DF assumed: ${DF.label}, bearing error 1σ = hypot(${DF.system_error_deg}°, ${DF.beamwidth_deg}° / (2·√SNR)).` : ''}</p><p>Contrast event: ${LAY.layouts.map((l) => `${l.layout}/${l.mode} ${fmt(l.A2.median_err_km, 'km')}, ${fmt(l.A2.median_area_km2, 'km²')}`).join('; ')}.</p>`;
 
-  const STATE_COLOR = { WATCH: '#ffc83d', CUE: '#ff5a4f', CONFIRMED: '#c77dff', CLEARED: '#3ccf7a' };
+  const STATE_COLOR = { WATCH: '#f2c14e', CUE: '#f0564a', CONFIRMED: '#b48cff', CLEARED: '#49c47e' };
   const frames = TL.frames;
   const t0 = Date.parse(frames[0].t);
   const stepMs = TL.meta.step_s * 1000;
@@ -39,45 +39,43 @@
   };
   bases['Satellite (Esri)'].addTo(map);
 
-  const allBordersLayer = L.geoJSON(bordersAll, { interactive: false, style: { color: '#ffffff', weight: 1.5, opacity: 0.85 } });
-  const aoiLayer = L.geoJSON(aoi, { interactive: false, style: { color: '#4fe3ff', weight: 2, dashArray: '8 5', fillColor: '#4fe3ff', fillOpacity: 0.04 } });
+  const allBordersLayer = L.geoJSON(bordersAll, { interactive: false, style: { color: '#ffffff', weight: 1, opacity: 0.35 } });
+  const aoiLayer = L.geoJSON(aoi, { interactive: false, style: { color: '#c8d3dc', weight: 1, dashArray: '4 6', opacity: 0.6, fill: false } });
   const borderLayer = L.layerGroup([
-    L.geoJSON(border, { interactive: false, style: { color: '#4fe3ff', weight: 9, opacity: 0.25 } }),
-    L.geoJSON(border, { style: { color: '#4fe3ff', weight: 3, opacity: 1 } }).bindTooltip('BG–TR border, operating segment (Natural Earth 10 m, real)'),
+    L.geoJSON(border, { style: { color: '#ffffff', weight: 2.5, opacity: 0.9 } }).bindTooltip('BG–TR border, operating segment (Natural Earth 10 m, real)'),
   ]);
 
   const priorLayer = L.geoJSON(grid, {
-    style: (f) => ({ stroke: false, fillColor: '#4fb3ff', fillOpacity: Math.max(0, (f.properties.prior - 0.1)) * 0.55 }),
+    style: (f) => ({ stroke: false, fillColor: '#5aa9e6', fillOpacity: Math.max(0, (f.properties.prior - 0.1)) * 0.45 }),
   });
 
   const cellById = {};
   const cellLayer = L.geoJSON(grid, {
-    style: () => ({ weight: 0.4, color: '#2a3642', opacity: 0.5, fillOpacity: 0 }),
+    style: () => ({ weight: 0, fillOpacity: 0 }),
     onEachFeature: (f, l) => { cellById[f.properties.id] = l; l.feature = f; },
   });
 
   const t1Layer = L.layerGroup();
   t1.features.forEach((f) => {
     const ll = f.geometry.coordinates.map(([x, y]) => [y, x]);
-    L.polyline(ll, { color: '#4fb3ff', weight: 9, opacity: 0.25 }).addTo(t1Layer);
-    L.polyline(ll, { color: '#4fb3ff', weight: 3 }).addTo(t1Layer)
+        L.polyline(ll, { color: '#5aa9e6', weight: 3, dashArray: '6 4' }).addTo(t1Layer)
       .bindTooltip(`<b>T1 change ${f.properties.time.slice(0, 10)} (Day −10)</b><br>${f.properties.details.label}<br>${f.properties.source}<br><span style="color:#4fb3ff">PLACEHOLDER geometry: real CDSE export pending</span>`);
   });
 
   const postMarkers = posts.features.map((f) => {
     const [x, y] = f.geometry.coordinates;
-    const m = L.circleMarker([y, x], { radius: 7, color: '#0b1015', weight: 2, fillColor: '#3ccf7a', fillOpacity: 1 });
+    const m = L.circleMarker([y, x], { radius: 7, color: '#0b1015', weight: 2, fillColor: '#49c47e', fillOpacity: 1 });
     m.bindTooltip('', { className: 'post-tip' });
     if (f.properties.id.startsWith('R')) m.setStyle({ radius: 6 });
-    m.rf = L.circleMarker([y, x], { radius: 13, color: '#ffb020', weight: 2, fill: false, dashArray: '3 3' });
+    m.rf = L.circleMarker([y, x], { radius: 13, color: '#f0a23a', weight: 1.5, fill: false, dashArray: '3 3' });
     return m;
   });
   const postLayer = L.layerGroup(postMarkers);
   const rfLayer = L.layerGroup();
 
   const locLayer = L.layerGroup();
-  const locPoly = L.polygon([], { color: '#ffb020', weight: 2, dashArray: '5 4', fillOpacity: 0.08 });
-  const locDot = L.circleMarker([0, 0], { radius: 4, color: '#ffb020', fillOpacity: 1 });
+  const locPoly = L.polygon([], { color: '#f0a23a', weight: 2, dashArray: '5 4', fillOpacity: 0.08 });
+  const locDot = L.circleMarker([0, 0], { radius: 4, color: '#f0a23a', fillOpacity: 1 });
   locPoly.bindTooltip('');
 
   const rayLayer = L.layerGroup();
@@ -93,17 +91,17 @@
 
   [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
   const layerCtl = L.control.layers(bases, {
-    'All country borders': allBordersLayer,
+    'Other borders': allBordersLayer,
     'Operating area': aoiLayer,
-    'BG–TR border, operating segment': borderLayer,
-    'T1 changes (placeholder)': t1Layer,
-    'T1 prior (heat)': priorLayer,
+    'BG–TR border': borderLayer,
+    'T1 changes': t1Layer,
+    'T1 prior': priorLayer,
     'Fusion cells': cellLayer,
-    'T2 posts (sim)': postLayer,
-    'T2 RF activity (sim)': rfLayer,
-    'Signal lines → estimated source (sim)': rayLayer,
-    'Localisation uncertainty ellipse (sim)': locLayer,
-    'T3 tasking AOI (sim)': taskLayer,
+    'T2 posts': postLayer,
+    'T2 RF activity': rfLayer,
+    'Signal lines': rayLayer,
+    'Uncertainty ellipse': locLayer,
+    'T3 tasking area': taskLayer,
     'Ground truth (sim)': truthLayer,
   }, { collapsed: true }).addTo(map);
 
@@ -111,24 +109,23 @@
   legend.onAdd = () => {
     const d = L.DomUtil.create('div', 'legend');
     d.innerHTML = `
-      <div><i style="height:3px;background:#4fe3ff"></i>BG–TR border, operating segment · <i style="height:2px;background:#fff;opacity:.6"></i>other borders</div>
-      <div><i style="border:2px dashed #4fe3ff"></i>Operating area (BG side, 0–12 km)</div>
-      <div><i style="background:#4fb3ff;opacity:.6"></i>T1 prior / change</div>
-      <div><i style="background:#ffc83d"></i>WATCH cell</div>
-      <div><i style="background:#ff5a4f"></i>CUE cell</div>
-      <div><i style="background:#c77dff"></i>CONFIRMED (T3)</div>
-      <div><i style="background:#3ccf7a;border-radius:50%"></i>Post OK · <i style="background:#ffb020;border-radius:50%"></i>jammed · <i style="background:#ff5a4f;border-radius:50%"></i>no lock · <i style="background:#ff4fd8;border-radius:50%"></i>spoofed</div>
-      <div><i style="height:3px;background:linear-gradient(90deg,#ffdc3c,#ff3214)"></i>${MODE === 'power' ? 'Signal line: post → estimated source' : 'Measured bearing with ±1σ wedge'} (thicker/redder = stronger)</div>
-      <div><i style="border:2px solid #fff;border-radius:50%"></i>Estimated jammer position (rough)</div>
-      <div class="small">Uncertainty ellipse and ground truth: layer menu</div>`;
+      <div class="grp"><span><i class="c" style="background:#49c47e"></i>Post OK</span><span><i class="c" style="background:#f0a23a"></i>Jammed</span><span><i class="c" style="background:#f0564a"></i>No lock</span><span><i class="c" style="background:#ff5fcf"></i>Spoofed</span></div>
+      <div class="grp"><span><i style="background:#f2c14e"></i>Watch</span><span><i style="background:#f0564a"></i>Cue</span><span><i style="background:#b48cff"></i>Confirmed</span><span><i style="background:#5aa9e6;opacity:.6"></i>T1 prior</span></div>
+      <div><i class="c" style="border:2px solid #fff;background:none"></i>Estimated jammer, ${MODE === 'power' ? 'lines from the posts that hear it' : 'measured bearings ±1σ'}</div>`;
     return d;
   };
   legend.addTo(map);
   map.fitBounds(aoiLayer.getBounds(), { padding: [10, 10] });
 
   // ------------------------------------------------------------ panels ---
+  const ladder = document.getElementById('ladder');
+  const ladderSpans = [...ladder.children];
   const tbody = document.querySelector('#posts tbody');
-  tbody.innerHTML = TL.posts.map((p, i) => `<tr data-i="${i}"><td>${p.id}</td><td class="num"></td><td class="num"></td><td></td><td></td><td class="num"></td><td></td><td class="num"></td></tr>`).join('');
+  tbody.innerHTML = TL.posts.map((p, i) => `<tr data-i="${i}"><td></td><td></td><td></td><td></td><td></td><td class="brg"></td></tr>`).join('');
+  const postSec = document.getElementById('postsec');
+  if (!DF) document.getElementById('posts').classList.add('nodf');
+  const allBtn = document.getElementById('allposts');
+  allBtn.onclick = () => { const on = postSec.classList.toggle('all'); allBtn.textContent = on ? 'Show active only' : 'Show all'; allBtn.setAttribute('aria-pressed', on); };
   const rows = [...tbody.querySelectorAll('tr')];
   rows.forEach((r, i) => r.addEventListener('click', () => map.setView(postMarkers[i].getLatLng(), 12)));
 
@@ -139,14 +136,14 @@
   function describe(p) {
     const d = p.details || {};
     switch (p.type) {
-      case 'change': return `T1 change: ${d.label}${d.placeholder ? ' <span class="tag ph">PLACEHOLDER</span>' : ''}`;
-      case 'jamming': return `Jamming at ${d.post}: jamInd ${d.jamInd}, C/N0 ${d.cn0} dB-Hz, OSNMA ${d.osnma}`;
-      case 'spoofing': return `Spoofing flagged at ${d.post}, position drift ${d.position_drift_m ?? '?'} m`;
-      case 'osnma_fail': return `OSNMA authentication FAIL at ${d.post}`;
-      case 'rf_activity': return `RF activity at ${d.post}: ${d.label}`;
-      case 'localisation': return `Rough source fix from ${d.n_posts} posts, ellipse ${d.a_km}×${d.b_km} km`;
-      case 'tasking': return `<b>CUE → T3 tasking</b>: ${d.asset}`;
-      case 'confirmation': return `<b>T3 result: ${d.result}</b>. ${d.finding}`;
+      case 'change': return `T1 change: ${d.label}${d.placeholder ? ' (placeholder)' : ''}`;
+      case 'jamming': return `${d.post} jammed, jamInd ${d.jamInd}`;
+      case 'spoofing': return `${d.post} spoofed, drift ${d.position_drift_m ?? '?'} m`;
+      case 'osnma_fail': return `${d.post} OSNMA authentication failed`;
+      case 'rf_activity': return `${d.post} hears ${d.label}`;
+      case 'localisation': return `Rough fix from ${d.n_posts} posts, ${d.a_km} × ${d.b_km} km`;
+      case 'tasking': return `Cue: tasking ${d.asset}`;
+      case 'confirmation': return `T3 ${d.result.toLowerCase()}: ${d.finding}`;
       default: return p.type;
     }
   }
@@ -162,12 +159,14 @@
   function renderFeed(nowMs, flash) {
     const visible = events.filter((e) => e.ms <= nowMs);
     if (visible.length === shownEvents) return;
+    if (!visible.length) { feed.innerHTML = '<li class="empty">Nothing yet. Press play.</li>'; shownEvents = 0; return; }
     const added = visible.length - Math.max(shownEvents, 0);
     shownEvents = visible.length;
     feed.innerHTML = visible.slice().reverse().map((e, i) => {
       const p = e.properties;
       const day = p.tier === 1 ? p.time.slice(5, 10) : p.time.slice(11, 16);
-      return `<li class="${flash && i < added ? 'new' : ''}" data-id="${p.id}"><span class="t">${day}</span><span class="tier tier${p.tier}">T${p.tier}</span>${describe(p)} <span class="tag ${p.simulated ? 'sim' : 'real'}">${p.simulated ? 'SIM' : 'REAL'}</span></li>`;
+      const key = p.type === 'tasking' || p.type === 'confirmation' ? ' key' : '';
+      return `<li class="tier${p.tier}${key}${flash && i < added ? ' new' : ''}" data-id="${p.id}" title="T${p.tier}, ${p.simulated ? 'simulated' : 'real'}"><span class="t">${day}</span><span>${describe(p)}</span></li>`;
     }).join('');
     feed.querySelectorAll('li').forEach((li) => li.addEventListener('click', () => {
       const e = events.find((x) => x.properties.id === li.dataset.id);
@@ -180,11 +179,6 @@
   const S2 = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg';
   const S2_ATTR = 'Sentinel-2 cloudless 2021 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2021)';
   const droneLayer = L.layerGroup().addTo(map);
-  const fixedLayer = L.layerGroup().addTo(map);
-  const predLayer = L.layerGroup().addTo(map);
-  layerCtl.addOverlay(predLayer, 'Track + predicted path (sim)');
-  layerCtl.addOverlay(droneLayer, 'T3 UAV (sim)');
-  layerCtl.addOverlay(fixedLayer, 'Fixed-point UAV, comparison (sim)');
   const satLayer = L.layerGroup().addTo(map);
   const tileUrl = (lat, lon, z) => {
     const n = 2 ** z, x = Math.floor((lon + 180) / 360 * n);
@@ -196,8 +190,14 @@
   const uavIcon = (cls) => L.divIcon({ className: '', html: `<div class="uav ${cls}">UAV</div>`, iconSize: [40, 18], iconAnchor: [20, 9] });
   const baseIcon = L.divIcon({ className: '', html: '<div class="base">BASE</div>', iconSize: [44, 18], iconAnchor: [22, 9] });
 
-  let cardKey = '';
+  const fixedLayer = L.layerGroup().addTo(map);
+  const predLayer = L.layerGroup().addTo(map);
+  layerCtl.addOverlay(predLayer, 'Track and predicted path');
+  layerCtl.addOverlay(droneLayer, 'T3 UAV');
+  layerCtl.addOverlay(fixedLayer, 'Fixed-point UAV (comparison)');
   const ST = TL.meta.stats;
+
+  let cardKey = '';
   function renderCards(nowMs, f) {
     const tasks = events.filter((e) => e.properties.type === 'tasking' && e.ms <= nowMs);
     const u = f.uav, nf = f.uav_fixed_point;
@@ -210,25 +210,26 @@
     if (key !== cardKey) {
       cardKey = key;
       taskLayer.clearLayers();
-      if (!tasks.length) cardsEl.innerHTML = '<div class="empty">No tasking yet. A cell must reach CUE.</div>';
+      document.getElementById('tasking').hidden = !tasks.length;
+      if (!tasks.length) cardsEl.innerHTML = '';
       else cardsEl.innerHTML = state.map(({ d, conf }) => {
         L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: conf ? '#3ccf7a' : '#ff5a4f', weight: 2, fillOpacity: 0.05 }).bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
         const [clon, clat] = conf ? conf.geometry.coordinates : d.aoi_center;
-        const thumb = conf ? `<div class="thumb ${d.chosen === 'drone' ? 'dronecam' : ''}"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="cross"></span><span class="lbl">${d.chosen === 'drone' ? 'UAV FEED · ' : ''}EXAMPLE IMAGE (Esri basemap, not a capture)</span></div>` : '';
-        const cmp = d.chosen === 'drone' ? `<div class="cmpbox"><b>Path prediction vs fixed point (this run):</b><br>
-          Predictive UAV: ${ST.uav_acquired ? `target acquired ${ST.uav_acquired}, ${ST.uav_retargets} retargets` : `never acquired (closest ${ST.uav_min_miss_km} km)`}<br>
-          Fixed-point UAV (sent to the CUE fix): ${ST.fixed_point_acquired ? `acquired ${ST.fixed_point_acquired}` : `never acquired (closest ${ST.fixed_point_min_miss_km} km)`}</div>` : '';
-        return `<div class="card">
-          <div class="row"><b>${d.id} · ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
-          <div><b>Why this asset:</b> ${d.choice_reason}</div>
-          <div class="small">Created ${hhmm(d.created)} · ${d.drone.base_name}, launch ${d.drone.launch_min} min, ${d.drone.cruise_kmh} km/h, night detection radius ~1 km (all assumed)</div>
-          <div><b>Why tasked:</b> ${d.reason}</div>
-          ${conf ? `<div><b>Result:</b> ${conf.properties.details.finding}</div>` : ''}
+        const thumb = conf ? `<div class="thumb ${d.chosen === 'drone' ? 'dronecam' : ''}"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="cross"></span><span class="lbl">Example image (Esri basemap), not a capture</span></div>` : '';
+        const cmp = d.chosen === 'drone' ? `<p class="cmpline">Predicted-path UAV: ${ST.uav_acquired ? `finds the vehicle at ${ST.uav_acquired}` : `misses (closest ${ST.uav_min_miss_km} km)`}. UAV sent to the fixed cue point: ${ST.fixed_point_acquired ? `finds it at ${ST.fixed_point_acquired}` : `never finds it (closest ${ST.fixed_point_min_miss_km} km)`}.</p>` : '';
+        return `<div class="card${conf ? ' done' : ''}">
+          <div class="row"><b>${d.id}: ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
+          <p>${conf ? conf.properties.details.finding : d.reason}</p>
           ${cmp}
           ${thumb}
-          <div class="btns"><button data-act="t3" data-id="${d.id}">Open T3 view</button><button data-act="sat" data-id="${d.id}">Show satellite option</button></div>
-          <div class="small">Alternative: ${d.satellite.label}. ${d.satellite.note}</div>
-          <div><span class="tag sim">SIMULATED</span></div>
+          <details><summary>Details</summary>
+            <p>Why this asset: ${d.choice_reason}</p>
+            <p>Created ${hhmm(d.created)}. ${d.drone.base_name}, ${d.drone.launch_min} min launch, ${d.drone.cruise_kmh} km/h, ~1 km night detection radius (all assumed).</p>
+            <p>Path prediction: Kalman filter on the fixes, path follows the T1 track when the vehicle is on it, corridor is 2σ. The UAV flies to the earliest point on that path it can reach and retargets on every new fix.</p>
+            ${conf ? `<p>Why tasked: ${d.reason}</p>` : ''}
+            <p>Alternative: ${d.satellite.label}. ${d.satellite.note}</p>
+          </details>
+          <div class="btns"><button data-act="t3" data-id="${d.id}">Compare imagery</button><button data-act="sat" data-id="${d.id}">Show satellite option</button></div>
         </div>`;
       }).join('');
       cardsEl.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', () => {
@@ -238,30 +239,31 @@
     }
     const stEl = document.getElementById('tkstatus');
     if (stEl && u) {
-      stEl.textContent = u.acquired ? 'CONFIRMED · tracking'
-        : u.phase === 'launching' ? 'LAUNCHING'
-        : u.intercept_eta ? `INTERCEPT IN ${mmss(Date.parse(u.intercept_eta) - nowMs)} · retargets ${u.retargets}` : 'SEARCHING';
+      stEl.textContent = u.acquired ? 'Confirmed, tracking'
+        : u.phase === 'launching' ? 'Launching'
+        : u.intercept_eta ? `Intercept in ${mmss(Date.parse(u.intercept_eta) - nowMs)}` : 'Searching';
     }
 
     // UAVs (positions come from the simulator)
     droneLayer.clearLayers();
+    fixedLayer.clearLayers();
     const tk = state.find((x) => x.d.chosen === 'drone');
     if (tk && u) {
       const d = tk.d;
       const base = L.latLng(d.drone.base[1], d.drone.base[0]);
       const pos = L.latLng(u.pos[1], u.pos[0]);
-      L.marker(base, { icon: baseIcon }).bindTooltip(`UAV base: ${d.drone.base_name}`).addTo(droneLayer);
+      L.marker(base, { icon: baseIcon }).bindTooltip(`UAV base: ${d.drone.base_name} (assumed)`).addTo(droneLayer);
       if (u.intercept && !u.acquired) {
         const ip = L.latLng(u.intercept[1], u.intercept[0]);
         L.polyline([pos, ip], { color: '#ffffff', weight: 2, dashArray: '2 7', opacity: 0.9 }).addTo(droneLayer);
-        L.marker(ip, { icon: L.divIcon({ className: '', html: `<div class="ipt">✕ INTERCEPT ${u.intercept_eta ? hhmm(u.intercept_eta) : ''}</div>`, iconSize: [110, 16], iconAnchor: [8, 8] }) })
-          .bindTooltip(`Intercept point on the predicted path<br>±${u.intercept_r_km} km (2σ) · retargeted ${u.retargets}×`).addTo(droneLayer);
+        L.marker(ip, { icon: L.divIcon({ className: '', html: `<div class="ipt">✕ Intercept ${u.intercept_eta ? hhmm(u.intercept_eta) : ''}</div>`, iconSize: [110, 16], iconAnchor: [8, 8] }) })
+          .bindTooltip(`Intercept point on the predicted path<br>±${u.intercept_r_km} km (2σ), retargeted ${u.retargets}×`).addTo(droneLayer);
       }
-      const col = u.acquired ? '#3ccf7a' : '#ffb020';
+      const col = u.acquired ? '#49c47e' : '#f0a23a';
       L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
-      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.miss_km != null ? ` · ${u.miss_km} km from target (sim truth)` : ''}`).addTo(droneLayer);
+      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.miss_km != null ? `, ${u.miss_km} km from the vehicle (sim truth)` : ''}`).addTo(droneLayer);
       if (nf) {
-        L.marker(L.latLng(nf.pos[1], nf.pos[0]), { icon: uavIcon('ghost') }).bindTooltip(`Comparison: UAV sent to the fixed CUE point${nf.miss_km != null ? ` · ${nf.miss_km} km from target` : ''}`).addTo(fixedLayer);
+        L.marker(L.latLng(nf.pos[1], nf.pos[0]), { icon: uavIcon('ghost') }).bindTooltip(`Comparison: UAV sent to the fixed cue point${nf.miss_km != null ? `, ${nf.miss_km} km from the vehicle` : ''}`).addTo(fixedLayer);
       }
     }
   }
@@ -272,7 +274,6 @@
     const tr = f.track;
     if (!tr) return;
     const path = tr.path.map(([x, y]) => L.latLng(y, x));
-    // corridor polygon: offset left/right by the interpolated radius
     const rAt = (i) => { const p = [{ t: 0, r: tr.sigma_km * 2 }, ...tr.pred.map((q) => ({ t: q.t_min, r: q.r_km }))]; for (let k = 1; k < p.length; k++) if (i <= p[k].t) { const a = p[k - 1], b = p[k]; return a.r + (b.r - a.r) * (i - a.t) / (b.t - a.t); } return p[p.length - 1].r; };
     const left = [], right = [];
     path.forEach((p, i) => {
@@ -283,16 +284,16 @@
       left.push(L.latLng(p.lat + dx * r, p.lng - dy * r / Math.cos(p.lat * Math.PI / 180)));
       right.push(L.latLng(p.lat - dx * r, p.lng + dy * r / Math.cos(p.lat * Math.PI / 180)));
     });
-    L.polygon([...left, ...right.reverse()], { stroke: false, fillColor: '#ff4fd8', fillOpacity: 0.12, interactive: false }).addTo(predLayer);
-    L.polyline(path, { color: '#ff4fd8', weight: 3, dashArray: '8 6' }).bindTooltip(`Predicted path (${tr.pred[0].how === 'track' ? 'snapped to T1 track' : 'straight line'}) · ${tr.speed_kmh} km/h, heading ${tr.heading_deg}°`).addTo(predLayer);
+    L.polygon([...left, ...right.reverse()], { stroke: false, fillColor: '#ff5fcf', fillOpacity: 0.12, interactive: false }).addTo(predLayer);
+    L.polyline(path, { color: '#ff5fcf', weight: 3, dashArray: '8 6' }).bindTooltip(`Predicted path (${tr.pred[0].how === 'track' ? 'follows the T1 track' : 'straight line'}), ${tr.speed_kmh} km/h, heading ${tr.heading_deg}°`).addTo(predLayer);
     tr.pred.forEach((q) => {
       const ll = L.latLng(q.pos[1], q.pos[0]);
-      L.circle(ll, { radius: q.r_km * 1000, color: '#ff4fd8', weight: 1, fill: false, opacity: 0.6, interactive: false }).addTo(predLayer);
+      L.circle(ll, { radius: q.r_km * 1000, color: '#ff5fcf', weight: 1, fill: false, opacity: 0.6, interactive: false }).addTo(predLayer);
       L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="pmark">+${q.t_min}′</div>`, iconSize: [30, 14], iconAnchor: [15, 7] }) })
-        .bindTooltip(`Predicted position +${q.t_min} min · ±${q.r_km} km (2σ)`).addTo(predLayer);
+        .bindTooltip(`Predicted position +${q.t_min} min, ±${q.r_km} km (2σ)`).addTo(predLayer);
     });
-    L.circleMarker(path[0], { radius: 6, color: '#ff4fd8', weight: 3, fillColor: '#111', fillOpacity: 1 })
-      .bindTooltip(`Tracked jammer (Kalman filter on ${tr.fixes} fixes) · ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
+    L.circleMarker(path[0], { radius: 6, color: '#ff5fcf', weight: 3, fillColor: '#111', fillOpacity: 1 })
+      .bindTooltip(`Tracked vehicle (Kalman filter on ${tr.fixes} fixes), ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
   }
 
   // satellite option: pass + high-res tile drop
@@ -359,30 +360,40 @@
   function render(i, flash) {
     const f = frames[i];
     const nowMs = Date.parse(f.t);
-    document.getElementById('clock').textContent = `Day 0 ${hhmm(f.t)} (UTC${f.t.slice(19)})`;
+    document.getElementById('clock').textContent = `Day 0, ${hhmm(f.t)}`;
+    document.getElementById('clock').title = `UTC${f.t.slice(19)}`;
+    const RANK = { NONE: 0, WATCH: 1, CUE: 2, CONFIRMED: 3, CLEARED: 0 };
+    let top = 'NONE', topScore = 0;
+    Object.values(f.cells).forEach(([sc, st]) => { if (RANK[st] > RANK[top]) top = st; if (sc > topScore) topScore = sc; });
+    ladder.dataset.s = top;
+    ladderSpans.forEach((el, k) => { el.classList.toggle('on', k <= RANK[top]); el.classList.toggle('cur', k === RANK[top]); });
+    document.getElementById('statusline').textContent = `Highest cell score ${topScore.toFixed(2)}${top === 'NONE' ? '' : top === 'CONFIRMED' ? ', confirmed by T3' : `, ${top === 'CUE' ? 'cue at 0.5' : 'watch at 0.2'}`}`;
 
     // posts
     rfLayer.clearLayers();
+    let hot = 0;
     f.posts.forEach((r, k) => {
       const [ji, cn0, spoof, osnma, drift, rf] = r;
       const m = postMarkers[k];
-      let col = '#3ccf7a';
-      if (ji >= 40) col = '#ffb020';
-      if (osnma === 'NO_DATA') col = '#ff5a4f';
-      if (spoof === 2) col = '#ff4fd8';
+      let col = '#49c47e';
+      if (ji >= 40) col = '#f0a23a';
+      if (osnma === 'NO_DATA') col = '#f0564a';
+      if (spoof === 2) col = '#ff5fcf';
       m.setStyle({ fillColor: col, radius: ji >= 40 ? 9 : 7 });
       m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:#ffb020">SIMULATED</span><br>jamInd ${ji}/255 · C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma} · spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m · RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}`);
       if (rf) m.rf.addTo(rfLayer);
       const tds = rows[k].children;
-      tds[1].innerHTML = `<span class="bar" style="width:${Math.round(ji / 255 * 50)}px"></span>${ji}`;
+      tds[0].innerHTML = `${TL.posts[k].id}${spoof === 2 ? '<span class="flag">spoofed</span>' : ''}${rf ? '<span class="flag" style="color:var(--t2)">RF</span>' : ''}`;
+      tds[1].innerHTML = `<span class="bar" style="width:${Math.round(ji / 255 * 40)}px"></span>${ji}`;
       tds[2].textContent = cn0.toFixed(1);
-      tds[3].innerHTML = `<span class="osnma-${osnma}">${osnma}</span>`;
-      tds[4].innerHTML = spoof === 2 ? '<span class="osnma-FAIL">YES</span>' : '–';
-      tds[5].textContent = drift == null ? 'no fix' : drift;
-      tds[6].textContent = rf ? '2.4G' : '';
-      tds[7].textContent = r[6] != null ? `${String(Math.round(r[6])).padStart(3, '0')}° ±${Math.round(r[7])}°` : (DF ? '' : 'n/a');
-      rows[k].classList.toggle('hot', ji >= 40 || spoof === 2);
+      tds[3].innerHTML = `<span class="osnma-${osnma}">${osnma === 'NO_DATA' ? 'no data' : osnma}</span>`;
+      tds[4].textContent = drift == null ? 'no fix' : drift;
+      tds[5].textContent = r[6] != null ? `${String(Math.round(r[6])).padStart(3, '0')}° ±${Math.round(r[7])}°` : '';
+      rows[k].classList.toggle('hot', ji >= 40 || spoof === 2 || osnma !== 'OK');
+      hot += rows[k].classList.contains('hot');
     });
+
+    postSec.classList.toggle('quiet', hot === 0);
 
     // cells (only restyle what changed)
     const touched = new Set([...Object.keys(lastCells), ...Object.keys(f.cells)]);
@@ -391,9 +402,9 @@
       const c = f.cells[id];
       if (!c || c[1] === 'NONE') {
         const s = c ? c[0] : 0;
-        l.setStyle({ fillColor: '#ffc83d', fillOpacity: s * 0.6, weight: 0.4, color: '#2a3642' });
+        l.setStyle({ fillColor: '#f2c14e', fillOpacity: s * 0.5, weight: 0 });
       } else {
-        l.setStyle({ fillColor: STATE_COLOR[c[1]], fillOpacity: c[1] === 'WATCH' ? 0.35 : 0.6, weight: 1, color: STATE_COLOR[c[1]] });
+        l.setStyle({ fillColor: STATE_COLOR[c[1]], fillOpacity: c[1] === 'WATCH' ? 0.35 : 0.55, weight: 1, color: STATE_COLOR[c[1]] });
       }
       const pr = l.feature.properties.prior;
       l.bindTooltip(`cell ${id} · prior ${pr}<br>score ${c ? c[0] : 0} · ${c ? c[1] : 'NONE'}`);
@@ -423,9 +434,9 @@
         .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts · uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
       L.circleMarker(src, { radius: 2, color: '#ffffff', fillOpacity: 1 }).addTo(rayLayer);
     }
-    document.getElementById('fix').innerHTML = f.loc
-      ? `<b>This fix:</b> ${f.loc.n_posts} posts · error ${f.loc.err_km ?? '–'} km · area ${f.loc.area_km2 ?? '–'} km²`
-      : '<b>This fix:</b> none (fewer than 2 posts hear a jammer)';
+    document.getElementById('fix').textContent = f.loc
+      ? `Jammer fix from ${f.loc.n_posts} posts: ${f.loc.area_km2 ?? '–'} km² area, ${f.loc.err_km ?? '–'} km from truth (simulated)`
+      : 'No jammer fix. Fewer than 2 posts hear one.';
 
     // localisation
     if (f.loc) {
@@ -448,7 +459,6 @@
     Object.keys(actorMarkers).forEach((id) => { if (!seen.has(id)) { truthLayer.removeLayer(actorMarkers[id]); delete actorMarkers[id]; } });
 
     renderFeed(nowMs, flash);
-    fixedLayer.clearLayers();
     renderTrack(f);
     renderCards(nowMs, f);
     scrub.value = i;
@@ -472,7 +482,7 @@
     requestAnimationFrame(tick);
   }
   function setPlaying(p) {
-    playing = p; playBtn.textContent = p ? '❚❚' : '▶'; lastTs = null;
+    playing = p; playBtn.textContent = p ? '❚❚' : '▶'; playBtn.setAttribute('aria-label', p ? 'Pause' : 'Play'); lastTs = null;
     if (p) requestAnimationFrame(tick);
   }
   playBtn.onclick = () => setPlaying(!playing);
