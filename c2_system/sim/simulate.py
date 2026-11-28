@@ -412,6 +412,7 @@ def run(sc, layout, mode):
     rng_uav = random.Random(sc["seed"] + 2)
     df = sc["direction_finding"].get(mode)
     clock = Clock(sc)
+    t3_day = lambda tt: sc["t3_assets"]["daylight_start_h"] <= tt.hour < sc["t3_assets"]["daylight_end_h"]
     pp = sc["propagation"]
     fu = sc["fusion"]
     site = sc["site"]
@@ -676,13 +677,32 @@ def run(sc, layout, mode):
         # measurement source: UAV visual track once locked, ground-post fix otherwise
         source, meas = "posts", loc
         uav_lock = False
+        sensor, sensor_why = None, None
+        if uav:
+            pl = uav["payload"]
+            day = t3_day(t)
+            passive = "eo" if day else "thermal"
+            sensor, sensor_why = passive, ("daylight: EO camera" if day else "night: thermal IR")
         if uav and uav["acquired"]:
             ll = uav["lock_loss"]
             occluded = ll and clock.at(ll["from"]) <= t < clock.at(ll["to"])
             truth_now = next((a for a in actors_now if a["id"] == uav["truth"]), None) or uav.get("last_truth")
-            if truth_now and not occluded:
+            sg = uav["geo_sigma_km"]
+            if occluded and truth_now:
+                # canopy hides the vehicle from the passive camera; switch to LiDAR, which sees through gaps
+                # in the canopy, once the UAV is overhead (needs one sweep to switch)
+                near = dist_km(to_ll(uav["xy"]), [truth_now["lon"], truth_now["lat"]]) <= pl["lidar"]["range_km"]
+                if uav.get("occl_frames", 0) >= 1 and near:
+                    uav_lock = True
+                    sensor, sensor_why = "lidar", "vehicle under canopy: LiDAR through canopy gaps"
+                    sg = pl["lidar"]["geo_sigma_m"] / 1000
+                else:
+                    sensor, sensor_why = "lidar", f"{passive} lost under canopy, switching to LiDAR"
+                uav["occl_frames"] = uav.get("occl_frames", 0) + 1
+            else:
+                uav["occl_frames"] = 0
+            if truth_now and (not occluded or uav_lock):
                 uav_lock = True
-                sg = uav["geo_sigma_km"]
                 txy = to_xy([truth_now["lon"], truth_now["lat"]])
                 up = to_ll([txy[0] + rng_uav.gauss(0, sg), txy[1] + rng_uav.gauss(0, sg)])
                 source, meas = "uav", {"lon": up[0], "lat": up[1], "a_km": 2 * sg, "b_km": 2 * sg}
@@ -734,7 +754,8 @@ def run(sc, layout, mode):
                     "aoi": ring, "aoi_center": [round(aoi_c[0], 5), round(aoi_c[1], 5)],
                     "chosen": chosen, "choice_reason": why,
                     "drone": {"base": dr["base"], "base_name": dr["base_name"], "launch_min": dr["launch_min"],
-                              "cruise_kmh": dr["cruise_kmh"], "distance_km": round(d_km, 1), "note": dr["note"]},
+                              "cruise_kmh": dr["cruise_kmh"], "distance_km": round(d_km, 1), "note": dr["note"],
+                              "payload": dr.get("payload")},
                     "satellite": t3["satellite"],
                     "reason": f"GNSS jamming seen by {len(strong)} posts (max jamInd {int(strength * 255)}) inside a T1 known-corridor cell (prior {max(c['prior'] for c in new_cue):.2f}); score {maxs:.2f} >= CUE {fu['cue']}",
                     "asset": dr["label"] if chosen == "drone" else t3["satellite"]["label"],
@@ -748,6 +769,7 @@ def run(sc, layout, mode):
                 uav = {"xy": base_xy, "ready": ready, "kmpm": kmpm, "task": card["id"], "acquired": None,
                        "gen": st["gen"] if st else None, "detect_km": dr["detect_radius_km"], "operator_min": dr["operator_confirm_min"],
                        "geo_sigma_km": dr["geolocation_sigma_m"] / 1000, "lock_loss": dr.get("lock_loss"),
+                       "payload": dr["payload"],
                        "truth": truth_actor["id"] if truth_actor else None, "fp_km": dr["camera_footprint_m"] / 1000}
                 naive = {"xy": list(base_xy), "tgt": to_xy(aoi_c), "ready": ready, "kmpm": kmpm, "min_miss": 1e9, "acquired": None}
                 if st and st["n"] >= 2:
@@ -841,7 +863,7 @@ def run(sc, layout, mode):
                        "intercept": to_ll(uav["tgt"]) if uav.get("tgt") else None,
                        "intercept_eta": clock.iso(t + timedelta(minutes=uav.get("tau", 0))) if uav.get("tgt") and not uav["acquired"] else None,
                        "intercept_r_km": round(uav.get("r", 0), 2), "retargets": retargets, "acquired": uav["acquired"],
-                       "lock": uav_lock}
+                       "lock": uav_lock, "sensor": sensor, "sensor_why": sensor_why}
             # comparison UAV: flies to the CUE fix and orbits there
             if now_min >= naive["ready"]:
                 dx, dy = naive["tgt"][0] - naive["xy"][0], naive["tgt"][1] - naive["xy"][1]

@@ -97,6 +97,47 @@
   });
 
   const t1Layer = L.layerGroup();
+
+  // History database (data/known_paths.geojson, built by sim/known_paths.py): past jamming tracks and
+  // approximate migration corridors, all simulated. Entries with valid_from join the history during playback.
+  const knownPaths = await load(`data/${FIELD.id}/known_paths.geojson`).catch(() => ({ features: [] }));
+  const kpFeats = knownPaths.features.filter((f) => !f.properties.field || f.properties.field === FIELD.id);
+  const kpDay0 = Date.parse(frames[0].t);
+  const KP = { opacity: 1, kinds: { jamming: true, migration: true }, sinceDays: 0, shown: '' };
+  const OUT_COL = { confirmed: C.hostile, cleared: C.neutral, unresolved: C.unknown };
+  const kpStyle = (f) => {
+    const p = f.properties;
+    if (p.kind === 'migration') return { color: '#ffffff', weight: 1, dashArray: '4 5', opacity: 0.45 * KP.opacity, fillColor: '#ffffff', fillOpacity: 0.09 * KP.opacity };
+    const age = Math.max(0, (kpDay0 - Date.parse(p.date)) / 864e5);
+    const fade = p.valid_from ? 1 : 1 - 0.6 * Math.min(1, age / 365);
+    return { color: OUT_COL[p.outcome] || C.muted, weight: p.valid_from ? 3 : 2, opacity: fade * KP.opacity, dashArray: p.outcome === 'cleared' ? '3 4' : null };
+  };
+  const kpPopup = (p) => {
+    const row = (k, v) => (v == null || v === '' ? '' : `<tr><th>${k}</th><td>${v}</td></tr>`);
+    const tag = `<span class="itag stand">${p.provenance}</span>`;
+    if (p.kind === 'migration') return `<div class="kp"><b>${p.name}</b> ${tag}<table>${row('Type', 'Migration corridor')}${row('Width', `about ${p.width_km} km`)}${row('Direction', p.note)}</table><p>${p.source}</p></div>`;
+    const ago = Math.round((kpDay0 - Date.parse(p.date)) / 864e5);
+    return `<div class="kp"><b>${p.name}</b> ${tag}<table>${row('Date', `${p.date.replace('T', ' ').slice(0, 16)}${ago > 0 ? `, ${ago} days before Day 0` : ''}`)}${row('Outcome', `<span style="color:${OUT_COL[p.outcome]}">${p.outcome}</span>`)}${row('Peak jamInd', p.peak_jamInd)}${row('Posts heard', p.posts_heard)}${row('Duration', p.duration_min && `${p.duration_min} min`)}${row('On T1 corridor', p.on_t1_corridor ? 'yes' : 'no')}</table><p>${p.note}</p></div>`;
+  };
+  const kpLayer = L.geoJSON(null, { renderer: L.canvas({ tolerance: 6 }), style: kpStyle, onEachFeature: (f, l) => l.bindPopup(kpPopup(f.properties), { maxWidth: 320 }) });
+  let kpNow = kpDay0;
+  function updateKnownPaths(nowMs = kpNow, force = false) {
+    kpNow = nowMs;
+    const vis = kpFeats.filter((f) => {
+      const p = f.properties;
+      if (!KP.kinds[p.kind]) return false;
+      if (p.valid_from && Date.parse(p.valid_from) > nowMs) return false;
+      if (KP.sinceDays && p.date && !p.valid_from && kpDay0 - Date.parse(p.date) > KP.sinceDays * 864e5) return false;
+      return true;
+    });
+    const key = vis.map((f) => f.properties.id).join();
+    if (key === KP.shown && !force) return;
+    KP.shown = key;
+    kpLayer.clearLayers(); kpLayer.addData(vis);
+    const n = (k) => vis.filter((f) => f.properties.kind === k).length;
+    const el = document.querySelector('[data-live="kpcount"]');
+    if (el) el.textContent = `${n('jamming')} jamming tracks, ${n('migration')} corridors shown`;
+  }
   t1.features.forEach((f) => {
     const ll = f.geometry.coordinates.map(([x, y]) => [y, x]);
         L.polyline(ll, { color: C.t1, weight: 2.5, dashArray: '6 4' }).addTo(t1Layer)
@@ -138,7 +179,7 @@
     'Uncertainty ellipse': locLayer,
     'T3 tasking area': taskLayer,
   }, { collapsed: true }).addTo(map);
-  const IMG = imagerySources(map, { t1, t1Layer, priorLayer, day0: Date.parse(frames[0].t) });
+  const IMG = imagerySources(map, { t1, t1Layer, priorLayer, day0: Date.parse(frames[0].t), kp: { layer: kpLayer, feats: kpFeats, routeNote: knownPaths.meta?.route_note, state: KP, update: () => updateKnownPaths(undefined, true), setOpacity: (o) => { KP.opacity = o; kpLayer.setStyle(kpStyle); } } });
 
   const legend = L.control({ position: 'bottomleft' });
   legend.onAdd = () => {
@@ -247,11 +288,14 @@
       else cardsEl.innerHTML = state.map(({ d, conf }) => {
         L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: conf ? C.t3 : C.hostile, weight: 1.5, fillOpacity: 0.05 }).bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
         const [clon, clat] = conf ? conf.geometry.coordinates : d.aoi_center;
-        const thumb = conf ? `<div class="thumb ${d.chosen === 'drone' ? 'dronecam' : ''}"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="cross"></span><span class="lbl">Example image (Esri basemap), not a capture</span></div>` : '';
+        const thumb = d.chosen === 'drone' ? '<div id="uavfeed"></div>' : (conf ? `<div class="thumb"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="lbl">Example image (Esri basemap), not a capture</span></div>` : '');
+        const pl = d.drone.payload;
+        const payload = pl ? `<ul class="payload">${['eo', 'thermal', 'lidar', 'rf'].filter((k) => pl[k]).map((k) => `<li data-s="${k}"><b>${pl[k].label}</b> ${pl[k].use}${pl[k].detect_km ? `, ~${pl[k].detect_km} km` : ''}${pl[k].range_km ? `, ~${pl[k].range_km} km range` : ''}</li>`).join('')}</ul>` : '';
         return `<div class="card${conf ? ' done' : ''}">
           <div class="row"><b>${d.id}: ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
           <p>${conf ? conf.properties.details.finding : d.reason}</p>
           ${thumb}
+          ${payload}
           <details><summary>Details</summary>
             <p>Why this asset: ${d.choice_reason}</p>
             <p>Created ${hhmm(d.created)}. ${d.drone.base_name}, ${d.drone.launch_min} min launch, ${d.drone.cruise_kmh} km/h, ~1 km night detection radius (all assumed).</p>
@@ -276,6 +320,8 @@
         : u.intercept_eta ? `Intercept in ${mmss(Date.parse(u.intercept_eta) - nowMs)}` : 'Searching';
     }
 
+    renderFeed2(u);
+
     // UAVs (positions come from the simulator)
     droneLayer.clearLayers();
     const tk = state.find((x) => x.d.chosen === 'drone');
@@ -292,9 +338,46 @@
       }
       const col = C.friend;
       L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
-      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
+      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.sensor ? `<br>Sensor: ${u.sensor_why}` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
       if (u.gnss === 'DENIED') L.marker(pos, { icon: L.divIcon({ className: '', html: '<div class="gnssflag">GNSS denied, visual-inertial nav</div>', iconSize: [170, 14], iconAnchor: [10, -10] }), interactive: false }).addTo(droneLayer);
     }
+  }
+
+  // live UAV feed: stand-in imagery styled by the active sensor (thermal / EO / LiDAR), clearly labelled
+  let feedKey = '';
+  const SENSOR_NAME = { thermal: 'THERMAL IR', eo: 'EO DAY CAMERA', lidar: 'LIDAR' };
+  function renderFeed2(u) {
+    const el = document.getElementById('uavfeed');
+    document.querySelectorAll('.payload li').forEach((li) => li.classList.toggle('on', !!u && li.dataset.s === u.sensor));
+    if (!el) return;
+    const show = u && (u.acquired || (u.phase || '').startsWith('search'));
+    const key = show ? `${u.sensor}:${u.lock}:${u.acquired ? 1 : 0}` : '';
+    if (key === feedKey) return;
+    feedKey = key;
+    if (!show) { el.innerHTML = ''; return; }
+    const [lon, lat] = u.pos;
+    const why = u.sensor_why || '';
+    const status = u.lock ? 'TARGET LOCKED · AUTO-TRACK' : u.acquired ? 'NO TARGET · REACQUIRING' : 'SCANNING';
+    if (u.sensor === 'lidar' && u.lock) {
+      el.innerHTML = `<div class="thumb feed lidar"><canvas width="320" height="120"></canvas><span class="mode">${SENSOR_NAME.lidar} · ${status}</span><span class="lbl">Synthetic point cloud, stand-in, not a capture</span></div>`;
+      const cv = el.querySelector('canvas'), g = cv.getContext('2d');
+      g.fillStyle = '#05080b'; g.fillRect(0, 0, 320, 120);
+      let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const col = (h) => `hsl(${220 - 200 * h}, 90%, ${35 + 30 * h}%)`;
+      for (let i = 0; i < 2600; i++) { // ground returns + canopy returns
+        const x = rnd() * 320, y = rnd() * 120, canopy = rnd() < 0.45;
+        g.fillStyle = col(canopy ? 0.6 + 0.4 * rnd() : 0.1 * rnd()); g.fillRect(x, y, 1.4, 1.4);
+      }
+      for (let i = 0; i < 260; i++) { // vehicle-shaped cluster under the canopy
+        const x = 140 + rnd() * 40, y = 50 + rnd() * 18;
+        g.fillStyle = col(0.3 + 0.08 * rnd()); g.fillRect(x, y, 1.6, 1.6);
+      }
+      g.strokeStyle = '#49c47e'; g.strokeRect(134, 44, 52, 30);
+    } else {
+      const cls = u.sensor === 'eo' ? 'eo' : 'thermal';
+      el.innerHTML = `<div class="thumb feed ${cls}${u.lock ? '' : ' lost'}"><img src="${tileUrl(lat, lon, 17)}" alt=""><span class="${u.lock ? 'box' : 'cross'}"></span>${u.lock && cls === 'thermal' ? '<span class="hot"></span>' : ''}<span class="mode">${SENSOR_NAME[u.sensor] || 'SENSOR'} · ${status}</span><span class="lbl">Stand-in: Esri basemap ${cls === 'thermal' ? 'filtered to look thermal' : ''}, not a capture</span></div>`;
+    }
+    if (why) el.insertAdjacentHTML('beforeend', `<p class="feedwhy">Sensor: ${why}</p>`);
   }
 
   // track + prediction: estimated position, predicted path with widening 2σ corridor, +5/+10/+15 min marks
@@ -484,6 +567,7 @@
     renderFeed(nowMs, flash);
     renderTrack(f);
     renderCards(nowMs, f);
+    updateKnownPaths(nowMs);
     scrub.value = i;
   }
 
@@ -531,7 +615,7 @@
   // ------------------------------------------------- imagery sources ---
   // Lattice-style source manager: each imagery or derived layer over the topo base, with its date,
   // resolution and provenance, a toggle and an opacity slider.
-  function imagerySources(map, { t1, t1Layer, priorLayer, day0 }) {
+  function imagerySources(map, { t1, t1Layer, priorLayer, day0, kp }) {
     if (!map.getPane('imagery')) map.createPane('imagery').style.zIndex = 250; // above base tiles, below vectors
     const S2_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg';
     const ESRI_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
@@ -559,15 +643,31 @@
         layer: priorLayer, set: (o) => priorLayer.eachLayer((l) => { l.options.fo0 ??= l.options.fillOpacity; l.setStyle({ fillOpacity: l.options.fo0 * o }); }),
         rows: [['Date', `From the ${day(t1p.time)} change product`], ['Resolution', '1 km grid cells'], ['Source', 'Computed from T1 changes'], ['Quality', 'Raises the score of cells on known tracks.']],
       },
+      {
+        id: 'paths', name: 'Incident and route history', tag: 'simulated', on: true, opacity: 1, vector: true, group: 'Databases',
+        short: `<span data-live="kpcount">${kp.feats.length} entries</span>`,
+        filters: `<div class="ifilt">
+            <label><input type="checkbox" data-kind="jamming" checked> Jamming tracks</label>
+            <label><input type="checkbox" data-kind="migration" checked> Migration corridors</label>
+            <label class="since">Since <select aria-label="Show incidents since"><option value="0">all (12 months)</option><option value="180">6 months</option><option value="90">3 months</option><option value="30">1 month</option></select></label>
+            <p class="ikey"><i style="background:${C.hostile}"></i>Confirmed <i style="background:${C.neutral}"></i>Cleared <i style="background:${C.unknown}"></i>Unresolved. Older tracks are fainter.</p>
+          </div>`,
+        layer: kp.layer, set: kp.setOpacity,
+        rows: [['Contents', `${kp.feats.filter((f) => f.properties.kind === 'jamming' && !f.properties.valid_from).length} past jamming incidents over the last year, ${kp.feats.filter((f) => f.properties.kind === 'migration').length} migration corridors. Tonight's route joins once T3 confirms it.`],
+          ['Source', 'Simulated by sim/known_paths.py (fixed seed). Not real incident records.'],
+          ['Corridors', `Approximate. Direction follows public reporting (${kp.routeNote || 'no route note'}); the geometry is invented.`],
+          ['Use', 'Click a track for date, outcome and readings. Not yet fed into the T1 prior.']],
+      },
     ];
-    const tagCls = { real: 'real', 'stand-in': 'stand', placeholder: 'stand', derived: 'derived' };
+    const tagCls = { real: 'real', 'stand-in': 'stand', placeholder: 'stand', derived: 'derived', simulated: 'stand' };
     const box = L.DomUtil.create('div', 'imagery');
     document.body.appendChild(box);
     L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
-    box.innerHTML = `<details open><summary>Imagery <span class="count"></span></summary><ul>${SRC.map((x) => `
+    box.innerHTML = `<details open><summary>Layers <span class="count"></span></summary><ul>${SRC.map((x, i) => `
+      ${i === 0 ? '<li class="grp">Imagery</li>' : x.group && x.group !== SRC[i - 1].group ? `<li class="grp">${x.group}</li>` : ''}
       <li data-id="${x.id}">
         <div class="ihead"><label><input type="checkbox" ${x.on ? 'checked' : ''}> ${x.name}</label><span class="itag ${tagCls[x.tag]}">${x.tag}</span></div>
-        <p class="imeta">${x.short}</p>
+        <p class="imeta">${x.short}</p>${x.filters || ''}
         <label class="iop"><span>Opacity</span><input type="range" min="0" max="100" value="${Math.round(x.opacity * 100)}" aria-label="${x.name} opacity"><output>${Math.round(x.opacity * 100)}%</output></label>
         <details class="imore"><summary>Details</summary><dl>${x.rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>
       </li>`).join('')}</ul></details>`;
@@ -577,14 +677,19 @@
       if (x.vector) x.set(x.opacity); else x.layer.setOpacity(x.opacity);
       const li = box.querySelector(`li[data-id="${x.id}"]`);
       li.classList.toggle('off', !x.on);
-      li.querySelector('input[type=checkbox]').checked = x.on;
+      li.querySelector('.ihead input[type=checkbox]').checked = x.on;
       const r = li.querySelector('input[type=range]'); r.value = Math.round(x.opacity * 100); li.querySelector('output').textContent = `${r.value}%`;
       count.textContent = `${SRC.filter((y) => y.on).length} of ${SRC.length} on`;
       if (x.id === 'esri' && x.on) lookupEsri();
     };
+    const hli = box.querySelector('li[data-id="paths"]');
+    if (hli) {
+      hli.querySelectorAll('[data-kind]').forEach((c) => { c.onchange = () => { kp.state.kinds[c.dataset.kind] = c.checked; kp.update(); }; });
+      hli.querySelector('.since select').onchange = (e) => { kp.state.sinceDays = Number(e.target.value); kp.update(); };
+    }
     SRC.forEach((x) => {
       const li = box.querySelector(`li[data-id="${x.id}"]`);
-      li.querySelector('input[type=checkbox]').onchange = (e) => { x.on = e.target.checked; apply(x); };
+      li.querySelector('.ihead input[type=checkbox]').onchange = (e) => { x.on = e.target.checked; apply(x); };
       li.querySelector('input[type=range]').oninput = (e) => { x.opacity = e.target.value / 100; apply(x); };
       apply(x);
     });

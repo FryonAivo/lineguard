@@ -182,7 +182,21 @@ footer { position: fixed; z-index: 1000; left: var(--gap); right: calc(var(--pan
 .imagery ul { list-style: none; margin: 0; padding: 0; }
 .imagery li { padding: 10px 14px 10px 12px; border-top: 1px solid var(--hair); border-left: 2px solid var(--ink); }
 .imagery li.off { border-left-color: transparent; }
-.imagery li.off .imeta, .imagery li.off .iop, .imagery li.off .imore { display: none; }
+.imagery li.grp { border-left: 0; padding: 10px 14px 4px; font-size: 11px; color: var(--faint); }
+.kp { font-size: 12px; min-width: 220px; }
+.kp b { font-weight: 600; font-size: 13px; margin-right: 6px; }
+.kp table { margin-top: 8px; font-size: 11.5px; }
+.kp th { color: var(--faint); font-weight: 400; padding: 2px 10px 2px 0; border: 0; vertical-align: top; }
+.kp td { font-family: var(--sans); font-size: 11.5px; padding: 2px 0; border: 0; white-space: normal; }
+.kp p { margin-top: 6px; color: var(--muted); }
+.imagery li.off .imeta, .imagery li.off .iop, .imagery li.off .imore, .imagery li.off .ifilt { display: none; }
+.ifilt { margin: 8px 0 0 22px; display: grid; gap: 4px; font-size: 11.5px; color: var(--muted); }
+.ifilt label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.ifilt input { accent-color: #fff; margin: 0; }
+.ifilt .since select { padding: 1px 6px; font-size: 11.5px; margin-left: 4px; }
+.ikey { margin-top: 2px; font-size: 11px; color: var(--faint); }
+.ikey i { display: inline-block; width: 10px; height: 2px; vertical-align: 3px; margin: 0 4px 0 6px; }
+.ikey i:first-child { margin-left: 0; }
 .imeta { margin: 3px 0 0 22px; font: 11px var(--mono); color: var(--muted); }
 .imore { margin: 6px 0 0 22px; }
 .imore summary { font-size: 10px; margin: 0; padding: 0; color: var(--faint); }
@@ -279,3 +293,18 @@ body.placeholder .leaflet-bottom { bottom: var(--gap); }
   #feed li.new { animation: none; }
   .ladder span { transition: none; }
 }
+
+/* UAV live feed by sensor (stand-in imagery) */
+.thumb.feed { position: relative; }
+.thumb.feed.thermal img { filter: grayscale(1) contrast(1.7) brightness(.7); }
+.thumb.feed.lost img { filter: grayscale(1) contrast(1.2) brightness(.45); }
+.thumb.feed .mode { position: absolute; left: 4px; top: 4px; font: 600 10px/14px ui-monospace, monospace; background: rgba(0,0,0,.7); color: #9fe3b5; padding: 1px 4px; }
+.thumb.feed.lost .mode { color: #f2c14e; }
+.thumb.feed .box { position: absolute; left: 50%; top: 50%; width: 34px; height: 22px; margin: -11px -17px; border: 1.5px solid #49c47e; }
+.thumb.feed .hot { position: absolute; left: 50%; top: 50%; width: 16px; height: 9px; margin: -5px -8px; background: #fff; border-radius: 3px; box-shadow: 0 0 10px 4px rgba(255,255,255,.7); }
+.thumb.feed canvas { width: 100%; height: 100%; display: block; }
+.feedwhy { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+.payload { list-style: none; padding: 0; margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.payload li { padding: 2px 0 2px 8px; border-left: 2px solid transparent; }
+.payload li.on { color: var(--text); border-left-color: #49c47e; }
+.payload li b { color: inherit; font-weight: 600; margin-right: 4px; }

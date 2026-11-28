@@ -232,7 +232,30 @@
         "to": "22:27",
         "reason": "vehicle under tree canopy (scripted to show fallback to ground posts)"
       },
-      "operator_confirm_min": 1
+      "operator_confirm_min": 1,
+      "payload": {
+        "comment": "ASSUMED payload of a small border-patrol UAV; figures are demo assumptions, not a product spec.",
+        "eo": {
+          "label": "EO day camera",
+          "use": "daylight detection and identification",
+          "detect_km": 2.0
+        },
+        "thermal": {
+          "label": "Thermal IR (LWIR)",
+          "use": "night detection of vehicles and people by heat",
+          "detect_km": 1.0
+        },
+        "lidar": {
+          "label": "LiDAR scanner",
+          "use": "sees through canopy gaps, 3D shape of a vehicle under trees",
+          "range_km": 0.4,
+          "geo_sigma_m": 5
+        },
+        "rf": {
+          "label": "RF / GNSS-interference receiver",
+          "use": "homes on the jammer and radio links"
+        }
+      }
     },
     "satellite": {
       "label": "VHR optical satellite tasking (Pleiades Neo class, simulated)",
