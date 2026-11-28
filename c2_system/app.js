@@ -58,6 +58,8 @@
   const locDot = L.circleMarker([0, 0], { radius: 4, color: '#ffb020', fillOpacity: 1 });
   locPoly.bindTooltip('');
 
+  const rayLayer = L.layerGroup();
+  const rayColor = (ji) => { const f = Math.min(1, ji / 255); return `rgb(255,${Math.round(220 - 170 * f)},${Math.round(60 - 40 * f)})`; };
   const taskLayer = L.layerGroup();
   const truthLayer = L.layerGroup();
   TL.meta.actors.forEach((a) => {
@@ -66,7 +68,7 @@
   });
   const actorMarkers = {};
 
-  [cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, postLayer, locLayer, taskLayer, truthLayer].forEach((l) => l.addTo(map));
+  [cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
   L.control.layers(bases, {
     'Border (real)': borderLayer,
     'T1 changes (placeholder)': t1Layer,
@@ -74,7 +76,8 @@
     'Fusion cells': cellLayer,
     'T2 posts (sim)': postLayer,
     'T2 RF activity (sim)': rfLayer,
-    'Localisation (sim)': locLayer,
+    'Signal lines → estimated source (sim)': rayLayer,
+    'Localisation uncertainty ellipse (sim)': locLayer,
     'T3 tasking AOI (sim)': taskLayer,
     'Ground truth (sim)': truthLayer,
   }, { collapsed: true }).addTo(map);
@@ -88,8 +91,9 @@
       <div><i style="background:#ff5a4f"></i>CUE cell</div>
       <div><i style="background:#c77dff"></i>CONFIRMED (T3)</div>
       <div><i style="background:#3ccf7a;border-radius:50%"></i>Post OK · <i style="background:#ffb020;border-radius:50%"></i>jammed · <i style="background:#ff5a4f;border-radius:50%"></i>no lock · <i style="background:#ff4fd8;border-radius:50%"></i>spoofed</div>
-      <div><i style="border:2px dashed #ffb020"></i>Localisation (rough)</div>
-      <div><i style="border:2px dotted #ff4fd8"></i>Ground truth (sim)</div>`;
+      <div><i style="height:3px;background:linear-gradient(90deg,#ffdc3c,#ff3214)"></i>Signal line: post → estimated source (thicker/redder = stronger jamming)</div>
+      <div><i style="border:2px solid #fff;border-radius:50%"></i>Estimated jammer position (rough)</div>
+      <div class="small">Uncertainty ellipse and ground truth: layer menu</div>`;
     return d;
   };
   legend.addTo(map);
@@ -229,6 +233,20 @@
       l.bindTooltip(`cell ${id} · prior ${pr}<br>score ${c ? c[0] : 0} · ${c ? c[1] : 'NONE'}`);
     });
     lastCells = f.cells;
+
+    // signal lines from each hearing post to the estimated source
+    rayLayer.clearLayers();
+    if (f.loc) {
+      const src = [f.loc.lat, f.loc.lon];
+      f.posts.map((r, k) => [r[0], k]).filter(([ji]) => ji >= 8).sort((a, b) => a[0] - b[0]).forEach(([ji, k]) => {
+        const f01 = Math.min(1, ji / 255);
+        L.polyline([postMarkers[k].getLatLng(), src], { color: rayColor(ji), weight: 1.5 + 7 * f01, opacity: 0.45 + 0.5 * f01, lineCap: 'round' })
+          .bindTooltip(`${TL.posts[k].id} → estimated source<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
+      });
+      L.circleMarker(src, { radius: 7, color: '#ffffff', weight: 2.5, fill: false }).addTo(rayLayer)
+        .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts · uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
+      L.circleMarker(src, { radius: 2, color: '#ffffff', fillOpacity: 1 }).addTo(rayLayer);
+    }
 
     // localisation
     if (f.loc) {
