@@ -138,10 +138,23 @@ def jam_ind(j_dbm, pp):
 
 
 # ----------------------------------------------------------- localisation ---
-def localise(detections, pp, center_guess, silent=()):
+def bearing_deg(frm, to):
+    """Compass bearing (0 = north, clockwise) from point frm to point to."""
+    dx = (to[0] - frm[0]) * km_per_deg_lon((frm[1] + to[1]) / 2)
+    dy = (to[1] - frm[1]) * KM_PER_DEG_LAT
+    return math.degrees(math.atan2(dx, dy)) % 360
+
+
+def ang_diff(a, b):
+    return (a - b + 180) % 360 - 180
+
+
+def localise(detections, pp, center_guess, silent=(), bearings=None):
     """RSSI least-squares grid search with unknown EIRP.
 
     detections: list of (post_lonlat, j_dbm). Returns ellipse dict or None.
+    bearings: optional list of (bearing_deg, sigma_deg) per detection (direction finding);
+    each adds a ((measured - predicted bearing) / sigma)^2 term to the normalised cost.
     For each candidate point the best-fit EIRP is closed-form (mean residual);
     the uncertainty region is the set of candidates with cost <= min + 2*sigma^2*chi2,
     summarised by a 2-sigma covariance ellipse. Rough by design.
@@ -159,15 +172,18 @@ def localise(detections, pp, center_guess, silent=()):
             pl = [pp["pl0_db"] + 10 * pp["n"] * math.log10(max(dist_km(p, q) * 1000, 10)) for q, _ in detections]
             res = [j + l for (_, j), l in zip(detections, pl)]  # implied EIRP per post
             eirp = sum(res) / len(res)
-            cost = sum((r - eirp) ** 2 for r in res)
+            cost = sum((r - eirp) ** 2 for r in res) / sigma ** 2
             # posts that heard nothing: penalise candidates that predict they should have
             for q in silent:
                 pred = eirp - (pp["pl0_db"] + 10 * pp["n"] * math.log10(max(dist_km(p, q) * 1000, 10)))
                 if pred > pp["jam_floor_dbm"]:
-                    cost += (pred - pp["jam_floor_dbm"]) ** 2
+                    cost += (pred - pp["jam_floor_dbm"]) ** 2 / sigma ** 2
+            if bearings:
+                for (q, _), (brg, sig) in zip(detections, bearings):
+                    cost += (ang_diff(bearing_deg(q, p), brg) / sig) ** 2
             pts.append((cost, p, eirp))
     cmin = min(c for c, _, _ in pts)
-    thr = cmin + 2 * sigma ** 2 * 2.3  # ~68% for 2 dof, scaled
+    thr = cmin + 2 * 2.3  # normalised cost; same rough threshold as before
     sel = [(p, e) for c, p, e in pts if c <= thr]
     best = min(pts, key=lambda t: t[0])
     mx = sum(p[0] for p, _ in sel) / len(sel)
@@ -214,22 +230,26 @@ def in_ellipse(p, loc):
 
 
 # ------------------------------------------------------------------- main ---
-LAYOUTS = {"single": "1 line along the border", "dual": "2 lines, rear line staggered"}
+LAYOUTS = {"single": "1 line", "dual": "2 lines (zigzag)"}
+MODES = {"power": "power only", "servo": "+ servo DF antenna", "ring": "+ 8-patch DF ring"}
 
 
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "scenario_strandzha.json")
     with open(path) as f:
         sc = json.load(f)
-    summary = {}
-    for layout in LAYOUTS:
-        summary[layout] = run(sc, layout)
+    rows = []
+    for layout, ll in LAYOUTS.items():
+        for mode, ml in MODES.items():
+            rows.append({"layout": layout, "mode": mode, "label": f"{ll}, {ml}", **run(sc, layout, mode)})
     with open(os.path.join(OUT, "layouts.json"), "w") as fh:
-        json.dump({"layouts": [{"id": k, "label": v, **summary[k]} for k, v in LAYOUTS.items()]}, fh, indent=1)
+        json.dump({"layouts": rows}, fh, indent=1)
 
 
-def run(sc, layout):
+def run(sc, layout, mode):
     rng = random.Random(sc["seed"])
+    rng_df = random.Random(sc["seed"] + 1)  # separate stream: power readings stay identical across modes
+    df = sc["direction_finding"].get(mode)
     clock = Clock(sc)
     pp = sc["propagation"]
     fu = sc["fusion"]
@@ -390,7 +410,19 @@ def run(sc, layout):
                 osnma = "OK"
             drift = None if (lost and not spoofed) else round(drift_acc[k] + abs(rng.gauss(0, 2)), 1)
             rf = any(dist_km(pos, p["pos"]) <= r["range_km"] for pos, r in rf_src)
-            readings.append([ji, round(cn0, 1), 2 if spoofed else 1, osnma, drift, 1 if rf else 0])
+            brg = sig = None
+            if df and jam_src and j > pp["jam_floor_dbm"]:
+                src = max(jam_src, key=lambda js: rx_dbm(js[1], dist_km(js[0], p["pos"]), pp))[0]
+                # servo: directional antenna swept 360 deg, bearing = angle of peak power.
+                # ring: fixed patches, bearing from amplitude comparison of the two strongest sectors.
+                # Both: error = hypot(fixed system error, beamwidth / (2*sqrt(SNR))). The ring's wide
+                # patch beams and element mismatch make it worse per reading, but it has no moving parts
+                # and reads instantly. Target motion during a 4 s servo sweep is ~22 m at 20 km/h: ignored.
+                snr = 10 ** ((j - pp["jam_floor_dbm"]) / 10)
+                sig = math.hypot(df["system_error_deg"], df["beamwidth_deg"] / (2 * math.sqrt(snr)))
+                brg = (bearing_deg(p["pos"], src) + rng_df.gauss(0, sig)) % 360
+                brg, sig = round(brg, 1), round(sig, 1)
+            readings.append([ji, round(cn0, 1), 2 if spoofed else 1, osnma, drift, 1 if rf else 0, brg, sig])
 
             jam_now = ji >= 40 or (prev_jam[k] and ji >= 15)
             if jam_now and not prev_jam[k] and (t - last_jam_ev[k]) >= timedelta(minutes=5):
@@ -409,7 +441,7 @@ def run(sc, layout):
                    {"post": p["id"], "band": "2.4 GHz", "label": "drone control link signature"})
             prev_jam[k], prev_spoof[k], prev_rf[k] = jam_now, spoofed, rf
             if j > pp["jam_floor_dbm"]:
-                dets.append((p["pos"], j, ji))
+                dets.append((p["pos"], j, ji, brg, sig))
 
         # localisation
         loc = None
@@ -420,7 +452,8 @@ def run(sc, layout):
                      sum(d[0][1] * wi for d, wi in zip(top, w)) / sum(w)]
             heard = {tuple(d[0]) for d in dets}
             silent = [p["pos"] for p in posts if tuple(p["pos"]) not in heard and dist_km(p["pos"], guess) < 20]
-            loc = localise([(d[0], d[1]) for d in top], pp, guess, silent)
+            bearings = [(d[3], d[4]) for d in top] if df else None
+            loc = localise([(d[0], d[1]) for d in top], pp, guess, silent, bearings)
             if loc and jam_src:
                 truth = min(jam_src, key=lambda js: dist_km(js[0], [loc["lon"], loc["lat"]]))[0]
                 loc["err_km"] = round(dist_km(truth, [loc["lon"], loc["lat"]]), 2)
@@ -551,16 +584,16 @@ def run(sc, layout):
          "properties": {"id": c["id"], "prior": round(c["prior"], 2)}} for c in cells]})
     dump("t1.geojson", {"type": "FeatureCollection", "features": t1_feats})
     events.sort(key=lambda e: e["properties"]["time"])
-    dump(f"timeline_{layout}.json", {
+    dump(f"timeline_{layout}_{mode}.json", {
         "meta": {"scenario": sc["name"], "seed": sc["seed"], "start": clock.iso(t0), "end": clock.iso(t_end),
-                 "step_s": sc["step_s"], "propagation": pp, "fusion": fu, "layout": layout, "stats": stats,
-                 "post_fields": ["jamInd", "cn0_dbhz", "spoofDetState", "osnma", "drift_m", "rf"],
+                 "step_s": sc["step_s"], "propagation": pp, "fusion": fu, "layout": layout, "mode": mode, "direction_finding": df, "stats": stats,
+                 "post_fields": ["jamInd", "cn0_dbhz", "spoofDetState", "osnma", "drift_m", "rf", "bearing_deg", "bearing_sigma_deg"],
                  "actors": [{"id": a["id"], "label": a["label"], "route": a["route"]} for a in sc["actors"]]},
         "posts": [{"id": p["id"], "pos": p["pos"]} for p in posts],
         "frames": frames,
         "events": events,
     })
-    print(layout, json.dumps(stats))
+    print(layout, mode, json.dumps(stats))
     return stats
 
 

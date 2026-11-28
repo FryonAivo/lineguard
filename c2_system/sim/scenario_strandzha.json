@@ -197,5 +197,23 @@
       "jam_ind": 70,
       "frames": 2
     }
-  ]
+  ],
+  "direction_finding": {
+    "comment": "ASSUMPTIONS for the demo, not sourced specs. 1-sigma bearing error = hypot(system_error_deg, beamwidth_deg / (2*sqrt(SNR))), SNR against the detection floor.",
+    "servo": {
+      "label": "Directional L1/E1 antenna (~30 deg beam, small helix or patch array) on a servo, 360 deg sweep in ~4 s, bearing = peak power",
+      "beamwidth_deg": 30,
+      "sweep_s": 4,
+      "system_error_deg": 3,
+      "moving_parts": true
+    },
+    "ring": {
+      "label": "Fixed ring of 8 patch antennas (45 deg sectors, ~70 deg beams), electronically switched, bearing by amplitude comparison of adjacent sectors",
+      "beamwidth_deg": 70,
+      "elements": 8,
+      "update_s": 0.1,
+      "system_error_deg": 5,
+      "moving_parts": false
+    }
+  }
 }

@@ -9,7 +9,7 @@ Single-page map dashboard that plays back a precomputed, seeded scenario.
 Open `http://<fedora-ip>:8080` from any machine on the LAN. Re-generate the data after editing the scenario:
 
 ```bash
-python3 c2_system/sim/simulate.py
+python3 c2_system/sim/simulate.py   # ~2-3 min, runs 2 layouts x 3 sensing modes
 ```
 
 ## What is real and what is simulated
@@ -34,6 +34,15 @@ python3 c2_system/sim/simulate.py
 ## Post layouts
 
 The simulator runs the scenario twice: `single` (one line ~1.5 km from the border, ~5 km spacing, 16 posts) and `dual` (plus a rear line 5 km in, shifted half a step into a zigzag, 32 posts). Switch with the "Posts" selector in the footer or `?layout=dual`. `data/layouts.json` holds the comparison (median localisation error and uncertainty area). In this seed the main event goes from ~2.0 km / 51 km² to ~1.4 km / 18 km². Simulated, same propagation model in simulator and localiser, so both numbers are optimistic.
+
+## Direction finding (DF)
+
+Footer selector "Power only / + Servo DF antenna / + 8-patch DF ring", or `?mode=servo|ring`. Each detecting post adds a bearing to the strongest interferer; the localiser fuses bearings with the power readings (normalised least squares). Assumed, not sourced: 1σ bearing error = hypot(system error, beamwidth / (2·√SNR)).
+
+- **servo**: ~30° directional antenna on a servo, 360° sweep in ~4 s, bearing = peak power. System error 3°. Moving parts.
+- **ring**: 8 fixed patches (~70° beams), electronically switched, amplitude comparison. System error 5°. No moving parts, near-instant.
+
+Power readings use the same random stream in every mode, so differences come from DF alone. `data/layouts.json` has all six layout × mode results.
 
 ## Scenario beats
 

@@ -29,7 +29,7 @@
       <div class="small">strength = max jamInd / 255 · agreement = min(1, 0.5 + 0.25 × posts ≥ 40) · decay half-life 15 min</div>
     </section>
     <section id="compare">
-      <h3>Post layout <span class="small">(simulated)</span></h3>
+      <h3>Sensing comparison <span class="small">(simulated)</span></h3>
       <div id="cmp"></div>
     </section>
     <section id="tasking">
@@ -38,7 +38,7 @@
     </section>
     <section id="postsec">
       <h3>T2 posts <span class="small">(simulated)</span></h3>
-      <table id="posts"><thead><tr><th>Post</th><th>jamInd</th><th>C/N0</th><th>OSNMA</th><th>Spoof</th><th>Drift m</th><th>RF</th></tr></thead><tbody></tbody></table>
+      <table id="posts"><thead><tr><th>Post</th><th>jamInd</th><th>C/N0</th><th>OSNMA</th><th>Spoof</th><th>Drift m</th><th>RF</th><th>Bearing</th></tr></thead><tbody></tbody></table>
     </section>
     <section id="feedsec">
       <h3>Event feed</h3>
@@ -60,6 +60,11 @@
   <select id="layout" title="Post layout">
     <option value="single">Posts: 1 line</option>
     <option value="dual">Posts: 2 lines (zigzag)</option>
+  </select>
+  <select id="mode" title="Direction finding">
+    <option value="power">Power only</option>
+    <option value="servo">+ Servo DF antenna</option>
+    <option value="ring">+ 8-patch DF ring</option>
   </select>
   <div class="jumps">
     <button data-jump="21:44">Main event</button>

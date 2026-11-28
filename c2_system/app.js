@@ -1,20 +1,25 @@
 /* Lineguard C2 mock-up: plays back data/timeline.json produced by sim/simulate.py */
 (async function () {
   const load = (p) => fetch(p).then((r) => r.json());
-  const LAYOUT = new URLSearchParams(location.search).get('layout') === 'dual' ? 'dual' : 'single';
+  const Q = new URLSearchParams(location.search);
+  const LAYOUT = Q.get('layout') === 'dual' ? 'dual' : 'single';
+  const MODE = ['servo', 'ring'].includes(Q.get('mode')) ? Q.get('mode') : 'power';
   const [border, posts, grid, t1, TL, LAY] = await Promise.all([
     load('data/border.geojson'), load(`data/posts_${LAYOUT}.geojson`), load('data/grid.geojson'),
-    load('data/t1.geojson'), load(`data/timeline_${LAYOUT}.json`), load('data/layouts.json'),
+    load('data/t1.geojson'), load(`data/timeline_${LAYOUT}_${MODE}.json`), load('data/layouts.json'),
   ]);
 
   // layout switch + comparison table
   const laySel = document.getElementById('layout');
-  laySel.value = LAYOUT;
-  laySel.onchange = () => { const u = new URL(location.href); u.searchParams.set('layout', laySel.value); location.href = u.toString(); };
+  const modeSel = document.getElementById('mode');
+  laySel.value = LAYOUT; modeSel.value = MODE;
+  const reload = () => { const u = new URL(location.href); u.searchParams.set('layout', laySel.value); u.searchParams.set('mode', modeSel.value); location.href = u.toString(); };
+  laySel.onchange = reload; modeSel.onchange = reload;
+  const DF = TL.meta.direction_finding;
   const fmt = (v, u) => (v == null ? '–' : `${v} ${u}`);
-  document.getElementById('cmp').innerHTML = `<table><thead><tr><th>Layout</th><th>Posts</th><th>Median error</th><th>Median area</th><th>First CUE</th></tr></thead><tbody>${
-    LAY.layouts.map((l) => `<tr class="${l.id === LAYOUT ? 'cur' : ''}"><td>${l.label}</td><td>${l.n_posts}</td><td>${fmt(l.A1.median_err_km, 'km')}</td><td>${fmt(l.A1.median_area_km2, 'km²')}</td><td>${l.first_cue ?? '–'}</td></tr>`).join('')
-  }</tbody></table><div class="small">Main event (A1), all fixes while the jammer is on. Error = distance from estimate to the simulated true position. Area = uncertainty ellipse. Contrast event (A2): ${LAY.layouts.map((l) => `${l.id} ${fmt(l.A2.median_err_km, 'km')} / ${fmt(l.A2.median_area_km2, 'km²')}`).join(', ')}.</div><div id="fix" class="small"></div>`;
+  document.getElementById('cmp').innerHTML = `${DF ? `<div class="small"><b>DF (assumed):</b> ${DF.label}. Bearing error 1σ = hypot(${DF.system_error_deg}°, ${DF.beamwidth_deg}° / (2·√SNR)).</div>` : ''}<table><thead><tr><th>Sensing</th><th>Posts</th><th>Median error</th><th>Median area</th><th>First CUE</th></tr></thead><tbody>${
+    LAY.layouts.map((l) => `<tr class="${l.layout === LAYOUT && l.mode === MODE ? 'cur' : ''}"><td>${l.label}</td><td>${l.n_posts}</td><td>${fmt(l.A1.median_err_km, 'km')}</td><td>${fmt(l.A1.median_area_km2, 'km²')}</td><td>${l.first_cue ?? '–'}</td></tr>`).join('')
+  }</tbody></table><div class="small">Main event (A1), all fixes while the jammer is on. Error = distance from estimate to the simulated true position. Area = uncertainty ellipse. Contrast event (A2): ${LAY.layouts.map((l) => `${l.layout}/${l.mode} ${fmt(l.A2.median_err_km, 'km')} / ${fmt(l.A2.median_area_km2, 'km²')}`).join(', ')}.</div><div id="fix" class="small"></div>`;
 
   const STATE_COLOR = { WATCH: '#ffc83d', CUE: '#ff5a4f', CONFIRMED: '#c77dff', CLEARED: '#3ccf7a' };
   const frames = TL.frames;
@@ -70,6 +75,7 @@
   locPoly.bindTooltip('');
 
   const rayLayer = L.layerGroup();
+  const dest = (ll, brg, km) => { const t = brg * Math.PI / 180; return L.latLng(ll.lat + km * Math.cos(t) / 111.32, ll.lng + km * Math.sin(t) / (111.32 * Math.cos(ll.lat * Math.PI / 180))); };
   const rayColor = (ji) => { const f = Math.min(1, ji / 255); return `rgb(255,${Math.round(220 - 170 * f)},${Math.round(60 - 40 * f)})`; };
   const taskLayer = L.layerGroup();
   const truthLayer = L.layerGroup();
@@ -102,7 +108,7 @@
       <div><i style="background:#ff5a4f"></i>CUE cell</div>
       <div><i style="background:#c77dff"></i>CONFIRMED (T3)</div>
       <div><i style="background:#3ccf7a;border-radius:50%"></i>Post OK · <i style="background:#ffb020;border-radius:50%"></i>jammed · <i style="background:#ff5a4f;border-radius:50%"></i>no lock · <i style="background:#ff4fd8;border-radius:50%"></i>spoofed</div>
-      <div><i style="height:3px;background:linear-gradient(90deg,#ffdc3c,#ff3214)"></i>Signal line: post → estimated source (thicker/redder = stronger jamming)</div>
+      <div><i style="height:3px;background:linear-gradient(90deg,#ffdc3c,#ff3214)"></i>${MODE === 'power' ? 'Signal line: post → estimated source' : 'Measured bearing with ±1σ wedge'} (thicker/redder = stronger)</div>
       <div><i style="border:2px solid #fff;border-radius:50%"></i>Estimated jammer position (rough)</div>
       <div class="small">Uncertainty ellipse and ground truth: layer menu</div>`;
     return d;
@@ -112,7 +118,7 @@
 
   // ------------------------------------------------------------ panels ---
   const tbody = document.querySelector('#posts tbody');
-  tbody.innerHTML = TL.posts.map((p, i) => `<tr data-i="${i}"><td>${p.id}</td><td class="num"></td><td class="num"></td><td></td><td></td><td class="num"></td><td></td></tr>`).join('');
+  tbody.innerHTML = TL.posts.map((p, i) => `<tr data-i="${i}"><td>${p.id}</td><td class="num"></td><td class="num"></td><td></td><td></td><td class="num"></td><td></td><td class="num"></td></tr>`).join('');
   const rows = [...tbody.querySelectorAll('tr')];
   rows.forEach((r, i) => r.addEventListener('click', () => map.setView(postMarkers[i].getLatLng(), 12)));
 
@@ -217,7 +223,7 @@
       if (osnma === 'NO_DATA') col = '#ff5a4f';
       if (spoof === 2) col = '#ff4fd8';
       m.setStyle({ fillColor: col, radius: ji >= 40 ? 9 : 7 });
-      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:#ffb020">SIMULATED</span><br>jamInd ${ji}/255 · C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma} · spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m · RF ${rf ? 'yes' : 'no'}`);
+      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:#ffb020">SIMULATED</span><br>jamInd ${ji}/255 · C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma} · spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m · RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}`);
       if (rf) m.rf.addTo(rfLayer);
       const tds = rows[k].children;
       tds[1].innerHTML = `<span class="bar" style="width:${Math.round(ji / 255 * 50)}px"></span>${ji}`;
@@ -226,6 +232,7 @@
       tds[4].innerHTML = spoof === 2 ? '<span class="osnma-FAIL">YES</span>' : '–';
       tds[5].textContent = drift == null ? 'no fix' : drift;
       tds[6].textContent = rf ? '2.4G' : '';
+      tds[7].textContent = r[6] != null ? `${String(Math.round(r[6])).padStart(3, '0')}° ±${Math.round(r[7])}°` : (DF ? '' : 'n/a');
       rows[k].classList.toggle('hot', ji >= 40 || spoof === 2);
     });
 
@@ -249,10 +256,20 @@
     rayLayer.clearLayers();
     if (f.loc) {
       const src = [f.loc.lat, f.loc.lon];
-      f.posts.map((r, k) => [r[0], k]).filter(([ji]) => ji >= 8).sort((a, b) => a[0] - b[0]).forEach(([ji, k]) => {
+      f.posts.map((r, k) => [r, k]).filter(([r]) => r[0] >= 8 || r[6] != null).sort((a, b) => a[0][0] - b[0][0]).forEach(([r, k]) => {
+        const ji = r[0];
         const f01 = Math.min(1, ji / 255);
-        L.polyline([postMarkers[k].getLatLng(), src], { color: rayColor(ji), weight: 1.5 + 7 * f01, opacity: 0.45 + 0.5 * f01, lineCap: 'round' })
-          .bindTooltip(`${TL.posts[k].id} → estimated source<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
+        const from = postMarkers[k].getLatLng();
+        const style = { color: rayColor(ji), weight: 1.5 + 7 * f01, opacity: 0.45 + 0.5 * f01, lineCap: 'round' };
+        if (r[6] != null) {
+          // bearing line along the measured direction, plus a ±1σ wedge
+          const len = Math.max(3, from.distanceTo(src) / 1000 + 3);
+          const end = dest(from, r[6], len);
+          L.polygon([from, dest(from, r[6] - r[7], len), dest(from, r[6] + r[7], len)], { stroke: false, fillColor: rayColor(ji), fillOpacity: 0.12 }).addTo(rayLayer);
+          L.polyline([from, end], style).bindTooltip(`${TL.posts[k].id} bearing ${Math.round(r[6])}° ±${r[7]}° (1σ)<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
+        } else {
+          L.polyline([from, src], style).bindTooltip(`${TL.posts[k].id} → estimated source<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
+        }
       });
       L.circleMarker(src, { radius: 7, color: '#ffffff', weight: 2.5, fill: false }).addTo(rayLayer)
         .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts · uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);

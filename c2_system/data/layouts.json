@@ -1,8 +1,9 @@
 {
  "layouts": [
   {
-   "id": "single",
-   "label": "1 line along the border",
+   "layout": "single",
+   "mode": "power",
+   "label": "1 line, power only",
    "A1": {
     "fixes": 65,
     "median_err_km": 2.04,
@@ -18,8 +19,45 @@
    "n_posts": 16
   },
   {
-   "id": "dual",
-   "label": "2 lines, rear line staggered",
+   "layout": "single",
+   "mode": "servo",
+   "label": "1 line, + servo DF antenna",
+   "A1": {
+    "fixes": 65,
+    "median_err_km": 0.49,
+    "median_area_km2": 1.9
+   },
+   "A2": {
+    "fixes": 34,
+    "median_err_km": 0.33,
+    "median_area_km2": 1.1
+   },
+   "first_cue": "22:04",
+   "n_taskings": 1,
+   "n_posts": 16
+  },
+  {
+   "layout": "single",
+   "mode": "ring",
+   "label": "1 line, + 8-patch DF ring",
+   "A1": {
+    "fixes": 65,
+    "median_err_km": 0.68,
+    "median_area_km2": 7.0
+   },
+   "A2": {
+    "fixes": 34,
+    "median_err_km": 0.51,
+    "median_area_km2": 2.8
+   },
+   "first_cue": "22:05",
+   "n_taskings": 1,
+   "n_posts": 16
+  },
+  {
+   "layout": "dual",
+   "mode": "power",
+   "label": "2 lines (zigzag), power only",
    "A1": {
     "fixes": 81,
     "median_err_km": 1.43,
@@ -29,6 +67,42 @@
     "fixes": 38,
     "median_err_km": 0.89,
     "median_area_km2": 8.5
+   },
+   "first_cue": "22:02",
+   "n_taskings": 1,
+   "n_posts": 32
+  },
+  {
+   "layout": "dual",
+   "mode": "servo",
+   "label": "2 lines (zigzag), + servo DF antenna",
+   "A1": {
+    "fixes": 81,
+    "median_err_km": 0.37,
+    "median_area_km2": 1.0
+   },
+   "A2": {
+    "fixes": 38,
+    "median_err_km": 0.26,
+    "median_area_km2": 0.5
+   },
+   "first_cue": "22:05",
+   "n_taskings": 1,
+   "n_posts": 32
+  },
+  {
+   "layout": "dual",
+   "mode": "ring",
+   "label": "2 lines (zigzag), + 8-patch DF ring",
+   "A1": {
+    "fixes": 81,
+    "median_err_km": 0.56,
+    "median_area_km2": 3.5
+   },
+   "A2": {
+    "fixes": 38,
+    "median_err_km": 0.34,
+    "median_area_km2": 1.1
    },
    "first_cue": "22:02",
    "n_taskings": 1,
