@@ -273,7 +273,8 @@
       27.85,
       42.9
     ],
-    "line_label": "Coastline (Natural Earth 10 m, real)"
+    "line_label": "Coastline (Natural Earth 10 m, real)",
+    "line_word": "coast"
   },
   "bft": {
     "comment": "SIMULATED blue force tracking. Friendlies send signed, encrypted position reports with Galileo OSNMA-authenticated positions and their emitter states. Only a friendly's own declared emitter is ignored; anything else near it is still tracked. Patrol cars drive real public roads (OSM) at 35-40 km/h, stopping a few minutes at each end of their sector.",

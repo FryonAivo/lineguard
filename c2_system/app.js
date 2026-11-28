@@ -320,7 +320,7 @@
       const ll = L.latLng(x.pos[1], x.pos[0]);
       const col = x.silent ? C.muted : C.friend;
       const tag = x.silent ? `SILENT since ${x.since}` : x.auth === 'UNAUTH' ? 'GNSS jammed: position unauthenticated' : x.cuas ? 'C-UAS on (declared)' : 'OSNMA OK';
-      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.patrol(col, 'rgba(0,0,0,.55)', x.silent)}<span>${x.id} · ${tag}</span></div>`, iconSize: [230, 16], iconAnchor: [10, 8] }) })
+      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.patrol(col, 'rgba(0,0,0,.55)', x.silent)}<span>${x.short || x.id} · ${tag}</span></div>`, iconSize: [230, 16], iconAnchor: [10, 8] }) })
         .bindTooltip(`${x.label}<br>${x.silent ? `No report since ${x.since}; last known position` : `Signed position report, ${x.auth}`}${x.cuas ? '<br>Declared emitter: counter-UAS jammer ON' : ''}<br>(simulated)`).addTo(friendLayer);
       if (x.cuas && !x.silent) L.circle(ll, { radius: 400, color: C.friend, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(friendLayer);
     });

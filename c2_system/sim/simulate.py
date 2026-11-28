@@ -541,6 +541,7 @@ def run(sc, layout, mode):
     ctx_path = os.path.join(HERE, "context", f"{site['id']}.json")
     ctx = json.load(open(ctx_path)) if os.path.exists(ctx_path) else {"settlements": [], "roads": []}
     mit = sc.get("mitigation", {})
+    LINE_WORD = site.get("line_word", "border")
     aoi_poly = aoi_ring
 
     def in_poly(pt_, ring):
@@ -578,7 +579,11 @@ def run(sc, layout, mode):
     TRAFFIC = mit.get("traffic_by_hour", [0.1] * 6 + [0.5, 1.0, 1.0, 0.6, 0.5, 0.5, 0.5, 0.5, 0.5, 0.6, 0.8, 1.0, 1.0, 0.7, 0.6, 0.5, 0.4, 0.2])
     blk = mit.get("routine_blocker_eirp_dbm", 3)
     ROAD_MIN = mit.get("post_road_min_km", 0.5)  # posts are sited at least this far from public roads
-    post_road = [road_dist(p_["pos"])[0] for p_ in posts]
+    # routine traffic (and so the baseline) only on through roads; farm and forest tracks see little traffic at night
+    busy = [r for r in roads if r["cls"] in mit.get("busy_road_classes", ["primary", "secondary", "tertiary"])]
+    def busy_dist(p_):
+        return min((point_seg_dist_km(p_, a_, b_) for r in busy if abs(r["pts"][0][1] - p_[1]) < 0.3 for a_, b_ in zip(r["pts"], r["pts"][1:])), default=1e9)
+    post_road = [busy_dist(p_["pos"]) for p_ in posts]
     baseline = [[(jam_ind(rx_dbm(blk, 0.8 * max(ROAD_MIN, dr), pp), pp) if TRAFFIC[h] >= 0.3 else 0) for h in range(24)] for dr in post_road]
     rng_rt = random.Random(sc["seed"] + 3)
 
@@ -903,9 +908,9 @@ def run(sc, layout, mode):
                 vx, vy = st_prev["v"]
                 aligned = abs(bx * vx + by * vy) / (math.hypot(bx, by) * math.hypot(vx, vy) + 1e-9) > 0.7
             if (rd <= mit.get("road_km", 0.6) or sm) and aligned and ed > mit.get("border_km", 3.0):
-                move, move_f = "public road, away from the border", mit.get("road_factor", 0.5)
+                move, move_f = f"public road, away from the {LINE_WORD}", mit.get("road_factor", 0.5)
             elif ed <= mit.get("border_km", 3.0):
-                move, move_f = "near the border", 1.0
+                move, move_f = f"near the {LINE_WORD}", 1.0
             else:
                 move, move_f = "off-road", 1.0
             ctx_f = mask_f * move_f
@@ -915,6 +920,8 @@ def run(sc, layout, mode):
                 ctx_f, mask_f, move_f, move = last[1], last[2], last[4], last[5] + " (held)"
             if ctx_f < 1:
                 mit_state["last_ctx"] = (lp, ctx_f, mask_f, t, move_f, move.replace(" (held)", ""))
+            if uav and st_prev and dist_km(to_ll(st_prev["xy"]), lp) <= 2.0:
+                ctx_f, move = 1.0, "target already cued and tracked (no reduction)"
             if bft_out and bft_out.get("class") == "unknown_near_friendly":
                 ctx_f, move = 1.0, "next to a friendly patrol (no reduction)"  # blue force alert overrides
             ctx_out = {"settlement": sm["name"] if sm else None, "mask_f": mask_f, "move": move, "move_f": move_f,
@@ -929,7 +936,7 @@ def run(sc, layout, mode):
                 if sm:
                     why.append(f"inside the {sm['name']} settlement mask (x{mask_f})")
                 if move_f < 1:
-                    why.append(f"on a public road {ed:.0f} km from the border (x{move_f})")
+                    why.append(f"on a public road {ed:.0f} km from the {LINE_WORD} (x{move_f})")
                 ev(2, "mitigation", t, 0.6, "settlement context", {"type": "Point", "coordinates": lp},
                    {"kind": "context", "note": f"Jammer {' and '.join(why)}: score {raw_best:.2f} -> {raw_best * ctx_f:.2f}, kept below Watch. Still logged."})
             if not ctx_f < 1:
