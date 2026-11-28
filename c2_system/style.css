@@ -451,3 +451,5 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 .legend:hover, .imagery:hover, .ovlpop:hover { background: rgba(8, 11, 14, .62) !important; }
 .imagery li { background: transparent; }
 .legend, .imagery { text-shadow: 0 0 3px rgba(0,0,0,.9); }
+
+.imagery { overflow-y: auto; box-sizing: border-box; }

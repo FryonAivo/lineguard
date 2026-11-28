@@ -1332,6 +1332,20 @@
     };
     det.querySelector('summary').addEventListener('click', (e) => { e.preventDefault(); setImgOpen(false); });
     tab.addEventListener('click', () => setImgOpen(true));
+    // Fixed height: the panel always ends a gap above the legend (whatever the legend's state), and its
+    // content scrolls inside, so opening Details never pushes it over the legend.
+    const fitImg = () => {
+      const lg = document.querySelector('.leaflet-control.legend') || document.querySelector('.legend');
+      const top = box.getBoundingClientRect().top;
+      const bottom = lg ? lg.getBoundingClientRect().top - 8 : window.innerHeight - 120;
+      box.style.height = box.style.maxHeight = `${Math.max(160, bottom - top)}px`;
+    };
+    window.addEventListener('resize', fitImg);
+    setTimeout(() => {
+      fitImg();
+      const lg = document.querySelector('.legend');
+      if (lg) { lg.addEventListener('toggle', fitImg, true); if (window.ResizeObserver) new ResizeObserver(fitImg).observe(lg); }
+    }, 0);
     let imgOpen = true; try { imgOpen = localStorage.getItem('lg-layers') !== 'closed'; } catch (e) { /* ignore */ }
     setImgOpen(imgOpen);
     const count = box.querySelector('.count');
