@@ -1,0 +1,261 @@
+{
+ "source": "ESA WorldCover 10 m 2021 v200 (ESA, from Copernicus Sentinel-1/2; CC BY 4.0), read at ~30 m",
+ "radius_km": 1.0,
+ "posts": {
+  "P01": {
+   "crop": 66.0,
+   "grass": 24.9,
+   "tree": 9.0
+  },
+  "P02": {
+   "crop": 69.3,
+   "tree": 15.5,
+   "grass": 15.2
+  },
+  "P03": {
+   "grass": 52.7,
+   "crop": 23.7,
+   "tree": 23.6
+  },
+  "P04": {
+   "tree": 75.2,
+   "grass": 16.5,
+   "crop": 8.3
+  },
+  "P05": {
+   "tree": 81.2,
+   "grass": 18.8
+  },
+  "P06": {
+   "grass": 49.1,
+   "tree": 46.9,
+   "crop": 3.9,
+   "built": 0.1
+  },
+  "P07": {
+   "tree": 80.2,
+   "crop": 10.8,
+   "grass": 8.7,
+   "built": 0.3,
+   "bare": 0.1
+  },
+  "P08": {
+   "tree": 71.0,
+   "grass": 28.5,
+   "built": 0.4,
+   "crop": 0.2
+  },
+  "P09": {
+   "grass": 50.9,
+   "tree": 49.1
+  },
+  "P10": {
+   "grass": 51.8,
+   "tree": 44.9,
+   "water": 3.3
+  },
+  "P11": {
+   "tree": 94.0,
+   "grass": 6.0
+  },
+  "P12": {
+   "tree": 76.7,
+   "crop": 13.6,
+   "grass": 9.7
+  },
+  "P13": {
+   "tree": 99.8,
+   "grass": 0.1,
+   "crop": 0.1
+  },
+  "P14": {
+   "tree": 98.8,
+   "grass": 0.9,
+   "crop": 0.3,
+   "built": 0.0
+  },
+  "P15": {
+   "tree": 83.0,
+   "grass": 13.5,
+   "crop": 3.5
+  },
+  "P16": {
+   "tree": 89.2,
+   "grass": 10.2,
+   "crop": 0.6
+  },
+  "P17": {
+   "tree": 99.8,
+   "grass": 0.2
+  },
+  "P18": {
+   "tree": 98.0,
+   "grass": 1.1,
+   "built": 0.9
+  },
+  "P19": {
+   "tree": 81.3,
+   "grass": 18.6,
+   "built": 0.0
+  },
+  "P20": {
+   "tree": 100.0
+  },
+  "P21": {
+   "tree": 97.2,
+   "grass": 2.7,
+   "shrub": 0.0
+  },
+  "P22": {
+   "tree": 99.7,
+   "grass": 0.3
+  },
+  "P23": {
+   "tree": 100.0
+  },
+  "P24": {
+   "tree": 100.0
+  },
+  "P25": {
+   "tree": 100.0
+  },
+  "P26": {
+   "tree": 100.0
+  },
+  "R01": {
+   "grass": 50.4,
+   "tree": 25.7,
+   "crop": 23.0,
+   "water": 0.9,
+   "bare": 0.0
+  },
+  "R02": {
+   "grass": 78.9,
+   "crop": 13.8,
+   "tree": 7.3,
+   "water": 0.0
+  },
+  "R03": {
+   "grass": 36.3,
+   "crop": 35.9,
+   "tree": 27.2,
+   "built": 0.4,
+   "water": 0.2
+  },
+  "R04": {
+   "tree": 51.3,
+   "grass": 46.8,
+   "crop": 1.7,
+   "wetland": 0.1
+  },
+  "R05": {
+   "grass": 69.5,
+   "tree": 29.0,
+   "crop": 1.5
+  },
+  "R06": {
+   "tree": 85.0,
+   "grass": 14.9,
+   "crop": 0.1
+  },
+  "R07": {
+   "tree": 59.8,
+   "grass": 40.2
+  },
+  "R08": {
+   "tree": 69.9,
+   "grass": 30.0,
+   "crop": 0.1
+  },
+  "R09": {
+   "grass": 66.6,
+   "tree": 33.3,
+   "crop": 0.1
+  },
+  "R10": {
+   "grass": 71.6,
+   "crop": 19.3,
+   "tree": 9.1
+  },
+  "R11": {
+   "tree": 44.6,
+   "grass": 34.7,
+   "crop": 20.7
+  },
+  "R12": {
+   "tree": 90.3,
+   "grass": 9.7
+  },
+  "R13": {
+   "tree": 91.5,
+   "grass": 8.5
+  },
+  "R14": {
+   "tree": 95.6,
+   "grass": 4.4
+  },
+  "R15": {
+   "tree": 86.9,
+   "grass": 13.1
+  },
+  "R16": {
+   "tree": 99.7,
+   "grass": 0.3
+  },
+  "R17": {
+   "tree": 100.0,
+   "grass": 0.0
+  },
+  "R18": {
+   "tree": 84.4,
+   "grass": 15.1,
+   "built": 0.5
+  },
+  "R19": {
+   "tree": 71.0,
+   "grass": 28.7,
+   "built": 0.3,
+   "crop": 0.1
+  },
+  "R20": {
+   "tree": 99.8,
+   "grass": 0.2
+  },
+  "R21": {
+   "tree": 96.8,
+   "grass": 3.2
+  },
+  "R22": {
+   "tree": 98.6,
+   "grass": 1.4,
+   "crop": 0.0
+  },
+  "R23": {
+   "tree": 100.0
+  },
+  "R24": {
+   "tree": 100.0
+  },
+  "R25": {
+   "tree": 100.0,
+   "grass": 0.0
+  },
+  "R26": {
+   "tree": 99.7,
+   "grass": 0.3
+  }
+ },
+ "lock_loss": {
+  "time": "2026-11-20T22:25:00+02:00",
+  "pos": [
+   27.70259,
+   42.04081
+  ],
+  "radius_km": 0.3,
+  "shares": {
+   "tree": 99.0,
+   "grass": 1.0
+  }
+ },
+ "posts_tree_median": 86.9
+}
