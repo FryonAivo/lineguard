@@ -391,13 +391,17 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 .toast.out { opacity: 0; transform: translateY(-6px); }
 #alerts li.st-uncorroborated { opacity: .6; }
 
-/* layers control merged into the Layers panel */
+/* overlays pop-out (replaces the Leaflet layers control) */
 .leaflet-control-layers { display: none !important; }
-.imagery .ovl { padding: 4px 14px 10px; border-top: 1px solid var(--hair); margin-top: 6px; }
-.imagery .ovl .grp { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 8px 0 4px; }
-.imagery .ovlist { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 10px; }
-.imagery .ovlist li { font-size: 12px; color: var(--muted); break-inside: avoid; padding: 1px 0; }
-.imagery .ovlist label { cursor: pointer; }
+.btnovl { width: 34px; height: 30px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: rgba(0,0,0,.7); border: 1px solid var(--hair-strong); cursor: pointer; }
+.btnovl.on { color: #000; background: var(--friend); }
+.ovlpop { position: fixed; z-index: 1200; width: 236px; max-height: 70vh; overflow-y: auto; padding: 8px 12px 10px; background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--hair-strong); }
+.ovlpop .ovhead { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.ovlpop .ovx { background: none; border: 0; color: var(--muted); cursor: pointer; }
+.ovlpop .grp { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 10px 0 4px; }
+.ovlpop .ovlist { list-style: none; margin: 0; padding: 0; }
+.ovlpop .ovlist li { font-size: 12.5px; color: var(--muted); padding: 2px 0; }
+.ovlpop .ovlist label { cursor: pointer; display: flex; gap: 6px; align-items: center; }
 /* collapsible legend */
 .legend details > summary { cursor: pointer; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); list-style: none; }
 .legend details > summary::before { content: '▸ '; }

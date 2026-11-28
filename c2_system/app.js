@@ -335,16 +335,31 @@
   }, { collapsed: true }).addTo(map);
   // The Leaflet layers control is hidden; its base maps and overlays live in the left Layers panel instead.
   function mountOverlayPanel() {
-    const box = document.querySelector('.imagery');
-    if (!box || box.querySelector('.ovl')) return;
+    // Separate compact pop-out, opened from a button in the top-right control stack (under 3D)
+    if (document.querySelector('.ovlpop')) return;
+    const btnCtl = L.control({ position: 'topright' });
+    let btn;
+    btnCtl.onAdd = () => { btn = L.DomUtil.create('button', 'btnovl'); btn.title = 'Map overlays and base map'; btn.setAttribute('aria-expanded', 'false');
+      btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2 L15 5.5 L8 9 L1 5.5 Z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1 8.5 L8 12 L15 8.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1 11.2 L8 14.7 L15 11.2" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".6"/></svg>';
+      L.DomEvent.disableClickPropagation(btn); return btn; };
+    btnCtl.addTo(map);
     const sec = document.createElement('div');
-    sec.className = 'ovl';
-    box.querySelector('details').appendChild(sec);
+    sec.className = 'ovl ovlpop';
+    sec.hidden = true;
+    document.body.appendChild(sec);
+    L.DomEvent.disableClickPropagation(sec); L.DomEvent.disableScrollPropagation(sec);
+    const place = () => { const r = btn.getBoundingClientRect(); sec.style.top = `${r.top}px`; sec.style.right = `${window.innerWidth - r.left + 8}px`; };
+    const setOpen = (o) => { sec.hidden = !o; btn.classList.toggle('on', o); btn.setAttribute('aria-expanded', String(o)); if (o) place(); };
+    btn.addEventListener('click', () => setOpen(sec.hidden));
+    document.addEventListener('click', (e) => { if (!sec.hidden && !sec.contains(e.target) && !btn.contains(e.target)) setOpen(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+    window.addEventListener('resize', () => { if (!sec.hidden) place(); });
     const draw = () => {
       const L_ = layerCtl._layers;
       const bases_ = L_.filter((x) => !x.overlay), ovs = L_.filter((x) => x.overlay);
-      sec.innerHTML = `<div class="grp">Map overlays</div><ul class="ovlist">${ovs.map((x, i) => `<li><label><input type="checkbox" data-o="${i}" ${map.hasLayer(x.layer) ? 'checked' : ''}> ${x.name}</label></li>`).join('')}</ul>
+      sec.innerHTML = `<div class="ovhead">Map overlays <button class="ovx" aria-label="Close">✕</button></div><ul class="ovlist">${ovs.map((x, i) => `<li><label><input type="checkbox" data-o="${i}" ${map.hasLayer(x.layer) ? 'checked' : ''}> ${x.name}</label></li>`).join('')}</ul>
         <div class="grp">Base map</div><ul class="ovlist">${bases_.map((x, i) => `<li><label><input type="radio" name="basemap" data-b="${i}" ${map.hasLayer(x.layer) ? 'checked' : ''}> ${x.name}</label></li>`).join('')}</ul>`;
+      sec.querySelector('.ovx').onclick = () => setOpen(false);
       sec.querySelectorAll('[data-o]').forEach((inp) => inp.onchange = () => {
         const x = ovs[Number(inp.dataset.o)];
         if (inp.checked) { map.addLayer(x.layer); map.fire('overlayadd', { layer: x.layer, name: x.name }); } else { map.removeLayer(x.layer); map.fire('overlayremove', { layer: x.layer, name: x.name }); }
