@@ -85,17 +85,23 @@
       g.fillStyle = hg; g.beginPath(); g.arc(cx, cy, R * 1.35, 0, 7); g.fill();
       g.fillStyle = 'rgba(0,0,0,0.7)'; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
       // graticule: back side faint, front side brighter
+      // batch every segment into one front path and one back path: two strokes per pass instead of ~1500
+      let front, back;
       const line = (pts) => {
         for (let i = 1; i < pts.length; i++) {
           const [x0, y0, z0] = pts[i - 1], [x1, y1, z1] = pts[i];
-          g.strokeStyle = (z0 + z1) / 2 > 0 ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.08)';
-          g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+          const p = (z0 + z1) / 2 > 0 ? front : back;
+          p.moveTo(x0, y0); p.lineTo(x1, y1);
         }
       };
-      g.lineWidth = 0.8;
+      const flush = (w) => { g.lineWidth = w; g.strokeStyle = 'rgba(255,255,255,0.08)'; g.stroke(back); g.strokeStyle = 'rgba(255,255,255,0.45)'; g.stroke(front); };
+      front = new Path2D(); back = new Path2D();
       for (let la = -75; la <= 75; la += 15) line(Array.from({ length: 73 }, (_, i) => ll(la * Math.PI / 180, (i * 5) * Math.PI / 180)));
       for (let lo = 0; lo < 360; lo += 20) line(Array.from({ length: 37 }, (_, i) => ll((-90 + i * 5) * Math.PI / 180, lo * Math.PI / 180)));
-      g.lineWidth = 1.4; line(Array.from({ length: 73 }, (_, i) => ll(0, (i * 5) * Math.PI / 180)));
+      flush(0.8);
+      front = new Path2D(); back = new Path2D();
+      line(Array.from({ length: 73 }, (_, i) => ll(0, (i * 5) * Math.PI / 180)));
+      flush(1.4);
       // surface points
       dots.forEach(([la, lo]) => { const [x, y, z] = ll(la, lo); if (z > 0) { g.fillStyle = `rgba(255,255,255,${0.25 + 0.5 * z})`; g.fillRect(x, y, 1.4, 1.4); } });
       // satellites: inclined circular orbits, trail + body; hidden behind the globe when z < 0 and inside the disc
@@ -109,7 +115,9 @@
         const a = s0.ph + (t * 2 * Math.PI) / s0.period;
         const orbit = Array.from({ length: 91 }, (_, i) => pos((i / 90) * 2 * Math.PI));
         g.lineWidth = 0.6;
-        for (let i = 1; i < orbit.length; i++) { const p0 = orbit[i - 1], p1 = orbit[i]; g.strokeStyle = p1[2] > 0 ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)'; g.beginPath(); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); g.stroke(); }
+        const of = new Path2D(), ob = new Path2D();
+        for (let i = 1; i < orbit.length; i++) { const p0 = orbit[i - 1], p1 = orbit[i], q = p1[2] > 0 ? of : ob; q.moveTo(p0[0], p0[1]); q.lineTo(p1[0], p1[1]); }
+        g.strokeStyle = 'rgba(255,255,255,0.05)'; g.stroke(ob); g.strokeStyle = 'rgba(255,255,255,0.16)'; g.stroke(of);
         g.lineWidth = 1.6;
         for (let k = 1; k <= 18; k++) { const p0 = pos(a - (k - 1) * 0.035), p1 = pos(a - k * 0.035); g.strokeStyle = `rgba(255,255,255,${0.6 * (1 - k / 18)})`; g.beginPath(); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); g.stroke(); }
         const [x, y, z] = pos(a);
@@ -207,6 +215,8 @@
     load(`data/${FIELD.id}/border.geojson`), load(`data/${FIELD.id}/posts.geojson`), load(`data/${FIELD.id}/grid.geojson`),
     load(`data/${FIELD.id}/t1.geojson`), load(`data/${FIELD.id}/timeline.json`),
   ]);
+  const breathe = () => new Promise((r) => setTimeout(r, 0)); // let the boot animation draw between heavy steps
+  await breathe();
   bootStep('t1', `${t1.features.length} CHANGE${t1.features.length === 1 ? '' : 'S'} · ${t1.features.some((f) => f.properties.details?.placeholder) ? 'PLACEHOLDER' : 'OK'}`);
   bootStep('t2', `${posts.features.length} POSTS ONLINE`);
   bootStep('fusion', `${grid.features.length} CELLS READY`);
@@ -432,6 +442,7 @@
     draw();
     layerCtl._mountedRedraw = draw;
   }
+  await breathe();
   const IMG = imagerySources(map, { t1, t1Layer, t1Real, t1RealLayer, priorLayer, day0: Date.parse(frames[0].t), kp: { layer: kpLayer, feats: kpFeats, routeNote: knownPaths.meta?.route_note, state: KP, update: () => updateKnownPaths(undefined, true), setOpacity: (o) => { KP.opacity = o; kpLayer.setStyle(kpStyle); } } });
 
   const legend = L.control({ position: 'bottomleft' });
@@ -1561,7 +1572,15 @@
     m3.remove();
     m3 = null; m3ready = false;
   }
+  // MapLibre (~800 kB) is only needed for 3D: fetch it the first time 3D is opened, not at startup
+  let mlP = null;
+  const loadML = () => mlP || (mlP = new Promise((res, rej) => {
+    if (window.maplibregl) return res();
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'; document.head.appendChild(css);
+    const sc = document.createElement('script'); sc.src = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc);
+  }));
   function toggle3d() {
+    if (!window.maplibregl) { const b = document.querySelector('.btn3d'); if (b) b.textContent = '…'; loadML().then(() => { if (b) b.textContent = '3D'; toggle3d(); }).catch(() => { mlP = null; if (b) b.textContent = '3D'; }); return; }
     const el = document.getElementById('map3d');
     const on = el.hidden;
     if (on) {
@@ -2028,6 +2047,7 @@
     let shown = true; try { shown = localStorage.getItem('lg-aside') !== 'hidden'; } catch (e) { /* ignore */ }
     setAside(shown);
   }
+  await breathe();
   show(0, false);
   updateDvr();
   updateScale();
