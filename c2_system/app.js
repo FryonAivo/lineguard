@@ -1997,7 +1997,6 @@
         o.track.pos = [v[j][0] + (v[j + 1][0] - v[j][0]) * u, v[j][1] + (v[j + 1][1] - v[j][1]) * u];
       }
     }
-    }
     if (a.uav && b.uav) o.uav = { ...a.uav, pos: lerpDeep(a.uav.pos, b.uav.pos, t) };
     // bearings: rotate smoothly towards the next measurement
     o.ms = Date.parse(a.t) + t * stepMs;
