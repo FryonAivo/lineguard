@@ -1345,7 +1345,7 @@
   }
 
   // UAV sensor view: live view from the UAV, by sensor (auto = what the system picked)
-  let sm, sensSel = 'auto', sensOpen = false, sensFrame = null, lidarKey = '';
+  let sm, sensSel = 'cam3d', sensOpen = false, sensFrame = null, lidarKey = '';
   const SENS_LABEL = { eo: 'EO DAY CAMERA', thermal: 'THERMAL IR', lidar: 'LIDAR' };
   document.querySelectorAll('#senstabs button').forEach((b) => b.addEventListener('click', () => { sensSel = b.dataset.s; lidarKey = ''; if (sensFrame) updateSens(sensFrame); }));
   function openT3() {
@@ -1356,7 +1356,7 @@
       sm.on('zoomend', () => { sizeMarks(); lidarKey = ''; if (sensFrame) updateSens(sensFrame); });
       L.tileLayer(ESRI, { attribution: 'Esri World Imagery (stand-in for the UAV camera)', maxZoom: 19, maxNativeZoom: 18 }).addTo(sm);
     }
-    setTimeout(() => { sm.invalidateSize(); if (sensFrame) updateSens(sensFrame, true); }, 50);
+    setTimeout(() => { sm.invalidateSize(); if (cam) cam.resize(); if (sensFrame) updateSens(sensFrame, true); }, 50);
   }
   // Everything in the sensor view is sized in metres on the ground, so the target, lock box and
   // imagery scale together at every zoom level and in every mode.
@@ -1400,8 +1400,68 @@
       g.strokeRect(W / 2 - BOX_M[0] * k / 2, H / 2 - BOX_M[1] * k / 2, BOX_M[0] * k, BOX_M[1] * k);
     }
   }
+  // ---- Live 3D camera: the gimbal camera's view, rendered on Copernicus DEM terrain from the UAV's
+  // simulated position and altitude. Where it looks depends on the flight phase: ahead while climbing and in
+  // transit, panning while searching, locked on the vehicle while orbiting it, down at the pad when landing.
+  let cam = null, camReady = false, camMk = null, camHdg = null;
+  function initCam() {
+    if (cam || !window.maplibregl) return;
+    const b = map.options.maxBounds;
+    cam = new maplibregl.Map({
+      container: 'senscam', interactive: false, attributionControl: { compact: true }, fadeDuration: 0, maxPitch: 85,
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), center: map.getCenter(), zoom: 14, pitch: 60,
+      style: { version: 8, sources: {
+        img: { type: 'raster', tiles: [ESRI], tileSize: 256, maxzoom: 18, attribution: 'Esri World Imagery (stand-in for the camera)' },
+        dem: { type: 'raster-dem', tiles: [new URL('data/dem/{z}/{x}/{y}.png', location.href).href.replace(/%7B/g, '{').replace(/%7D/g, '}')], encoding: 'terrarium', tileSize: 256, minzoom: 8, maxzoom: 11, bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], attribution: 'Copernicus DEM GLO-30' },
+      }, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0b0f12' } }, { id: 'img', type: 'raster', source: 'img' }], terrain: { source: 'dem', exaggeration: 1 }, sky: {} },
+    });
+    cam.on('load', () => { camReady = true; if (sensFrame) updateCam(sensFrame); });
+    cam.once('idle', () => document.querySelector('#senscam .maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
+    const el = document.createElement('div'); el.className = 'camhot';
+    camMk = new maplibregl.Marker({ element: el }).setLngLat(map.getCenter()).addTo(cam);
+  }
+  const fwd = ([lon, lat], hdg, m) => offM([lon, lat], m * Math.sin(hdg), m * Math.cos(hdg));
+  function updateCam(f) {
+    if (!cam || !camReady || sensSel !== 'cam3d') return;
+    const u = f.uav, ms = f.ms ?? Date.parse(f.t), fp = u && flightPos(u, ms), d = droneTask;
+    const hud = document.getElementById('senshud');
+    if (!fp || !d) { hud.textContent = 'No UAV tasked yet'; return; }
+    const tgt = f.track ? f.track.pos : u.intercept || u.pos;
+    // heading: toward where the UAV is going (eased), so the view turns like the airframe
+    const aim = fp.mode === 'orbit' || fp.mode === 'reacquire' ? tgt : fp.mode === 'return' || fp.mode === 'landing' ? d.drone.base : (u.intercept || tgt);
+    const want = Math.atan2((aim[0] - fp.pos[0]) * Math.cos(fp.pos[1] * Math.PI / 180), aim[1] - fp.pos[1]);
+    camHdg = camHdg == null ? want : camHdg + Math.atan2(Math.sin(want - camHdg), Math.cos(want - camHdg)) * 0.12;
+    const ground = (ll) => (cam.queryTerrainElevation ? cam.queryTerrainElevation(ll) || 0 : 0);
+    let alt = UAV_AGL * fp.alt, look, lookAlt = 0, status;
+    if (fp.mode === 'on pad' || fp.mode === 'landed') { alt = 25; look = fwd(fp.pos, camHdg, 400); status = fp.mode === 'landed' ? 'ON PAD · CHARGING' : 'ON PAD · PRE-FLIGHT'; }
+    else if (fp.mode === 'climb') { look = fwd(fp.pos, camHdg, 2500); lookAlt = alt * 0.6; status = `CLIMBING · ${Math.round(alt)} m`; }
+    else if (fp.mode === 'search') { const sw = Math.sin(ms / 4000) * 0.7; look = fwd(fp.pos, camHdg + sw, 900); status = 'SEARCHING · GIMBAL SWEEP'; }
+    else if (fp.mode === 'orbit') { look = tgt; status = 'TARGET LOCKED · ORBIT ~300 m'; }
+    else if (fp.mode === 'reacquire') { look = tgt; status = 'LOCK LOST · REACQUIRING'; }
+    else if (fp.mode === 'landing') { look = d.drone.base; status = `LANDING · ${Math.round(alt)} m`; }
+    else { look = fwd(fp.pos, camHdg, 1400); status = fp.mode === 'return' ? 'RETURNING TO BASE' : 'TRANSIT TO INTERCEPT'; }
+    const g0 = ground({ lng: fp.pos[0], lat: fp.pos[1] }), g1 = ground({ lng: look[0], lat: look[1] });
+    try {
+      const o = cam.calculateCameraOptionsFromTo(new maplibregl.LngLat(fp.pos[0], fp.pos[1]), g0 + Math.max(15, alt), new maplibregl.LngLat(look[0], look[1]), g1 + lookAlt);
+      cam.jumpTo(o);
+    } catch (e) { cam.jumpTo({ center: look, bearing: camHdg * 180 / Math.PI, pitch: 65, zoom: 15 }); }
+    const sees = fp.mode === 'orbit';
+    camMk.setLngLat(tgt); camMk.getElement().style.display = f.track ? '' : 'none';
+    const night = u.sensor !== 'eo';
+    const wrap = document.getElementById('senswrap');
+    wrap.className = `cam3d ${night ? 'thermal' : 'eo'}${sees ? ' lock' : ''}`;
+    const hdgDeg = Math.round(((camHdg * 180 / Math.PI) + 360) % 360);
+    hud.innerHTML = `<b>LIVE 3D · ${night ? 'THERMAL IR' : 'EO'}</b> · ${status} · ALT ${Math.round(alt)} m AGL · HDG ${String(hdgDeg).padStart(3, '0')}° · GNSS ${u.gnss === 'DENIED' ? 'DENIED (VIO)' : 'OK'} · ${hhmm(f.t)}`;
+    document.getElementById('sensauto').textContent = '';
+    document.getElementById('sensnote').textContent = 'Simulated camera: the view is rendered from the UAV\'s simulated position and altitude over Copernicus DEM terrain with Esri imagery (filtered to look thermal at night). The orbit, climb and gimbal motion are assumptions, not a capture.';
+  }
   function updateSens(f, recenter) {
     sensFrame = f;
+    if (sensOpen && sensSel === 'cam3d') {
+      document.querySelectorAll('#senstabs button').forEach((b) => b.classList.toggle('on', b.dataset.s === sensSel));
+      if (!cam) { document.getElementById('senswrap').className = 'cam3d'; document.getElementById('senshud').textContent = 'Starting 3D camera…'; loadML().then(() => { initCam(); }); return; }
+      return updateCam(f);
+    }
     if (!sensOpen || !sm) return;
     const u = f.uav, tr = f.track;
     const wrap = document.getElementById('senswrap'), hud = document.getElementById('senshud'), note = document.getElementById('sensnote');
@@ -1871,6 +1931,7 @@
     renderTrack(f);
     renderFriendlies(f);
     if (partial) renderDrone(f.uav, f.ms);
+    if (partial && sensOpen && sensSel === 'cam3d') { sensFrame = f; updateCam(f); }
     if (partial) update3d(f, 'motion');
   }
 
