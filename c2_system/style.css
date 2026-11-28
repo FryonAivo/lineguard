@@ -496,3 +496,16 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 footer .dvr { position: absolute; left: 0; bottom: calc(100% + 6px); }
 footer .dvr > * { backdrop-filter: blur(6px); }
 @media (max-width: 900px) { footer .dvr { position: static; order: 6; } }
+
+/* boot screen: minimal black and white terminal */
+#boot { background: #000; }
+#boot .b-inner { background: none; }
+#boot .b-cli, #boot .b-prompt, #boot .b-sub, #boot .b-skip { color: #8a8a8a; }
+#boot .b-mark { color: #fff; text-shadow: none; }
+#boot .b-typed.glitch { color: #fff; transform: translateX(2px); text-shadow: -2px 0 rgba(255,255,255,.35), 2px 0 rgba(255,255,255,.15); }
+#boot .b-caret { background: #fff; box-shadow: none; }
+#boot .b-bar { background: #222; }
+#boot .b-bar span { background: #fff; box-shadow: none; }
+#boot .b-steps li { color: #555; }
+#boot .b-steps li.ok { color: #9a9a9a; }
+#boot .b-steps li.ok .v { color: #fff; }
