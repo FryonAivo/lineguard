@@ -88,6 +88,7 @@
   // ---------------------------------------------------------------- map ---
   const map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([TL.meta.site.center[1], TL.meta.site.center[0]], 10);
   L.control.zoom({ position: 'topright' }).addTo(map);
+  L.control.scale({ position: 'bottomright', imperial: false, maxWidth: 140 }).addTo(map);
   const view3d = L.control({ position: 'topright' });
   view3d.onAdd = () => { const b = L.DomUtil.create('button', 'btn3d'); b.textContent = '3D'; b.title = 'Toggle 3D terrain view'; L.DomEvent.disableClickPropagation(b); b.onclick = () => toggle3d(); return b; };
   view3d.addTo(map);
@@ -640,6 +641,7 @@
         sky: { 'sky-color': '#05080b', 'horizon-color': '#1a2630', 'fog-color': '#05080b', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.4 },
       },
     });
+    m3.addControl(new maplibregl.ScaleControl({ maxWidth: 140, unit: 'metric' }), 'bottom-right');
     // No separate 3D zoom buttons: the 2D zoom control drives the 3D view while it is open.
     const zc = document.querySelector('.leaflet-control-zoom');
     if (zc && !zc.dataset.m3) {
@@ -759,18 +761,46 @@
     const c = map.getCenter(); return [c.lng, c.lat];
   };
   map.on('overlayadd overlayremove', () => { if (last3 && document.body.classList.contains('is3d')) { clearTimeout(map._m3t); map._m3t = setTimeout(() => update3d(last3), 50); } });
+  // Only one view is live at a time. Entering 3D parks the 2D tile layers (no more tile traffic) and
+  // hides the 2D panes; the vector layers stay in memory because the 3D view mirrors them. Leaving 3D
+  // tears the MapLibre map down completely (WebGL context, sources, markers, listeners).
+  let parked = [];
+  function parkTiles() {
+    map.eachLayer((l) => { if (l instanceof L.TileLayer && !parked.includes(l)) parked.push(l); });
+    parked.forEach((l) => { if (map.hasLayer(l)) map.removeLayer(l); });
+  }
+  IMG.onChange(() => {
+    if (!document.body.classList.contains('is3d')) return;
+    IMG.tileLayers().forEach(({ layer, on }) => {
+      if (map.hasLayer(layer)) map.removeLayer(layer);
+      parked = parked.filter((l) => l !== layer);
+      if (on) parked.push(layer);
+    });
+  });
+  function teardown3d() {
+    if (!m3) return;
+    m3markers.forEach((x) => x.marker.remove());
+    m3markers.clear();
+    m3.remove();
+    m3 = null; m3ready = false;
+  }
   function toggle3d() {
     const el = document.getElementById('map3d');
     const on = el.hidden;
-    el.hidden = !on;
-    document.body.classList.toggle('is3d', on);
     if (on) {
-      if (!m3) init3d();
-      else { m3.resize(); m3.jumpTo({ center: focus3d(), zoom: Math.max(11, map.getZoom() + 1) }); }
-      if (last3) update3d(last3);
-    } else if (m3) {
-      const c = m3.getCenter();
-      map.setView([c.lat, c.lng], Math.max(map.getMinZoom(), Math.round(m3.getZoom() + 0.5)), { animate: false });
+      el.hidden = false;
+      document.body.classList.add('is3d');
+      parkTiles();
+      init3d();
+    } else {
+      const c = m3 ? m3.getCenter() : null, z = m3 ? m3.getZoom() : null;
+      teardown3d();
+      el.hidden = true;
+      document.body.classList.remove('is3d');
+      parked.forEach((l) => l.addTo(map));
+      parked = [];
+      if (c) map.setView([c.lat, c.lng], Math.max(map.getMinZoom(), Math.round(z - 1)), { animate: false });
+      if (cur >= 0) render(cur, false);
     }
   }
 
@@ -1041,6 +1071,7 @@
 
     return { show: (id, o) => { const x = SRC.find((y) => y.id === id); x.on = true; if (o != null) x.opacity = o; apply(x); },
       state: (id) => { const x = SRC.find((y) => y.id === id); return x ? { on: x.on, opacity: x.opacity } : null; },
+      tileLayers: () => SRC.filter((y) => !y.vector).map((y) => ({ layer: y.layer, on: y.on })),
       onChange: (fn) => box.addEventListener('input', fn) || box.addEventListener('change', fn) };
   }
 })();

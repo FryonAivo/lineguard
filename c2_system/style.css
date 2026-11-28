@@ -348,3 +348,11 @@ body.is3d .btn3d { color: #000; background: var(--friend); }
 
 .m3mk { pointer-events: auto; }
 .maplibregl-ctrl-top-right { display: none; }
+
+/* one live view at a time */
+body.is3d #map .leaflet-map-pane { visibility: hidden; }
+body.is3d .leaflet-control-scale { display: none; }
+/* scale bars, bottom right, clear of the timeline */
+.leaflet-control-scale-line, .maplibregl-ctrl-scale { background: rgba(0,0,0,.6); color: var(--ink); border-color: var(--ink); font: 10.5px var(--mono); }
+.maplibregl-ctrl-bottom-right { bottom: calc(var(--foot-h) + var(--gap)); right: calc(var(--panel-w) + var(--gap)); }
+@media (max-width: 900px) { .maplibregl-ctrl-bottom-right { bottom: 0; right: 0; } }
