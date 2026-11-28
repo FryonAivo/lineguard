@@ -129,7 +129,7 @@
     const skip = () => { bootEl.classList.add('out'); setTimeout(() => bootEl.remove(), 850); };
     bootEl.addEventListener('click', skip);
     window.addEventListener('keydown', skip, { once: true });
-    setTimeout(bootDone, 8000); // never block the app
+    setTimeout(bootDone, 20000); // never block the app for good, even if a tile server hangs
   }
   const load = (p) => fetch(p).then((r) => r.json());
   const css = getComputedStyle(document.documentElement);
@@ -2032,9 +2032,16 @@
   updateDvr();
   updateScale();
   {
-    let n = 0; const fin = () => { if (n++) return; bootStep('map', 'READY'); bootDone(); };
-    map.eachLayer((l) => { if (l instanceof L.TileLayer) l.once('load', fin); });
-    setTimeout(fin, 3500);
+    // keep the boot screen up until every visible tile layer has drawn its first screen, so the map never
+    // appears black; show progress per layer, give up waiting after 15 s
+    const tl = []; map.eachLayer((l) => { if (l instanceof L.TileLayer) tl.push(l); });
+    let done = 0, finished = false;
+    const li = document.querySelector('#boot li[data-k="map"] .v');
+    const fin = () => { if (finished) return; finished = true; bootStep('map', 'READY'); bootDone(); };
+    const tick = () => { done += 1; if (li) li.textContent = `TILES ${done}/${tl.length}`; if (done >= tl.length) fin(); };
+    tl.forEach((l) => { if (!l.isLoading || !l.isLoading()) { if (l._tiles && Object.keys(l._tiles).length) return tick(); } l.once('load', tick); });
+    if (!tl.length) fin();
+    setTimeout(fin, 15000);
   }
 
   // ------------------------------------------------- imagery sources ---
