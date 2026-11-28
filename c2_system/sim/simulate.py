@@ -13,6 +13,7 @@ Writes into ../data/:
 
 Usage: python3 sim/simulate.py [scenario.json]
 """
+import glob
 import json
 import math
 import os
@@ -527,6 +528,32 @@ def run(sc, layout, mode):
     tasked_cells = set()
     tracker = Tracker()
     tracks_xy = [[to_xy(p) for p in ch["line"]] for ch in sc["t1_changes"]]
+    # Road map for map-matching the displayed track: OSM ways (cached by route_actors.py) and the real
+    # Sentinel-2 linear clearings. A ground vehicle is drawn on the nearest way (within 250 m) instead of
+    # wherever the constant-velocity filter puts it, which on a winding forest track cuts the bends.
+    road_segs = []
+    for fn in glob.glob(os.path.expanduser(f"~/.cache/lineguard/osm/{site['id']}_*.json")):
+        for el in json.load(open(fn)).get("elements", []):
+            g = [to_xy([q["lon"], q["lat"]]) for q in el.get("geometry", [])]
+            road_segs += list(zip(g, g[1:]))
+    t1r = os.path.join(OUT, site["id"], "t1_real.geojson")
+    if os.path.exists(t1r):
+        for f in json.load(open(t1r))["features"]:
+            if f["properties"].get("details", {}).get("linear"):
+                ring = [to_xy(v) for v in f["geometry"]["coordinates"][0]]
+                road_segs.append(max(((u, v) for u in ring for v in ring), key=lambda uv: math.dist(*uv)))
+
+    def snap_road(xy, within=0.25):
+        best, bp = within, None
+        for a, b in road_segs:
+            if abs(a[0] - xy[0]) > 1.5 and abs(b[0] - xy[0]) > 1.5:
+                continue
+            dx, dy = b[0] - a[0], b[1] - a[1]; L2 = dx * dx + dy * dy
+            u = max(0.0, min(1.0, ((xy[0] - a[0]) * dx + (xy[1] - a[1]) * dy) / L2)) if L2 else 0.0
+            p = (a[0] + u * dx, a[1] + u * dy); d = math.dist(p, xy)
+            if d < best:
+                best, bp = d, p
+        return bp
     uav = None    # predictive UAV
     naive = None  # comparison: UAV sent to the fix at CUE time and held there
     retargets = 0
@@ -1016,7 +1043,11 @@ def run(sc, layout, mode):
                 pxy, pr, how = predict(st, tau, tracks_xy)
                 preds.append({"t_min": tau, "pos": to_ll(pxy), "r_km": round(pr, 2), "how": how})
             path = [to_ll(predict(st, tau, tracks_xy)[0]) for tau in range(0, 16)]
-            track_out = {"pos": to_ll(st["xy"]), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
+            # displayed position: the UAV's own fix while it is locked (the filter lags on bends), else the
+            # filter; a land vehicle is then matched to the nearest way
+            dxy = to_xy([meas["lon"], meas["lat"]]) if source == "uav" and meas else st["xy"]
+            sxy = snap_road(dxy) if road_segs else None
+            track_out = {"pos": to_ll(sxy or dxy), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
                          "heading_deg": round(math.degrees(math.atan2(st["v"][0], st["v"][1])) % 360),
                          "sigma_km": round(st["sp"], 2), "pred": preds, "path": path, "fixes": st["n"],
                          "source": source if meas else "coasting"}

@@ -1924,13 +1924,53 @@
     if (a && b && typeof a === 'object' && !Array.isArray(a) && typeof b === 'object') { const o = {}; for (const k in a) o[k] = k in b ? lerpDeep(a[k], b[k], t, k) : a[k]; return o; }
     return a;
   }
+  // Actors move along their road route between the 30 s samples: interpolating straight between two samples
+  // cuts across the bends of a winding forest track (the car looked erratic and left the road).
+  const ROUTES = {};
+  (TL.meta.actors || []).forEach((a) => {
+    if (!a.route || a.route.length < 2) return;
+    const k = Math.cos(a.route[0][1] * Math.PI / 180), cum = [0];
+    for (let j = 1; j < a.route.length; j++) cum.push(cum[j - 1] + Math.hypot((a.route[j][0] - a.route[j - 1][0]) * k, a.route[j][1] - a.route[j - 1][1]));
+    ROUTES[a.id] = { r: a.route, cum, k };
+  });
+  function routeS(R, lon, lat, from = 0) { // arc position of the nearest point on the route, at or after `from`
+    let best = Infinity, bs = null;
+    for (let j = 0; j < R.r.length - 1; j++) {
+      if (R.cum[j + 1] < from - 1e-6) continue;
+      const [ax, ay] = R.r[j], [bx, by] = R.r[j + 1], dx = (bx - ax) * R.k, dy = by - ay, L2 = dx * dx + dy * dy;
+      const u = L2 ? Math.max(0, Math.min(1, (((lon - ax) * R.k) * dx + (lat - ay) * dy) / L2)) : 0;
+      const d = Math.hypot((lon - ax) * R.k - u * dx, lat - ay - u * dy);
+      if (d < best) { best = d; bs = R.cum[j] + u * (R.cum[j + 1] - R.cum[j]); }
+    }
+    return best < 0.0004 ? Math.max(bs, from) : null; // only when the sample is on the route (~40 m)
+  }
+  function routeAt(R, s) {
+    let j = 0; while (j < R.cum.length - 2 && R.cum[j + 1] < s) j++;
+    const u = (s - R.cum[j]) / ((R.cum[j + 1] - R.cum[j]) || 1), [ax, ay] = R.r[j], [bx, by] = R.r[j + 1];
+    return [ax + (bx - ax) * u, ay + (by - ay) * u];
+  }
+  function lerpActor(x, y, t) {
+    const o = lerpDeep(x, y, t), R = ROUTES[x.id];
+    if (!R || x.lon == null || y.lon == null) return o;
+    const sa = routeS(R, x.lon, x.lat), sb = sa == null ? null : routeS(R, y.lon, y.lat, sa);
+    if (sb == null || sb - sa > 0.02) return o; // not on the route (boat at sea, or a jump): keep the straight blend
+    [o.lon, o.lat] = routeAt(R, sa + (sb - sa) * t);
+    return o;
+  }
   function lerpFrame(i, t) {
     const a = frames[i], b = frames[i + 1];
     if (!b || t <= 0) return a;
     const o = { ...a };
-    ['actors', 'friendlies'].forEach((k) => { if (a[k] && b[k]) o[k] = a[k].map((x) => { const y = b[k].find((z) => z.id === x.id); return y ? lerpDeep(x, y, t) : x; }); });
+    ['actors', 'friendlies'].forEach((k) => { if (a[k] && b[k]) o[k] = a[k].map((x) => { const y = b[k].find((z) => z.id === x.id); return y ? (k === 'actors' ? lerpActor(x, y, t) : lerpDeep(x, y, t)) : x; }); });
     if (a.loc && b.loc) { o.loc = lerpDeep(a.loc, b.loc, t); o.loc_poly = lerpDeep(a.loc_poly, b.loc_poly, t); }
-    if (a.track && b.track) o.track = lerpDeep(a.track, b.track, t);
+    if (a.track && b.track) {
+      o.track = lerpDeep(a.track, b.track, t);
+      // a road-matched track moves along the road between samples, not across the bend
+      for (const R of Object.values(ROUTES)) {
+        const sa = routeS(R, a.track.pos[0], a.track.pos[1]), sb = sa == null ? null : routeS(R, b.track.pos[0], b.track.pos[1], sa);
+        if (sb != null && sb - sa < 0.008) { o.track.pos = routeAt(R, sa + (sb - sa) * t); break; }
+      }
+    }
     if (a.uav && b.uav) o.uav = { ...a.uav, pos: lerpDeep(a.uav.pos, b.uav.pos, t) };
     // bearings: rotate smoothly towards the next measurement
     o.ms = Date.parse(a.t) + t * stepMs;
