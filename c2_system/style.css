@@ -92,9 +92,6 @@ summary { cursor: pointer; font-weight: 600; }
 details[open] summary { margin-bottom: 10px; }
 .controls { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .controls label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
-#cmp th, #cmp td { white-space: normal; font-size: 12px; }
-#cmp tr.cur td { background: var(--raised); color: var(--text); font-weight: 600; }
-#cmp p { margin-top: 8px; font-size: 12px; color: var(--muted); }
 .formula { background: var(--bg); padding: 8px 10px; border-radius: 3px; margin-bottom: 8px; }
 
 /* footer */

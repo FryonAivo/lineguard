@@ -1,26 +1,14 @@
 /* Lineguard C2 mock-up: plays back data/timeline.json produced by sim/simulate.py */
 (async function () {
   const load = (p) => fetch(p).then((r) => r.json());
-  const Q = new URLSearchParams(location.search);
-  const LAYOUT = Q.get('layout') === 'dual' ? 'dual' : 'single';
-  const MODE = ['servo', 'ring', 'power'].includes(Q.get('mode')) ? Q.get('mode') : 'ring';
-  const [border, posts, grid, t1, TL, LAY] = await Promise.all([
-    load('data/border.geojson'), load(`data/posts_${LAYOUT}.geojson`), load('data/grid.geojson'),
-    load('data/t1.geojson'), load(`data/timeline_${LAYOUT}_${MODE}.json`), load('data/layouts.json'),
+  // Fixed sensor configuration: two staggered post lines, servo-swept directional antenna on every post.
+  const MODE = 'servo';
+  const [border, posts, grid, t1, TL] = await Promise.all([
+    load('data/border.geojson'), load('data/posts.geojson'), load('data/grid.geojson'),
+    load('data/t1.geojson'), load('data/timeline.json'),
   ]);
   const [bordersAll, aoi] = await Promise.all([load('data/borders_all.geojson'), load('data/aoi.geojson')]);
-
-  // layout switch + comparison table
-  const laySel = document.getElementById('layout');
-  const modeSel = document.getElementById('mode');
-  laySel.value = LAYOUT; modeSel.value = MODE;
-  const reload = () => { const u = new URL(location.href); u.searchParams.set('layout', laySel.value); u.searchParams.set('mode', modeSel.value); location.href = u.toString(); };
-  laySel.onchange = reload; modeSel.onchange = reload;
   const DF = TL.meta.direction_finding;
-  const fmt = (v, u) => (v == null ? '–' : `${v} ${u}`);
-  document.getElementById('cmp').innerHTML = `<table><thead><tr><th>Setup</th><th>Posts</th><th>Median error</th><th>Median area</th><th>First cue</th></tr></thead><tbody>${
-    LAY.layouts.map((l) => `<tr class="${l.layout === LAYOUT && l.mode === MODE ? 'cur' : ''}"><td>${l.label}</td><td>${l.n_posts}</td><td>${fmt(l.A1.median_err_km, 'km')}</td><td>${fmt(l.A1.median_area_km2, 'km²')}</td><td>${l.first_cue ?? '–'}</td></tr>`).join('')
-  }</tbody></table><p>Simulated. Main event, every fix while the jammer is on. Error is the distance from the estimate to the true position; area is the uncertainty ellipse.${DF ? ` DF assumed: ${DF.label}, bearing error 1σ = hypot(${DF.system_error_deg}°, ${DF.beamwidth_deg}° / (2·√SNR)).` : ''}</p><p>Contrast event: ${LAY.layouts.map((l) => `${l.layout}/${l.mode} ${fmt(l.A2.median_err_km, 'km')}, ${fmt(l.A2.median_area_km2, 'km²')}`).join('; ')}.</p>`;
 
   const STATE_COLOR = { WATCH: '#f2c14e', CUE: '#f0564a', CONFIRMED: '#b48cff', CLEARED: '#49c47e' };
   const frames = TL.frames;

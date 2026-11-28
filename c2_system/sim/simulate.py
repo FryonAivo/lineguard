@@ -378,12 +378,8 @@ def main():
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "scenario_strandzha.json")
     with open(path) as f:
         sc = json.load(f)
-    rows = []
-    for layout, ll in LAYOUTS.items():
-        for mode, ml in MODES.items():
-            rows.append({"layout": layout, "mode": mode, "label": f"{ll}, {ml}", **run(sc, layout, mode)})
-    with open(os.path.join(OUT, "layouts.json"), "w") as fh:
-        json.dump({"layouts": rows}, fh, indent=1)
+    # Fixed configuration: two staggered post lines, servo-swept directional antenna on every post.
+    run(sc, "dual", "servo")
 
 
 def run(sc, layout, mode):
@@ -743,6 +739,23 @@ def run(sc, layout, mode):
             at_ip = uav.get("tgt") and math.hypot(uav["tgt"][0] - uav["xy"][0], uav["tgt"][1] - uav["xy"][1]) < 0.3
             if now_min >= uav["ready"] and at_ip and not uav["acquired"]:
                 phase = "searching corridor (thermal scan)"
+                # sweep along the predicted path, 0 to 10 min ahead and back, until the detector finds the vehicle
+                uav["sweep"] = uav.get("sweep", 0) + 1
+                if st and st["gen"] == uav["gen"]:
+                    k = uav["sweep"] % 20
+                    ahead = k if k <= 10 else 20 - k
+                    sp_, sr_, _ = predict(st, ahead, tracks_xy)
+                    # search the T1 track inside the uncertainty corridor first: vehicles stick to tracks
+                    best = None
+                    for line in tracks_xy:
+                        for a_, b_ in zip(line, line[1:]):
+                            bx, by = b_[0] - a_[0], b_[1] - a_[1]
+                            f_ = max(0, min(1, ((sp_[0] - a_[0]) * bx + (sp_[1] - a_[1]) * by) / (bx * bx + by * by)))
+                            q = [a_[0] + f_ * bx, a_[1] + f_ * by]
+                            d_ = math.hypot(q[0] - sp_[0], q[1] - sp_[1])
+                            if best is None or d_ < best[0]:
+                                best = (d_, q)
+                    uav["tgt"] = best[1] if best and best[0] <= sr_ + 1 else sp_
             if now_min >= uav["ready"] and uav.get("tgt"):
                 dx, dy = uav["tgt"][0] - uav["xy"][0], uav["tgt"][1] - uav["xy"][1]
                 d = math.hypot(dx, dy)
@@ -856,7 +869,7 @@ def run(sc, layout, mode):
             json.dump(obj, fh, separators=(",", ":"))
 
     dump("border.geojson", border_fc)
-    dump(f"posts_{layout}.geojson", {"type": "FeatureCollection", "features": [
+    dump("posts.geojson", {"type": "FeatureCollection", "features": [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": p["pos"]},
          "properties": {"id": p["id"], "tier": 2, "type": "post", "simulated": True,
                         "source": "simulated GNSS-security post"}} for p in posts]})
@@ -867,7 +880,7 @@ def run(sc, layout, mode):
          "properties": {"id": c["id"], "prior": round(c["prior"], 2)}} for c in cells]})
     dump("t1.geojson", {"type": "FeatureCollection", "features": t1_feats})
     events.sort(key=lambda e: e["properties"]["time"])
-    dump(f"timeline_{layout}_{mode}.json", {
+    dump("timeline.json", {
         "meta": {"scenario": sc["name"], "seed": sc["seed"], "start": clock.iso(t0), "end": clock.iso(t_end),
                  "step_s": sc["step_s"], "propagation": pp, "fusion": fu, "layout": layout, "mode": mode, "direction_finding": df, "stats": stats,
                  "post_fields": ["jamInd", "cn0_dbhz", "spoofDetState", "osnma", "drift_m", "rf", "bearing_deg", "bearing_sigma_deg"],

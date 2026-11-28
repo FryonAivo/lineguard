@@ -9,7 +9,7 @@ Single-page map dashboard that plays back a precomputed, seeded scenario.
 Open `http://<fedora-ip>:8080` from any machine on the LAN. Re-generate the data after editing the scenario:
 
 ```bash
-python3 c2_system/sim/simulate.py   # ~2-3 min, runs 2 layouts x 3 sensing modes
+python3 c2_system/sim/simulate.py
 ```
 
 ## What is real and what is simulated
@@ -21,6 +21,10 @@ python3 c2_system/sim/simulate.py   # ~2-3 min, runs 2 layouts x 3 sensing modes
 | T2 posts, readings, localisation | Simulated |
 | T3 tasking and result | Simulated; the "T3 view" is Esri basemap imagery, not a capture |
 
+## Sensor configuration (fixed)
+
+Two lines of posts: one ~1.5 km from the border, a second 5 km in, shifted half a spacing (zigzag), 32 posts. Every post has a directional L1/E1 antenna on a servo that sweeps 360° in ~4 s; the bearing to the strongest interferer is fused with the received-power readings. Bearing error 1σ = hypot(3°, 30° / (2·√SNR)) (assumed).
+
 ## Model (all in `sim/scenario_strandzha.json`)
 
 - Path loss: `PL(d) = 36.4 + 10·2.7·log10(d/1 m)` dB at E1/L1, shadowing σ = 3 dB. Exponent and jammer EIRP (1 W) are assumptions.
@@ -30,19 +34,6 @@ python3 c2_system/sim/simulate.py   # ~2-3 min, runs 2 layouts x 3 sensing modes
 - Localisation: RSSI least-squares grid search with unknown EIRP, non-detecting posts as constraints, 2σ ellipse. Rough.
 - Fusion: `score = strength × agreement × (0.3 + 0.7 × prior)`; WATCH ≥ 0.2, CUE ≥ 0.5; 15 min half-life. CUE creates one T3 tasking; the result (CONFIRMED) adds +0.1 to the cell prior.
 - T3 time-to-eyes is computed from the assumed UAV base, launch time and cruise speed (about 18 min here).
-
-## Post layouts
-
-The simulator runs the scenario twice: `single` (one line ~1.5 km from the border, ~5 km spacing, 16 posts) and `dual` (plus a rear line 5 km in, shifted half a step into a zigzag, 32 posts). Switch with the "Posts" selector in the footer or `?layout=dual`. `data/layouts.json` holds the comparison (median localisation error and uncertainty area). In this seed the main event goes from ~2.0 km / 51 km² to ~1.4 km / 18 km². Simulated, same propagation model in simulator and localiser, so both numbers are optimistic.
-
-## Direction finding (DF)
-
-Footer selector "Power only / + Servo DF antenna / + 8-patch DF ring", or `?mode=servo|ring`. Each detecting post adds a bearing to the strongest interferer; the localiser fuses bearings with the power readings (normalised least squares). Assumed, not sourced: 1σ bearing error = hypot(system error, beamwidth / (2·√SNR)).
-
-- **servo**: ~30° directional antenna on a servo, 360° sweep in ~4 s, bearing = peak power. System error 3°. Moving parts.
-- **ring**: 8 fixed patches (~70° beams), electronically switched, amplitude comparison. System error 5°. No moving parts, near-instant.
-
-Power readings use the same random stream in every mode, so differences come from DF alone. `data/layouts.json` has all six layout × mode results.
 
 ## T3 (simulated)
 
