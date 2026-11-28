@@ -248,6 +248,7 @@
       case 'tasking': return `Cue: tasking ${d.asset}`;
       case 'confirmation': return `T3 ${d.result.toLowerCase()}: ${d.finding}`;
       case 'bft': return `Blue force: ${d.note}`;
+      case 'mitigation': return `Filter: ${d.note}`;
       default: return p.type;
     }
   }
@@ -299,6 +300,17 @@
   layerCtl.addOverlay(droneLayer, 'T3 UAV');
   const friendLayer = L.layerGroup().addTo(map);
   layerCtl.addOverlay(friendLayer, 'Friendly forces (blue force tracking)');
+  // Settlement masks and public roads from OpenStreetMap, used by the interference filters
+  const ctxLayer = L.layerGroup().addTo(map);
+  layerCtl.addOverlay(ctxLayer, 'Settlement masks and roads (OSM)');
+  load(`data/${FIELD.id}/context.geojson`).then((cg) => {
+    cg.features.forEach((ft) => {
+      const p = ft.properties;
+      if (p.kind === 'road') L.polyline(ft.geometry.coordinates.map(([x, y]) => [y, x]), { color: '#9aa5ae', weight: 1, opacity: 0.45, interactive: false }).addTo(ctxLayer);
+      if (p.kind === 'settlement') L.circle([ft.geometry.coordinates[1], ft.geometry.coordinates[0]], { radius: p.r_km * 1000, color: '#c8d3dc', weight: 1, dashArray: '2 3', fillColor: '#c8d3dc', fillOpacity: 0.06 })
+        .bindTooltip(`${p.name} (${p.place}): settlement mask, fixes inside need more evidence<br>© OpenStreetMap contributors`).addTo(ctxLayer);
+    });
+  }).catch(() => {});
 
   // Blue force tracking: friendlies from their signed, OSNMA-authenticated position reports (simulated).
   // Only a friendly's own declared emitter is ignored; anything else near it is still tracked.
@@ -628,32 +640,27 @@
         sky: { 'sky-color': '#05080b', 'horizon-color': '#1a2630', 'fog-color': '#05080b', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.4 },
       },
     });
-    m3.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+    // No separate 3D zoom buttons: the 2D zoom control drives the 3D view while it is open.
+    const zc = document.querySelector('.leaflet-control-zoom');
+    if (zc && !zc.dataset.m3) {
+      zc.dataset.m3 = '1';
+      zc.addEventListener('click', (e) => {
+        if (!document.body.classList.contains('is3d') || !m3) return;
+        e.stopPropagation(); e.preventDefault();
+        if (e.target.closest('.leaflet-control-zoom-in')) m3.zoomIn(); else if (e.target.closest('.leaflet-control-zoom-out')) m3.zoomOut();
+      }, true);
+    }
     // 'style.load' instead of 'load': overlays appear at once, without waiting for every tile (OpenTopoMap is slow).
     m3.once('style.load', () => {
       const add = (id, data) => m3.addSource(id, { type: 'geojson', data });
-      add('aoi', aoi); add('border', border); add('cells', fc([])); add('posts', fc([])); add('t1', t1);
-      add('path', fc([])); add('track', fc([])); add('fix', fc([])); add('uav', fc([])); add('friend', fc([]));
-      add('rays', fc([])); add('wedges', fc([])); add('uavbody', fc([])); add('uavmast', fc([]));
-      m3.addLayer({ id: 'aoi', type: 'line', source: 'aoi', paint: { 'line-color': '#c8d3dc', 'line-width': 1, 'line-dasharray': [2, 3], 'line-opacity': 0.6 } });
-      m3.addLayer({ id: 'cells', type: 'fill', source: 'cells', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['get', 'op'] } });
-      m3.addLayer({ id: 'border', type: 'line', source: 'border', paint: { 'line-color': '#ffffff', 'line-width': 2.5 } });
-      m3.addLayer({ id: 't1', type: 'line', source: 't1', paint: { 'line-color': C.t1, 'line-width': 2.5, 'line-dasharray': [3, 2] } });
-      m3.addLayer({ id: 'path', type: 'line', source: 'path', paint: { 'line-color': C.hostile, 'line-width': 3, 'line-dasharray': [3, 2] } });
-      m3.addLayer({ id: 'posts', type: 'circle', source: 'posts', paint: { 'circle-radius': 5, 'circle-color': ['get', 'col'], 'circle-stroke-color': C.friend, 'circle-stroke-width': 1.5, 'circle-pitch-alignment': 'viewport' } });
-      // detection lines from the posts, as in 2D: bearing ±1σ wedges and lines, or post-to-fix lines
-      m3.addLayer({ id: 'wedges', type: 'fill', source: 'wedges', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['get', 'op'] } });
-      m3.addLayer({ id: 'rays', type: 'line', source: 'rays', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'op'] } });
-      m3.addLayer({ id: 'fix', type: 'circle', source: 'fix', paint: { 'circle-radius': 7, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': C.unknown, 'circle-stroke-width': 2 } });
-      m3.addLayer({ id: 'friend', type: 'circle', source: 'friend', paint: { 'circle-radius': 6, 'circle-color': ['get', 'col'], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
-      m3.addLayer({ id: 'track', type: 'circle', source: 'track', paint: { 'circle-radius': 8, 'circle-color': C.hostile, 'circle-stroke-color': '#000', 'circle-stroke-width': 1.5 } });
-      // UAV: ground shadow + a mast up to the flight altitude + the airframe as a floating block
-      m3.addLayer({ id: 'uav', type: 'circle', source: 'uav', paint: { 'circle-radius': 5, 'circle-color': 'rgba(0,0,0,.6)', 'circle-stroke-color': C.friend, 'circle-stroke-width': 1, 'circle-pitch-alignment': 'map' } });
+      ['vfill', 'vline', 'vdash', 'vdot', 'uavbody', 'uavmast'].forEach((id) => add(id, fc([])));
+      m3.addLayer({ id: 'vfill', type: 'fill', source: 'vfill', paint: { 'fill-color': ['get', 'fc'], 'fill-opacity': ['get', 'fo'] } });
+      m3.addLayer({ id: 'vline', type: 'line', source: 'vline', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'] } });
+      m3.addLayer({ id: 'vdash', type: 'line', source: 'vdash', paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'], 'line-dasharray': [2, 2] } });
+      m3.addLayer({ id: 'vdot', type: 'circle', source: 'vdot', paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'fc'], 'circle-opacity': ['get', 'fo'], 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': ['get', 'w'], 'circle-stroke-opacity': ['get', 'o'] } });
+      // UAV: a mast up to the flight altitude and the airframe as a floating block
       m3.addLayer({ id: 'uavmast', type: 'fill-extrusion', source: 'uavmast', paint: { 'fill-extrusion-color': C.friend, 'fill-extrusion-base': 0, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.6 } });
       m3.addLayer({ id: 'uavbody', type: 'fill-extrusion', source: 'uavbody', paint: { 'fill-extrusion-color': C.friend, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.95 } });
-      m3.addLayer({ id: 'labels', type: 'symbol', source: 'friend', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.3], 'text-anchor': 'top' }, paint: { 'text-color': C.friend, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
-      m3.addLayer({ id: 'labels-uav', type: 'symbol', source: 'uav', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.3], 'text-anchor': 'top' }, paint: { 'text-color': C.friend, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
-      m3.addLayer({ id: 'labels-trk', type: 'symbol', source: 'track', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.4], 'text-anchor': 'top' }, paint: { 'text-color': C.hostile, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
       m3ready = true;
       sync3dImagery();
       IMG.onChange(sync3dImagery);
@@ -667,53 +674,82 @@
       m3.setLayoutProperty(lid, 'visibility', st.on ? 'visible' : 'none');
       m3.setPaintProperty(lid, 'raster-opacity', st.opacity);
     });
+    if (last3) update3d(last3);
   }
   // Simulated flight altitude, drawn 1.8x like the terrain so the drone sits visibly above the hills.
   const UAV_AGL = 300, UAV_VIS = 1.8;
-  const cellFeat = Object.fromEntries(grid.features.map((g) => [g.properties.id, g]));
+
+  // The 3D view mirrors the 2D overlays one to one: every vector layer currently on the 2D map (same
+  // layer toggles, same styles) is converted to MapLibre lines, fills and dots, and every 2D symbol
+  // marker becomes a DOM marker with the same SVG and label. So any feature added in 2D shows in 3D.
+  const MIRROR = () => [allBordersLayer, aoiLayer, priorLayer, cellLayer, borderLayer, t1Layer, kpLayer, ctxLayer, locLayer,
+    taskLayer, rayLayer, predLayer, rfLayer, postLayer, friendLayer, droneLayer, satLayer];
+  const m3markers = new Map();
+  const ringOf = (ll, r) => { const out = []; for (let i = 0; i <= 48; i++) { const t = (i / 48) * 2 * Math.PI; out.push([ll.lng + (r * Math.sin(t)) / (111320 * Math.cos(ll.lat * Math.PI / 180)), ll.lat + (r * Math.cos(t)) / 111320]); } return out; };
+  const toC = (lls) => lls.map((p) => [p.lng, p.lat]);
+  const tipText = (l) => { const t = l.getTooltip && l.getTooltip(); if (!t) return ''; const c = t.getContent(); const d = document.createElement('div'); d.innerHTML = typeof c === 'string' ? c.replace(/<br\s*\/?>/g, ' · ') : ''; return d.textContent; };
+  function mirror3d() {
+    const fills = [], lines = [], dashes = [], dots = [], mks = new Map();
+    const lineFeat = (coords, o) => {
+      if (o.stroke === false || !coords.length) return;
+      (o.dashArray ? dashes : lines).push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { c: o.color || '#3388ff', w: Math.max(0.5, o.weight ?? 3), o: o.opacity ?? 1 } });
+    };
+    const polyFeat = (rings, o) => {
+      if (o.fill !== false && (o.fillOpacity ?? 0.2) > 0.005) fills.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: rings }, properties: { fc: o.fillColor || o.color || '#3388ff', fo: o.fillOpacity ?? 0.2 } });
+      rings.forEach((r) => lineFeat(r, o));
+    };
+    const walk = (l) => {
+      if (l instanceof L.LayerGroup) { l.eachLayer(walk); return; }
+      const o = l.options || {};
+      if (l instanceof L.Marker) {
+        const io = l.options.icon && l.options.icon.options;
+        if (!io || !io.html || /<span class="lbl[^"]*">UAV<\/span>/.test(io.html)) return; // the UAV is drawn in the air instead
+        mks.set(L.stamp(l), { ll: l.getLatLng(), html: io.html, size: io.iconSize || [0, 0], anchor: io.iconAnchor || [0, 0], op: o.opacity ?? 1, title: tipText(l) });
+      } else if (l instanceof L.Circle) {
+        polyFeat([ringOf(l.getLatLng(), l.getRadius())], o);
+      } else if (l instanceof L.CircleMarker) {
+        const ll = l.getLatLng();
+        dots.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll.lng, ll.lat] }, properties: { r: o.radius ?? 10, c: o.color || '#3388ff', w: o.stroke === false ? 0 : (o.weight ?? 3), o: o.opacity ?? 1, fc: o.fillColor || o.color || '#3388ff', fo: o.fill === false ? 0 : (o.fillOpacity ?? 0.2) } });
+      } else if (l instanceof L.Polygon) {
+        let lls = l.getLatLngs();
+        if (L.LineUtil.isFlat(lls)) lls = [lls];
+        if (lls.length && !L.LineUtil.isFlat(lls[0])) lls.forEach((poly) => polyFeat(poly.map((r) => { const c = toC(r); c.push(c[0]); return c; }), o));
+        else polyFeat(lls.map((r) => { const c = toC(r); c.push(c[0]); return c; }), o);
+      } else if (l instanceof L.Polyline) {
+        const lls = l.getLatLngs();
+        if (L.LineUtil.isFlat(lls)) lineFeat(toC(lls), o); else lls.forEach((part) => lineFeat(toC(part), o));
+      }
+    };
+    MIRROR().forEach((g) => { if (g && map.hasLayer(g)) walk(g); });
+    m3.getSource('vfill').setData(fc(fills));
+    m3.getSource('vline').setData(fc(lines));
+    m3.getSource('vdash').setData(fc(dashes));
+    m3.getSource('vdot').setData(fc(dots));
+    // DOM markers with the same symbols as 2D
+    for (const [id, x] of m3markers) if (!mks.has(id)) { x.marker.remove(); m3markers.delete(id); }
+    for (const [id, x] of mks) {
+      let cur = m3markers.get(id);
+      if (!cur) {
+        const el = document.createElement('div');
+        el.className = 'm3mk';
+        cur = { el, marker: new maplibregl.Marker({ element: el, anchor: 'top-left', offset: [-x.anchor[0], -x.anchor[1]] }).setLngLat([x.ll.lng, x.ll.lat]).addTo(m3), html: null };
+        m3markers.set(id, cur);
+      }
+      if (cur.html !== x.html) { cur.el.innerHTML = x.html; cur.el.style.width = `${x.size[0]}px`; cur.el.style.height = `${x.size[1]}px`; cur.html = x.html; }
+      cur.marker.setLngLat([x.ll.lng, x.ll.lat]);
+      cur.el.style.opacity = x.op;
+      cur.el.title = x.title;
+    }
+  }
   function update3d(f) {
     last3 = f;
     if (!m3 || !m3ready || document.getElementById('map3d').hidden) return;
-    const POST3 = { ok: '#0b1015', jam: C.t2, nolock: C.hostile, spoof: C.spoof };
-    m3.getSource('posts').setData(fc(TL.posts.map((p, k) => {
-      const [ji, , spoof, osnma] = f.posts[k];
-      const st = spoof === 2 ? 'spoof' : osnma === 'NO_DATA' ? 'nolock' : ji >= 40 ? 'jam' : 'ok';
-      return pt(p.pos[0], p.pos[1], { col: POST3[st] });
-    })));
-    m3.getSource('cells').setData(fc(Object.entries(f.cells).filter(([, v]) => v[1] !== 'NONE').map(([id, v]) => ({ ...cellFeat[id], properties: { col: STATE_COLOR[v[1]] || C.unknown, op: v[1] === 'WATCH' ? 0.3 : 0.5 } })).filter((x) => x.geometry)));
-    const tr = f.track;
-    m3.getSource('path').setData(fc(tr ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: tr.path }, properties: {} }] : []));
-    m3.getSource('track').setData(fc(tr ? [pt(tr.pos[0], tr.pos[1], { label: tr.source === 'uav' ? 'TRACK (UAV)' : 'TRACK' })] : []));
-    m3.getSource('fix').setData(fc(f.loc ? [pt(f.loc.lon, f.loc.lat)] : []));
-    const flying = f.uav && f.uav.phase !== 'launching';
-    m3.getSource('uav').setData(fc(flying ? [pt(f.uav.pos[0], f.uav.pos[1], { label: `UAV · ${(f.uav.sensor || '').toUpperCase()} · ${UAV_AGL} m AGL` })] : []));
+    mirror3d();
+    const flying = f.uav && f.uav.phase !== 'launching' && map.hasLayer(droneLayer);
     // square footprint of side m metres around a point, for the extrusions
     const sq = ([lon, lat], m, props) => { const dy = m / 2 / 111320, dx = dy / Math.cos(lat * Math.PI / 180); return { type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]]] } }; };
     m3.getSource('uavmast').setData(fc(flying ? [sq(f.uav.pos, 18, { h: UAV_AGL * UAV_VIS })] : []));
     m3.getSource('uavbody').setData(fc(flying ? [sq(f.uav.pos, 160, { b: UAV_AGL * UAV_VIS, h: UAV_AGL * UAV_VIS + 60 })] : []));
-    // detection lines
-    const rays = [], wedges = [];
-    if (f.loc) {
-      const dimR = f.track && f.track.source === 'uav' ? 0.25 : 1;
-      const dst = ([lon, lat], brg, km) => { const t = brg * Math.PI / 180; return [lon + km * Math.sin(t) / (111.32 * Math.cos(lat * Math.PI / 180)), lat + km * Math.cos(t) / 111.32]; };
-      const kmTo = ([a, b], [c, d]) => Math.hypot((c - a) * 111.32 * Math.cos(b * Math.PI / 180), (d - b) * 111.32);
-      const src = [f.loc.lon, f.loc.lat];
-      f.posts.forEach((r, k) => {
-        if (!(r[0] >= 8 || r[6] != null)) return;
-        const ji = r[0], f01 = Math.min(1, ji / 255), from = TL.posts[k].pos;
-        const props = { col: rayColor(ji), w: (1.5 + 6 * f01) * (dimR < 1 ? 0.5 : 1), op: (0.45 + 0.5 * f01) * dimR };
-        if (r[6] != null) {
-          const len = Math.max(3, kmTo(from, src) + 3);
-          rays.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: [from, dst(from, r[6], len)] } });
-          wedges.push({ type: 'Feature', properties: { col: props.col, op: 0.12 * dimR }, geometry: { type: 'Polygon', coordinates: [[from, dst(from, r[6] - r[7], len), dst(from, r[6] + r[7], len), from]] } });
-        } else {
-          rays.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: [from, src] } });
-        }
-      });
-    }
-    m3.getSource('rays').setData(fc(rays));
-    m3.getSource('wedges').setData(fc(wedges));
-    m3.getSource('friend').setData(fc((f.friendlies || []).map((x) => pt(x.pos[0], x.pos[1], { label: x.silent ? `${x.id} (silent)` : x.id, col: x.silent ? C.muted : C.friend }))));
   }
   // Look at the action: the tracked vehicle if there is one, else the latest fix, else the 2D view centre.
   const focus3d = () => {
@@ -722,6 +758,7 @@
     if (f && f.loc) return [f.loc.lon, f.loc.lat];
     const c = map.getCenter(); return [c.lng, c.lat];
   };
+  map.on('overlayadd overlayremove', () => { if (last3 && document.body.classList.contains('is3d')) { clearTimeout(map._m3t); map._m3t = setTimeout(() => update3d(last3), 50); } });
   function toggle3d() {
     const el = document.getElementById('map3d');
     const on = el.hidden;
@@ -761,7 +798,8 @@
       if (spoof === 2) st = 'spoof';
       const key = st + (ji >= 40 ? '+' : '');
       if (m.state !== key) { m.state = key; m.setIcon(postIcon(st, ji >= 40)); }
-      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255, C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}`);
+      const bl = TL.posts[k].baseline ? TL.posts[k].baseline[Number(f.t.slice(11, 13))] : 0;
+      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}`);
       if (rf) m.rf.addTo(rfLayer);
       const tds = rows[k].children;
       tds[0].innerHTML = `${TL.posts[k].id}${spoof === 2 ? '<span class="flag">SPOOF</span>' : ''}${rf ? '<span class="flag" style="color:var(--t2)">RF</span>' : ''}`;
@@ -821,6 +859,13 @@
     document.getElementById('fix').innerHTML = `<b class="src src-${SRC}">${srcTxt}</b> ` + (f.loc
       ? `Post fix from ${f.loc.n_posts} posts, uncertainty ${f.loc.area_km2 ?? '–'} km².`
       : 'No post fix: fewer than 2 posts hear a jammer.');
+    // settlement-interference filters applied to this fix (simulated)
+    const cx = f.ctx;
+    document.getElementById('fix').insertAdjacentHTML('beforeend', cx ? `<span class="ctxline${cx.factor < 1 ? ' damped' : ''}">Filters: ${[
+      cx.settlement ? `inside ${cx.settlement} settlement mask ×${cx.mask_f}` : 'outside settlements',
+      `${cx.move}${cx.move_f < 1 ? ` ×${cx.move_f}` : ''}`,
+      `${cx.border_km} km from the line`,
+    ].join(' · ')}${cx.factor < 1 ? ` → score ×${cx.factor}` : ', no reduction'}</span>` : '');
 
     // localisation
     if (f.loc) {

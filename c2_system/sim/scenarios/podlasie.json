@@ -276,36 +276,40 @@
     "line_label": "PL\u2013BY border (Natural Earth 10 m, real)"
   },
   "bft": {
-    "comment": "SIMULATED blue force tracking. Friendlies send signed, encrypted position reports with Galileo OSNMA-authenticated positions and their emitter states. Only a friendly's own declared emitter is ignored; anything else near it is still tracked.",
+    "comment": "SIMULATED blue force tracking. Friendlies send signed, encrypted position reports with Galileo OSNMA-authenticated positions and their emitter states. Only a friendly's own declared emitter is ignored; anything else near it is still tracked. Patrol cars drive real public roads (OSM) at 35-40 km/h, stopping a few minutes at each end of their sector.",
     "friendlies": [
       {
         "id": "F1",
-        "label": "Border Police patrol F1",
+        "label": "BP Patrol 1",
         "param_frac": [
           0.45,
           0.7
         ],
         "offset_km": 3.0,
-        "speed_kmh": 35,
+        "speed_kmh": 40,
         "start": "21:30",
         "cuas": {
           "eirp_dbm": 30,
           "on": "22:40",
           "off": "22:43",
           "note": "counter-UAS GNSS jammer, declared ON in its reports"
-        }
+        },
+        "short": "BP Patrol 1",
+        "stop_min": 4
       },
       {
         "id": "F2",
-        "label": "Frontex patrol F2",
+        "label": "Frontex Patrol 2",
         "param_frac": [
           0.1,
           0.3
         ],
         "offset_km": 4.0,
-        "speed_kmh": 30,
+        "speed_kmh": 35,
         "start": "21:30",
-        "silent_at": "23:04"
+        "silent_at": "23:04",
+        "short": "Frontex Patrol 2",
+        "stop_min": 5
       }
     ],
     "shadows": [
@@ -321,5 +325,27 @@
         }
       }
     ]
+  },
+  "mitigation": {
+    "comment": "SIMULATED settlement-interference mitigation. (1) per-post baseline by hour learned from routine low-power blockers on nearby roads; alerts use the deviation. (2) settlement masks from OSM place points: fixes inside need more evidence. (4) movement context: a source on a public road away from the border is down-weighted; off-road or near the border is not.",
+    "routine_blocker_eirp_dbm": 3,
+    "mask_factor": 0.4,
+    "mask_factor_strong": 0.5,
+    "road_factor": 0.5,
+    "border_km": 2.5,
+    "benign_truck": {
+      "depart": "22:44",
+      "off": "22:58",
+      "speed_kmh": 50,
+      "eirp_dbm": 33,
+      "length_km": 8,
+      "edge_km": [
+        2.6,
+        4.8
+      ],
+      "note": "33 dBm (2 W) blocker: an assumed strong in-cab jammer, so that without mitigation it would raise a Watch"
+    },
+    "post_road_min_km": 0.5,
+    "road_km": 0.6
   }
 }

@@ -202,7 +202,8 @@ def localise(detections, pp, center_guess, silent=(), bearings=None):
                     cost += (pred - pp["jam_floor_dbm"]) ** 2 / sigma ** 2
             if bearings:
                 for (q, _), (brg, sig) in zip(detections, bearings):
-                    cost += (ang_diff(bearing_deg(q, p), brg) / sig) ** 2
+                    if brg is not None:
+                        cost += (ang_diff(bearing_deg(q, p), brg) / sig) ** 2
             pts.append((cost, p, eirp))
     cmin = min(c for c, _, _ in pts)
     thr = cmin + 2 * 2.3  # normalised cost; same rough threshold as before
@@ -536,27 +537,169 @@ def run(sc, layout, mode):
 
     # --- blue force tracking: friendly patrols report signed, encrypted positions authenticated with
     # Galileo OSNMA, plus the state of their own emitters (e.g. a counter-UAS jammer). Simulated.
+    # --- settlement-interference mitigation context (OpenStreetMap settlements + public roads)
+    ctx_path = os.path.join(HERE, "context", f"{site['id']}.json")
+    ctx = json.load(open(ctx_path)) if os.path.exists(ctx_path) else {"settlements": [], "roads": []}
+    mit = sc.get("mitigation", {})
+    aoi_poly = aoi_ring
+
+    def in_poly(pt_, ring):
+        x, y, c = pt_[0], pt_[1], False
+        for i_ in range(len(ring)):
+            (x1, y1), (x2, y2) = ring[i_], ring[i_ - 1]
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                c = not c
+        return c
+    roads = [r for r in ctx["roads"] if any(in_poly(q, aoi_poly) for q in r["pts"])]
+    setts = [st_ for st_ in ctx["settlements"] if in_poly([st_["lon"], st_["lat"]], aoi_poly)]
+
+    def road_dist(p_):
+        best_ = (1e9, None)
+        for r in roads:
+            if abs(r["pts"][0][1] - p_[1]) > 0.3:
+                continue
+            for a_, b_ in zip(r["pts"], r["pts"][1:]):
+                d_ = point_seg_dist_km(p_, a_, b_)
+                if d_ < best_[0]:
+                    best_ = (d_, (a_, b_))
+        return best_
+
+    def edge_dist(p_):
+        return min(dist_to_line_km(p_, ln) for ln in lines if len(ln) > 1)
+
+    def settlement_at(p_, pad=0.3):
+        for st_ in setts:
+            if dist_km(p_, [st_["lon"], st_["lat"]]) <= st_["r_km"] + pad:
+                return st_
+        return None
+
+    # (1) learned per-post baseline by hour: routine low-power GPS blockers on nearby public roads.
+    # Shown as "learned from 30 days" in the UI; here it is computed from road distance (simulated history).
+    TRAFFIC = mit.get("traffic_by_hour", [0.1] * 6 + [0.5, 1.0, 1.0, 0.6, 0.5, 0.5, 0.5, 0.5, 0.5, 0.6, 0.8, 1.0, 1.0, 0.7, 0.6, 0.5, 0.4, 0.2])
+    blk = mit.get("routine_blocker_eirp_dbm", 3)
+    ROAD_MIN = mit.get("post_road_min_km", 0.5)  # posts are sited at least this far from public roads
+    post_road = [road_dist(p_["pos"])[0] for p_ in posts]
+    baseline = [[(jam_ind(rx_dbm(blk, 0.8 * max(ROAD_MIN, dr), pp), pp) if TRAFFIC[h] >= 0.3 else 0) for h in range(24)] for dr in post_road]
+    rng_rt = random.Random(sc["seed"] + 3)
+
+    # (4) benign scenario actor: a delivery truck with a stronger GPS blocker on a public road between villages
+    benign = None
+    bcfg = mit.get("benign_truck")
+    if bcfg and roads and setts:
+        cands = []
+        for r in roads:
+            ds = [edge_dist(q) for q in r["pts"]]
+            inside = [q for q, dd in zip(r["pts"], ds) if bcfg["edge_km"][0] <= dd <= bcfg["edge_km"][1] and in_poly(q, aoi_poly)]
+            if len(inside) >= 4 and any(settlement_at(q, 0.8) for q in inside):
+                L_ = sum(dist_km(a_, b_) for a_, b_ in zip(inside, inside[1:]))
+                cands.append((L_, inside))
+        if cands:
+            cands.sort(key=lambda x: -x[0])
+            pts_ = cands[0][1]
+            route_, acc = [pts_[0]], 0.0
+            for a_, b_ in zip(pts_, pts_[1:]):
+                acc += dist_km(a_, b_)
+                route_.append(b_)
+                if acc >= bcfg["length_km"]:
+                    break
+            benign = {"id": "B1", "label": "Delivery truck with GPS blocker on a public road (benign)", "route": route_,
+                      "speed_kmh": bcfg["speed_kmh"], "depart": bcfg["depart"],
+                      "jammer": {"eirp_dbm": bcfg["eirp_dbm"], "on": bcfg["depart"], "off": bcfg["off"]}}
+            sc = dict(sc, actors=sc["actors"] + [benign])
+    mit_state = {}
+    st_prev = None
+
     bft = sc.get("bft", {})
+    # Patrol routes follow real public roads (OSM): ways are stitched into continuous chains and the
+    # chain nearest each patrol's sector, inside the AOI and 0.5-6 km from the line, is driven
+    # back and forth with a stop at each end (checkpoint). Falls back to an offset line without OSM data.
+    def stitch(rds):
+        key = lambda q: (round(q[0], 4), round(q[1], 4))
+        ends = {}
+        for i_, r in enumerate(rds):
+            ends.setdefault(key(r["pts"][0]), []).append(i_)
+            ends.setdefault(key(r["pts"][-1]), []).append(i_)
+        used, chains = set(), []
+        for i_, r in sorted(enumerate(rds), key=lambda x: -len(x[1]["pts"])):
+            if i_ in used:
+                continue
+            used.add(i_)
+            ch = list(r["pts"])
+            for front in (False, True):
+                while True:
+                    tip = ch[0] if front else ch[-1]
+                    nxt = [j_ for j_ in ends.get(key(tip), []) if j_ not in used]
+                    if not nxt or sum(dist_km(a_, b_) for a_, b_ in zip(ch, ch[1:])) > 30:
+                        break
+                    j_ = max(nxt, key=lambda j: len(rds[j]["pts"]))
+                    used.add(j_)
+                    seg = rds[j_]["pts"]
+                    if key(seg[0]) != key(tip):
+                        seg = seg[::-1]
+                    ch = (seg[::-1][:-1] + ch) if front else (ch + seg[1:])
+            chains.append(ch)
+        return chains
+
+    road_chains = stitch(roads) if roads else []
     friendlies = []
     for fdef in bft.get("friendlies", []):
         fr_a, fr_b = fdef["param_frac"]
         span = pc["t_to"] - pc["t_from"]
-        path = []
-        n_pts = 30
-        for k in range(n_pts + 1):
-            tt = pc["t_from"] + span * (fr_a + (fr_b - fr_a) * k / n_pts)
-            e = edge.at(tt)
-            if e is not None:
-                path.append(edge.inward(edge.pt(tt, e), fdef["offset_km"]))
+        tmid = pc["t_from"] + span * (fr_a + fr_b) / 2
+        target = edge.inward(edge.pt(tmid, edge.at(tmid)), fdef["offset_km"])
+        path, how = [], "offset line"
+        best = None
+        for ch in road_chains:
+            ok = [q for q in ch if in_poly(q, aoi_poly) and 0.5 <= edge_dist(q) <= 6.0]
+            # longest contiguous run of good points
+            run, cur = [], []
+            for q in ch:
+                if q in ok:
+                    cur.append(q)
+                else:
+                    run = cur if len(cur) > len(run) else run
+                    cur = []
+            run = cur if len(cur) > len(run) else run
+            if len(run) < 3:
+                continue
+            L_ = sum(dist_km(a_, b_) for a_, b_ in zip(run, run[1:]))
+            dmin = min(dist_km(q, target) for q in run)
+            if L_ >= 4 and (best is None or dmin - 0.3 * min(L_, 15) < best[0]):
+                best = (dmin - 0.3 * min(L_, 15), run)
+        if best:
+            run = best[1]
+            # clip to ~14 km around the point nearest the sector target
+            ci_ = min(range(len(run)), key=lambda i_: dist_km(run[i_], target))
+            lo_, hi_ = ci_, ci_
+            while sum(dist_km(a_, b_) for a_, b_ in zip(run[lo_:hi_ + 1], run[lo_ + 1:hi_ + 1])) < 14 and (lo_ > 0 or hi_ < len(run) - 1):
+                lo_, hi_ = max(0, lo_ - 1), min(len(run) - 1, hi_ + 1)
+            path, how = run[lo_:hi_ + 1], "OSM road"
+        if len(path) < 2:
+            for k in range(31):
+                tt = pc["t_from"] + span * (fr_a + (fr_b - fr_a) * k / 30)
+                e = edge.at(tt)
+                if e is not None:
+                    path.append(edge.inward(edge.pt(tt, e), fdef["offset_km"]))
         plen = sum(dist_km(a_, b_) for a_, b_ in zip(path, path[1:]))
-        friendlies.append({**fdef, "path": path, "len": plen, "last_report": None, "silent_flagged": False})
+        friendlies.append({**fdef, "path": path, "len": plen, "route_src": how, "last_report": None, "silent_flagged": False})
 
     def friendly_pos(fr, tt):
-        """Back-and-forth along the patrol road at constant speed."""
-        d = fr["speed_kmh"] * (tt - clock.at(fr["start"])).total_seconds() / 3600
-        d = d % (2 * fr["len"]) if fr["len"] else 0
-        if d > fr["len"]:
-            d = 2 * fr["len"] - d
+        """Drive the patrol road end to end at constant speed, stop at each end, drive back."""
+        el = (tt - clock.at(fr["start"])).total_seconds() / 3600  # hours since start of shift
+        leg = fr["len"] / fr["speed_kmh"] if fr["len"] else 0
+        stop = fr.get("stop_min", 4) / 60
+        cyc = 2 * (leg + stop)
+        if cyc <= 0:
+            return fr["path"][0]
+        x = el % cyc
+        if x < leg:
+            d = x * fr["speed_kmh"]
+        elif x < leg + stop:
+            d = fr["len"]
+        elif x < 2 * leg + stop:
+            d = fr["len"] - (x - leg - stop) * fr["speed_kmh"]
+        else:
+            d = 0
         return route_position(fr["path"], 3600.0, d)[0]  # 3600 km/h for 1 s == d km along the path
 
     bft_state = {}  # episode flags so each BFT event is reported once per episode
@@ -600,6 +743,9 @@ def run(sc, layout, mode):
             mw = 0.0
             for pos, eirp in jam_src:
                 mw += dbm_to_mw(rx_dbm(eirp, dist_km(pos, p["pos"]), pp) + rng.gauss(0, pp["shadow_sigma_db"]))
+            h_ = t.hour
+            if post_road[k] < 3 and TRAFFIC[h_] >= 0.3 and rng_rt.random() < 0.3 * TRAFFIC[h_]:  # routine blocker on the nearby road
+                mw += dbm_to_mw(rx_dbm(blk, max(ROAD_MIN, post_road[k]) * rng_rt.uniform(0.8, 1.5), pp))
             j = mw_to_dbm(mw)
             ji = jam_ind(j, pp)
             fp = fp_map.get((p["id"], t))
@@ -640,7 +786,15 @@ def run(sc, layout, mode):
                 brg, sig = round(brg, 1), round(sig, 1)
             readings.append([ji, round(cn0, 1), 2 if spoofed else 1, osnma, drift, 1 if rf else 0, brg, sig])
 
-            jam_now = ji >= 40 or (prev_jam[k] and ji >= 15)
+            base_k = baseline[k][t.hour]
+            dev = max(0, ji - base_k)  # (1) alert on deviation from the learned normal for this hour
+            if ji >= 40 and dev < 40 and not mit_state.get(("base", k)) and mit_state.get("base_n", 0) < 3:
+                mit_state[("base", k)] = True
+                mit_state["base_n"] = mit_state.get("base_n", 0) + 1
+                ev(2, "mitigation", t, 0.5, "learned baseline", {"type": "Point", "coordinates": p["pos"]},
+                   {"kind": "baseline", "post": p["id"],
+                    "note": f"{p['id']} jamInd {ji} is within its learned normal for {t.strftime('%H')}:00 (up to {base_k}, routine blockers on the nearby road). No alert."})
+            jam_now = dev >= 40 or (prev_jam[k] and dev >= 15)
             if jam_now and not prev_jam[k] and (t - last_jam_ev[k]) >= timedelta(minutes=5):
                 ev(2, "jamming", t, min(1, ji / 255 + 0.2), f"post {p['id']}",
                    {"type": "Point", "coordinates": p["pos"]},
@@ -656,8 +810,8 @@ def run(sc, layout, mode):
                 ev(2, "rf_activity", t, 0.5, f"post {p['id']}", {"type": "Point", "coordinates": p["pos"]},
                    {"post": p["id"], "band": "2.4 GHz", "label": "drone control link signature"})
             prev_jam[k], prev_spoof[k], prev_rf[k] = jam_now, spoofed, rf
-            if j > pp["jam_floor_dbm"]:
-                dets.append((p["pos"], j, ji, brg, sig))
+            if j > pp["jam_floor_dbm"] and (base_k == 0 or dev >= 15):
+                dets.append((p["pos"], j, dev, brg, sig))
 
         # localisation
         loc = None
@@ -693,7 +847,7 @@ def run(sc, layout, mode):
                 ev(2, "bft", t, 0.6, "blue force tracking", {"type": "Point", "coordinates": [round(v, 5) for v in fr["last_pos"]]},
                    {"kind": "friendly_silent", "friendly": fr["id"], "label": fr["label"],
                     "note": f"{fr['label']} has not reported for 3 min; last position shown. Check comms or crew."})
-            fr_frame.append({"id": fr["id"], "label": fr["label"], "pos": [round(v, 5) for v in (fr.get("last_pos") or x["pos"])],
+            fr_frame.append({"id": fr["id"], "label": fr["label"], "short": fr.get("short", fr["id"]), "pos": [round(v, 5) for v in (fr.get("last_pos") or x["pos"])],
                              "auth": fr.get("last_auth"), "silent": x["silent"], "cuas": x["cuas"] and not x["silent"],
                              "since": fr["last_report"].strftime("%H:%M") if fr["last_report"] else None})
         if loc:
@@ -729,10 +883,60 @@ def run(sc, layout, mode):
         agree = min(1.0, 0.5 + 0.25 * len(strong)) if strong else 0.0
         for cid in list(score):
             score[cid] *= decay
+        ctx_out = None
+        ctx_f = 1.0
         if loc and strong:
+            lp = [loc["lon"], loc["lat"]]
+            # (2) settlement mask: fixes inside built-up areas need more evidence
+            sm = settlement_at(lp)
+            mask_f = 1.0 if not sm else (mit.get("mask_factor_strong", 0.7) if len(strong) >= 4 else mit.get("mask_factor", 0.4))
+            # (4) movement context from the track: public road between villages vs off-road / near the border
+            # use the track only if it is this emitter's track (the UAV may still be holding another target)
+            ref = st_prev["xy"] if st_prev and dist_km(to_ll(st_prev["xy"]), lp) <= 1.5 else None
+            pos_ = to_ll(ref) if ref else lp
+            rd, seg = road_dist(pos_)
+            ed = edge_dist(pos_)
+            aligned = True
+            if ref and seg and math.hypot(*st_prev["v"]) > 0.15:
+                a_, b_ = to_xy(seg[0]), to_xy(seg[1])
+                bx, by = b_[0] - a_[0], b_[1] - a_[1]
+                vx, vy = st_prev["v"]
+                aligned = abs(bx * vx + by * vy) / (math.hypot(bx, by) * math.hypot(vx, vy) + 1e-9) > 0.7
+            if (rd <= mit.get("road_km", 0.6) or sm) and aligned and ed > mit.get("border_km", 3.0):
+                move, move_f = "public road, away from the border", mit.get("road_factor", 0.5)
+            elif ed <= mit.get("border_km", 3.0):
+                move, move_f = "near the border", 1.0
+            else:
+                move, move_f = "off-road", 1.0
+            ctx_f = mask_f * move_f
+            # one noisy fix off the road should not flip the context: hold it for the same emitter for 1 min
+            last = mit_state.get("last_ctx")
+            if ctx_f == 1.0 and last and (t - last[3]) <= timedelta(minutes=1) and dist_km(last[0], lp) <= 1.5 and last[1] < 1:
+                ctx_f, mask_f, move_f, move = last[1], last[2], last[4], last[5] + " (held)"
+            if ctx_f < 1:
+                mit_state["last_ctx"] = (lp, ctx_f, mask_f, t, move_f, move.replace(" (held)", ""))
+            if bft_out and bft_out.get("class") == "unknown_near_friendly":
+                ctx_f, move = 1.0, "next to a friendly patrol (no reduction)"  # blue force alert overrides
+            ctx_out = {"settlement": sm["name"] if sm else None, "mask_f": mask_f, "move": move, "move_f": move_f,
+                       "road_km": round(rd, 2), "border_km": round(ed, 1), "factor": round(ctx_f, 2)}
+            raw_best = 0.0
             for c in cells:
                 if in_ellipse(c["c"], loc):
-                    s = strength * agree * (0.3 + 0.7 * c["prior"])
+                    raw_best = max(raw_best, strength * agree * (0.3 + 0.7 * c["prior"]))
+            if ctx_f < 1 and raw_best >= fu["watch"] and raw_best * ctx_f < fu["watch"] and not mit_state.get("ctx"):
+                mit_state["ctx"] = True
+                why = []
+                if sm:
+                    why.append(f"inside the {sm['name']} settlement mask (x{mask_f})")
+                if move_f < 1:
+                    why.append(f"on a public road {ed:.0f} km from the border (x{move_f})")
+                ev(2, "mitigation", t, 0.6, "settlement context", {"type": "Point", "coordinates": lp},
+                   {"kind": "context", "note": f"Jammer {' and '.join(why)}: score {raw_best:.2f} -> {raw_best * ctx_f:.2f}, kept below Watch. Still logged."})
+            if not ctx_f < 1:
+                mit_state.pop("ctx", None)
+            for c in cells:
+                if in_ellipse(c["c"], loc):
+                    s = strength * agree * (0.3 + 0.7 * c["prior"]) * ctx_f
                     if s > score.get(c["id"], 0):
                         score[c["id"]] = s
         changed_to_cue = []
@@ -797,6 +1001,7 @@ def run(sc, layout, mode):
                 source, meas = "uav", {"lon": up[0], "lat": up[1], "a_km": 2 * sg, "b_km": 2 * sg}
         tracker.step(now_min, meas)
         st = tracker.state()
+        st_prev = st
         track_out = None
         if st and st["n"] >= 2:
             preds = []
@@ -988,6 +1193,7 @@ def run(sc, layout, mode):
             "uav_fixed_point": naive_out,
             "friendlies": fr_frame,
             "bft": bft_out,
+            "ctx": ctx_out,
         })
         t += step
 
@@ -1030,13 +1236,23 @@ def run(sc, layout, mode):
             [c["bbox"][0], c["bbox"][3]], [c["bbox"][0], c["bbox"][1]]]]},
          "properties": {"id": c["id"], "prior": round(c["prior"], 2)}} for c in cells]})
     dump("t1.geojson", {"type": "FeatureCollection", "features": t1_feats})
+    dump("patrols.geojson", {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[round(v, 5) for v in q] for q in fr["path"]]},
+         "properties": {"id": fr["id"], "label": fr["label"], "route_src": fr["route_src"], "simulated": True}} for fr in friendlies]})
+    dump("context.geojson", {"type": "FeatureCollection", "properties": {"source": ctx.get("source", "")}, "features":
+        [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [st_["lon"], st_["lat"]]},
+          "properties": {"kind": "settlement", "name": st_["name"], "place": st_["type"], "r_km": st_["r_km"]}} for st_ in setts] +
+        [{"type": "Feature", "geometry": {"type": "LineString", "coordinates": r["pts"]},
+          "properties": {"kind": "road", "cls": r["cls"], "name": r["name"]}} for r in roads] +
+        ([{"type": "Feature", "geometry": {"type": "LineString", "coordinates": benign["route"]},
+           "properties": {"kind": "benign_route", "label": benign["label"]}}] if benign else [])})
     events.sort(key=lambda e: e["properties"]["time"])
     dump("timeline.json", {
         "meta": {"scenario": sc["name"], "site": site, "seed": sc["seed"], "start": clock.iso(t0), "end": clock.iso(t_end),
                  "step_s": sc["step_s"], "propagation": pp, "fusion": fu, "layout": layout, "mode": mode, "direction_finding": df, "stats": stats,
                  "post_fields": ["jamInd", "cn0_dbhz", "spoofDetState", "osnma", "drift_m", "rf", "bearing_deg", "bearing_sigma_deg"],
                  "actors": [{"id": a["id"], "label": a["label"], "route": a["route"]} for a in sc["actors"]]},
-        "posts": [{"id": p["id"], "pos": p["pos"]} for p in posts],
+        "posts": [{"id": p["id"], "pos": p["pos"], "baseline": baseline[k], "road_km": round(post_road[k], 2)} for k, p in enumerate(posts)],
         "frames": frames,
         "events": events,
     })
