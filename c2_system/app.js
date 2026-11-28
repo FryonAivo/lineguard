@@ -219,6 +219,13 @@
   const locD = (ms) => new Date(ms + REC_OFF);
   const fmtDay = (ms) => { const d = locD(ms); return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
   const fmtHM = (ms) => locD(ms).toISOString().slice(11, 16);
+  // Clock, date box and timeline playhead always show the same instant (in the recording's local time).
+  function setClock(ms) {
+    if (typeof archiveRec !== 'undefined' && archiveRec) ms = archMs(archiveRec);
+    document.getElementById('clock').textContent = `${fmtDay(ms)} · ${fmtHM(ms)}`;
+    const gt = document.getElementById('gotime'); if (gt && document.activeElement !== gt) gt.value = locD(ms).toISOString().slice(0, 16);
+  }
+  const archMs = (f) => { const d = f.properties.date; const tz = /[zZ]|[+-]\d\d:\d\d$/.test(d); return Date.parse(d + (d.length <= 16 ? ':00' : '') + (tz ? '' : 'Z')) - (tz ? 0 : REC_OFF); };
   const DAY0_LABEL = (() => { const d = locD(Date.parse(TL.meta.start)); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; })();
   const aoiRing = aoi.features[0].geometry.coordinates[0];
   const inAoi = ([x, y]) => { let c = false; for (let i = 0, j = aoiRing.length - 1; i < aoiRing.length; j = i++) { const [xi, yi] = aoiRing[i], [xj, yj] = aoiRing[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
@@ -1145,7 +1152,7 @@
   function render(i, flash) {
     const f = frames[i];
     const nowMs = Date.parse(f.t);
-    document.getElementById('clock').textContent = archiveRec ? `${fmtDay(Date.parse(archiveRec.properties.date))} · archive` : `${fmtDay(Date.parse(f.t))} · ${hhmm(f.t)}`;
+    setClock(Date.parse(f.t));
     document.getElementById('clock').title = `UTC${f.t.slice(19)}`;
     const RANK = { NONE: 0, WATCH: 1, CUE: 2, CONFIRMED: 3, CLEARED: 0 };
     let top = 'NONE', topScore = 0;
@@ -1340,7 +1347,7 @@
   // recordings: tonight (live) + archived incidents from the history database
   const arch = kpFeats.filter((f) => f.properties.kind === 'jamming' && !f.properties.valid_from).sort((a, b) => b.properties.date.localeCompare(a.properties.date));
   archSel.innerHTML = `<option value="">Recordings…</option><option value="live">${DAY0_LABEL} · current recording (live)</option>${arch.map((f, k) => `<option value="${k}">${f.properties.date.slice(0, 10)} · ${f.properties.outcome}${f.properties.peak_jamInd ? ` · jamInd ${f.properties.peak_jamInd}` : ''}</option>`).join('')}`;
-  function leaveArchive() { if (archiveRec) { archiveRec = null; archSel.value = ''; KP.focus = null; kpLayer.setStyle(kpStyle); document.body.classList.remove('archive'); } }
+  function leaveArchive() { if (archiveRec) { archiveRec = null; setClock(simMs); if (win && (simMs < win.a || simMs > win.b)) resetWin(); archSel.value = ''; KP.focus = null; kpLayer.setStyle(kpStyle); document.body.classList.remove('archive'); } }
   archSel.onchange = () => {
     if (archSel.value === 'live') { archSel.value = ''; badge.onclick(); return; }
     if (archSel.value === '') return;
@@ -1354,6 +1361,10 @@
     kpLayer.setStyle(kpStyle);
     let hit = null; kpLayer.eachLayer((l) => { if (l.feature === f) hit = l; });
     if (hit) { map.fitBounds(hit.getBounds().pad(0.6), PAD()); hit.openPopup(); }
+    // move the timeline to the incident so the bar, clock and date box agree
+    const ams = archMs(f), span = Math.min(Math.max(win ? win.b - win.a : H24, 6 * 36e5), H24);
+    win = { a: ams - span / 2, b: ams + span / 2 };
+    setClock(ams);
     updateDvr();
   };
   // ---------------------------------------------------------- recorder timeline ---
@@ -1366,7 +1377,7 @@
   const H24 = 864e5, MIN_SPAN = 10 * 6e4, MAX_SPAN = 3 * 365 * H24;
   let win = null;
   const resetWin = () => { win = { a: liveMs - H24 + 30 * 6e4, b: liveMs + 30 * 6e4 }; };
-  const archTimes = arch.map((f, k) => ({ ms: Date.parse(f.properties.date + (f.properties.date.length <= 16 ? ':00' : '') + (/[zZ]|[+-]\d\d:\d\d$/.test(f.properties.date) ? '' : 'Z')) - (/[zZ]|[+-]\d\d:\d\d$/.test(f.properties.date) ? 0 : REC_OFF), k, f }));
+  const archTimes = arch.map((f, k) => ({ ms: archMs(f), k, f }));
   const TICKCOL = { tasking: C.hostile, confirmation: C.confirmed || C.hostile, jamming: C.t2 };
   const STEPS = [[5 * 6e4, 'm'], [15 * 6e4, 'm'], [30 * 6e4, 'm'], [36e5, 'h'], [3 * 36e5, 'h'], [6 * 36e5, 'h'], [12 * 36e5, 'h'], [H24, 'd'], [2 * H24, 'd'], [7 * H24, 'd'], [30 * H24, 'M'], [91 * H24, 'M'], [365 * H24, 'Y']];
   const xOf = (ms, W) => ((ms - win.a) / (win.b - win.a)) * W;
@@ -1426,7 +1437,7 @@
   const hint = (t) => { tlhint.textContent = t; tlhint.classList.add('on'); clearTimeout(hintTimer); hintTimer = setTimeout(() => tlhint.classList.remove('on'), 2600); };
   function seekAny(ms, centre) {
     const near = archTimes.find((a) => Math.abs(a.ms - ms) < Math.max(6 * 36e5, (win.b - win.a) * 0.01));
-    if (ms >= t0 && ms <= liveMs) { seek(ms, false); }
+    if (ms >= t0 && ms <= liveMs) { seek(ms, false); if (ms < win.a || ms > win.b) { const sp = win.b - win.a; win = { a: ms - sp / 2, b: ms + sp / 2 }; } }
     else if (near) { archSel.value = String(near.k); archSel.onchange(); }
     else if (ms > liveMs) { seek(liveMs, false); hint('That time has not happened yet: showing the live edge.'); }
     else hint(`No sensor recording on ${fmtDay(ms)} ${fmtHM(ms)}. Recorded: ${fmtDay(t0)} ${fmtHM(t0)}–${fmtHM(tEnd)}; archived incidents are the ◆ marks.`);
