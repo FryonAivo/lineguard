@@ -20,6 +20,9 @@ python3 c2_system/sim/simulate.py
 | T1 change (new forest track, Day −10) | **Placeholder geometry**. Replace `t1_changes` in the scenario with Sentinel-1/2 change polygons from CDSE |
 | T2 posts, readings, localisation | Simulated |
 | T3 tasking and result | Simulated; the "T3 view" is Esri basemap imagery, not a capture |
+| 3D terrain | Real: Copernicus DEM GLO-30, cut into local tiles by `sim/copdem_tiles.py` (tiles are not in git: run it once) |
+| Sentinel-1/2 passes panel | Real acquisition times over each field from the CDSE catalogue (`sim/cdse_passes.py`, no login) |
+| Land cover around posts | Real: ESA WorldCover 10 m 2021, made from Sentinel-1/2 (`sim/landcover.py`) |
 
 ## Fields of operations
 

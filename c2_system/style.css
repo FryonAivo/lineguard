@@ -614,3 +614,18 @@ body.noaside .leaflet-right { right: calc(var(--gap) + 34px) !important; }
 .fl-dinfo dd { margin: 0; text-align: right; }
 .fl-note { font-size: 10.5px; color: var(--muted); padding: 8px 16px 12px; margin: 0; border-top: 1px solid rgba(255,255,255,.08); }
 @media (max-width: 700px) { .fl-grid { grid-template-columns: 1fr; } .fleetbtn span { display: none; } }
+
+/* real Copernicus passes panel */
+.realtag { font-size: 9.5px; letter-spacing: .08em; padding: 1px 5px; border: 1px solid #7dffb0; color: #7dffb0; margin-left: 6px; vertical-align: 1px; text-transform: uppercase; }
+.passkv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 8px; font-size: 11.5px; }
+.passkv dt { color: var(--muted); }
+.passkv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.passstrip { position: relative; height: 22px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.03); }
+.passstrip .pt { position: absolute; top: 3px; width: 2px; height: 16px; margin-left: -1px; }
+.pt.s1 { background: #5fc8ff; } .pt.s2 { background: #e8e8e8; } .pt.s2.cloudy { background: rgba(232,232,232,.3); }
+.passstrip .pt.s2 { top: 11px; height: 8px; } .passstrip .pt.s1 { top: 3px; height: 8px; }
+.passstrip .d0, .passleg .d0 { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--hostile, #ff5a4f); }
+.passleg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 10.5px; color: var(--muted); margin-top: 6px; }
+.passleg span { display: inline-flex; align-items: center; gap: 4px; }
+.passleg .pt, .passleg .d0 { position: static; display: inline-block; width: 8px; height: 8px; }
+.passnote { font-size: 10.5px; margin: 6px 0 0; }

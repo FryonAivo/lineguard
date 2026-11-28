@@ -653,6 +653,34 @@
   layerCtl.addOverlay(predLayer, 'Track and predicted path');
   layerCtl.addOverlay(droneLayer, 'T3 UAV');
 
+  // ----- Real land cover around the posts (ESA WorldCover 2021, from Copernicus Sentinel-1/2; sim/landcover.py)
+  const LC = await load(`data/${FIELD.id}/landcover.json`).catch(() => ({}));
+  // ----- Real Sentinel-1/2 acquisitions over this field (CDSE catalogue, fetched by sim/cdse_passes.py)
+  load(`data/${FIELD.id}/passes.json`).then((P) => {
+    const el = document.getElementById('passbody'); if (!el || !P.passes) return;
+    const day0 = Date.parse(frames[0].t), ps = P.passes.map((p) => ({ ...p, ms: Date.parse(p.time) }));
+    const before = (m) => ps.filter((p) => p.mission === m && p.ms <= day0).sort((a, b) => b.ms - a.ms);
+    const fmt = (ms) => new Date(ms + OFF_MIN * 60e3).toISOString().slice(0, 16).replace('T', ' ');
+    const ago = (ms) => { const h = (day0 - ms) / 36e5; return h < 48 ? `${Math.round(h)} h before` : `${(h / 24).toFixed(1)} days before`; };
+    const gap = (m) => { const t = ps.filter((p) => p.mission === m).map((p) => p.ms).sort((a, b) => a - b); const d = t.slice(1).map((x, k) => (x - t[k]) / 864e5).filter((x) => x > 0.2).sort((a, b) => a - b); return d.length ? d[Math.floor(d.length / 2)] : null; };
+    const s1 = before('S1')[0], s2 = before('S2')[0], s2c = before('S2').find((p) => (p.cloud_pct ?? 100) <= 20);
+    const g1 = gap('S1'), g2 = gap('S2');
+    const span = 30 * 864e5, a0 = day0 - span + 3 * 864e5, a1 = day0 + 3 * 864e5;
+    const tick = (p) => `<i class="pt ${p.mission.toLowerCase()}${p.mission === 'S2' && (p.cloud_pct ?? 0) > 60 ? ' cloudy' : ''}" style="left:${((p.ms - a0) / (a1 - a0) * 100).toFixed(1)}%" title="${p.platform} ${fmt(p.ms)}${p.cloud_pct != null ? `, cloud ${p.cloud_pct}%` : ''}${p.orbit_dir ? `, ${p.orbit_dir.toLowerCase()}` : ''}"></i>`;
+    el.innerHTML = `<dl class="passkv">
+        <dt>Last S1 radar pass</dt><dd>${s1 ? `${s1.platform} ${fmt(s1.ms)} · ${ago(s1.ms)} ${DAY0_LABEL}` : '—'}</dd>
+        <dt>Last S2 optical pass</dt><dd>${s2 ? `${s2.platform} ${fmt(s2.ms)} · cloud ${s2.cloud_pct ?? '?'}%` : '—'}</dd>
+        <dt>Last clear S2 (≤20% cloud)</dt><dd>${s2c ? `${fmt(s2c.ms)} · ${ago(s2c.ms)}` : 'none in window'}</dd>
+        <dt>Typical revisit here</dt><dd>S1 ~${g1 ? g1.toFixed(1) : '?'} d · S2 ~${g2 ? g2.toFixed(1) : '?'} d</dd>
+      </dl>
+      <div class="passstrip">${ps.filter((p) => p.ms >= a0 && p.ms <= a1).map(tick).join('')}<b class="d0" style="left:${((day0 - a0) / (a1 - a0) * 100).toFixed(1)}%"></b></div>
+      <div class="passleg"><span><i class="pt s1"></i>S1 radar</span><span><i class="pt s2"></i>S2 optical</span><span><i class="pt s2 cloudy"></i>S2 cloudy</span><span><b class="d0"></b>${DAY0_LABEL}</span></div>
+      ${LC.posts ? `<dl class="passkv lc"><dt>Tree cover around posts</dt><dd>median ${Math.round(LC.posts_tree_median)}% within 1 km</dd>${LC.lock_loss ? `<dt>Where the UAV lost the vehicle</dt><dd>tree ${Math.round(LC.lock_loss.shares.tree || 0)}% within 300 m</dd>` : ''}</dl>
+      <p class="muted passnote">Land cover: ESA WorldCover 10 m 2021 (from Sentinel-1/2), real. It backs the forest path-loss exponent (n = 2.7, assumed) and the canopy lock-loss in the scenario.</p>` : ''}
+      <p class="muted passnote">Real acquisitions over this area from the Copernicus Data Space Ecosystem catalogue, fetched ${P.fetched.slice(0, 10)}. Why T1 is a lagging indicator: the newest 10 m view of a night crossing is the next pass, hours to days later, and optical needs a clear sky.</p>`;
+    document.getElementById('passes').hidden = false;
+  }).catch(() => {});
+
   // ----- Fleet: every drone base in the field, its drones, their stats and charging state (notional, assumed)
   const FLEET = await load('data/fleet.json').catch(() => null);
   const FSITE = FLEET && FLEET.sites[FIELD.id];
@@ -1298,7 +1326,8 @@
           s2: { type: 'raster', tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg'], tileSize: 256, maxzoom: 15, attribution: 'Sentinel-2 cloudless 2021 by EOX (modified Copernicus Sentinel data)' },
           shade: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 16, attribution: 'Esri World Hillshade' },
           topo: { type: 'raster', tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://b.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://c.tile.opentopomap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 17, attribution: '© OpenStreetMap, SRTM, © OpenTopoMap' },
-          dem: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terrain: Mapzen / AWS Terrain Tiles' },
+          // Copernicus DEM GLO-30, cut into local terrain tiles by sim/copdem_tiles.py (served from data/dem)
+          dem: { type: 'raster-dem', tiles: [new URL('data/dem/{z}/{x}/{y}.png', location.href).href.replace(/%7B/g, '{').replace(/%7D/g, '}')], encoding: 'terrarium', tileSize: 256, minzoom: 8, maxzoom: 11, bounds: [map.options.maxBounds.getWest(), map.options.maxBounds.getSouth(), map.options.maxBounds.getEast(), map.options.maxBounds.getNorth()], attribution: 'Terrain: Copernicus DEM GLO-30 © DLR, Airbus DS, provided under COPERNICUS by the EU and ESA' },
         },
         layers: [
           { id: 'bg', type: 'background', paint: { 'background-color': '#05080b' } },
@@ -1544,7 +1573,7 @@
       const key = st + (ji >= 40 ? '+' : '');
       if (m.state !== key) { m.state = key; m.setIcon(postIcon(st, ji >= 40)); }
       const bl = TL.posts[k].baseline ? TL.posts[k].baseline[Number(f.t.slice(11, 13))] : 0;
-      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}`);
+      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}${LC.posts && LC.posts[TL.posts[k].id] ? `<br><span style="color:#7dffb0">real</span> land cover within 1 km: ${Object.entries(LC.posts[TL.posts[k].id]).slice(0, 3).map(([c, v]) => `${c} ${Math.round(v)}%`).join(', ')} <span class="muted">(ESA WorldCover, Sentinel-1/2)</span>` : ''}`);
       if (rf) m.rf.addTo(rfLayer);
       const tds = rows[k].children;
       tds[0].innerHTML = `${TL.posts[k].id}${spoof === 2 ? '<span class="flag">SPOOF</span>' : ''}${rf ? '<span class="flag" style="color:var(--t2)">RF</span>' : ''}`;
