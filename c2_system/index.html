@@ -92,6 +92,8 @@
   <div class="scrubwrap">
     <div id="ticks" aria-hidden="true"></div>
     <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Timeline">
+    <canvas id="tlc" aria-label="Timeline: click to seek, scroll to zoom, drag to pan" title="Click to seek · scroll to zoom · drag to pan"></canvas>
+    <div id="tlhint" aria-live="polite"></div>
   </div>
   <select id="speed" aria-label="Playback speed">
     <option value="15">15×</option>
@@ -101,7 +103,7 @@
   </select>
   <div class="dvr">
     <button id="golive" class="livebadge" title="Jump to the live edge">● LIVE</button>
-    <input id="gotime" type="time" step="60" aria-label="Go to time" title="Go to a time on this recording">
+    <input id="gotime" type="datetime-local" step="60" aria-label="Go to date and time" title="Go to a date and time">
     <select id="archive" aria-label="Recordings" title="Recorded nights and archived incidents"></select>
   </div>
   <div class="jumps">

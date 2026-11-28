@@ -210,6 +210,13 @@
   bootStep('t3', 'UAV STANDBY');
   const [bordersAll, aoi] = await Promise.all([load('data/borders_all.geojson'), load(`data/${FIELD.id}/aoi.geojson`)]);
   const DF = TL.meta.direction_finding;
+  // Recording date replaces "Day 0": the date the recording was captured (the live date while live).
+  const REC_OFF = (() => { const m = /([+-])(\d\d):(\d\d)$/.exec(TL.meta.start); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 6e4 : 0; })();
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const locD = (ms) => new Date(ms + REC_OFF);
+  const fmtDay = (ms) => { const d = locD(ms); return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+  const fmtHM = (ms) => locD(ms).toISOString().slice(11, 16);
+  const DAY0_LABEL = (() => { const d = locD(Date.parse(TL.meta.start)); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; })();
   const aoiRing = aoi.features[0].geometry.coordinates[0];
   const inAoi = ([x, y]) => { let c = false; for (let i = 0, j = aoiRing.length - 1; i < aoiRing.length; j = i++) { const [xi, yi] = aoiRing[i], [xj, yj] = aoiRing[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
 
@@ -303,7 +310,7 @@
     const tag = `<span class="itag stand">${p.provenance}</span>`;
     if (p.kind === 'migration') return `<div class="kp"><b>${p.name}</b> ${tag}<table>${row('Type', 'Migration corridor')}${row('Width', `about ${p.width_km} km`)}${row('Direction', p.note)}</table><p>${p.source}</p></div>`;
     const ago = Math.round((kpDay0 - Date.parse(p.date)) / 864e5);
-    return `<div class="kp"><b>${p.name}</b> ${tag}<table>${row('Date', `${p.date.replace('T', ' ').slice(0, 16)}${ago > 0 ? `, ${ago} days before Day 0` : ''}`)}${row('Outcome', `<span style="color:${OUT_COL[p.outcome]}">${p.outcome}</span>`)}${row('Peak jamInd', p.peak_jamInd)}${row('Posts heard', p.posts_heard)}${row('Duration', p.duration_min && `${p.duration_min} min`)}${row('On T1 corridor', p.on_t1_corridor ? 'yes' : 'no')}</table><p>${p.note}</p></div>`;
+    return `<div class="kp"><b>${p.name}</b> ${tag}<table>${row('Date', `${p.date.replace('T', ' ').slice(0, 16)}${ago > 0 ? `, ${ago} days before ${DAY0_LABEL}` : ''}`)}${row('Outcome', `<span style="color:${OUT_COL[p.outcome]}">${p.outcome}</span>`)}${row('Peak jamInd', p.peak_jamInd)}${row('Posts heard', p.posts_heard)}${row('Duration', p.duration_min && `${p.duration_min} min`)}${row('On T1 corridor', p.on_t1_corridor ? 'yes' : 'no')}</table><p>${p.note}</p></div>`;
   };
   const kpLayer = L.geoJSON(null, { renderer: L.canvas({ tolerance: 6 }), style: kpStyle, onEachFeature: (f, l) => l.bindPopup(kpPopup(f.properties), { maxWidth: 320 }) });
   let kpNow = kpDay0;
@@ -1135,7 +1142,7 @@
   function render(i, flash) {
     const f = frames[i];
     const nowMs = Date.parse(f.t);
-    document.getElementById('clock').textContent = `Day 0, ${hhmm(f.t)}`;
+    document.getElementById('clock').textContent = archiveRec ? `${fmtDay(Date.parse(archiveRec.properties.date))} · archive` : `${fmtDay(Date.parse(f.t))} · ${hhmm(f.t)}`;
     document.getElementById('clock').title = `UTC${f.t.slice(19)}`;
     const RANK = { NONE: 0, WATCH: 1, CUE: 2, CONFIRMED: 3, CLEARED: 0 };
     let top = 'NONE', topScore = 0;
@@ -1282,6 +1289,7 @@
   const archSel = document.getElementById('archive');
   const atLive = () => simMs >= liveMs - stepMs;
   function updateDvr() {
+    drawTL();
     const frac = Math.min(1, (liveMs - t0) / (tEnd - t0));
     scrub.parentElement.style.setProperty('--live', `${(frac * 100).toFixed(2)}%`);
     if (archiveRec) { badge.textContent = `ARCHIVE · ${archiveRec.properties.date.slice(0, 10)}`; badge.className = 'livebadge arch'; return; }
@@ -1289,7 +1297,9 @@
     else { const m = Math.round((liveMs - simMs) / 6e4); badge.textContent = `REPLAY −${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')} · GO LIVE`; badge.className = 'livebadge replay'; }
   }
   function liveTick(ts) {
+    const prev = liveMs;
     if (liveTs != null && liveMs < tEnd) liveMs = Math.min(tEnd, liveMs + (ts - liveTs) * Number(speedSel.value));
+    if (win && atLive() && prev <= win.b && liveMs > win.b - (win.b - win.a) * 0.05) { const d = liveMs - prev; win = { a: win.a + d, b: win.b + d }; }
     liveTs = ts;
     updateDvr();
     requestAnimationFrame(liveTick);
@@ -1321,15 +1331,12 @@
   badge.onclick = () => { startLive(); seek(liveMs, true); };
   goTime.onchange = () => {
     if (!goTime.value) return;
-    const [hh, mm] = goTime.value.split(':').map(Number);
-    let ms = t0 + (((hh * 60 + mm) - (Number(TL.meta.start.slice(11, 13)) * 60 + Number(TL.meta.start.slice(14, 16)))) * 6e4);
-    if (ms < t0) ms += 864e5; // after midnight belongs to the same night
-    if (ms > liveMs) { goTime.classList.add('bad'); setTimeout(() => goTime.classList.remove('bad'), 900); }
-    seek(ms, false);
+    const ms = Date.parse(`${goTime.value}:00Z`) - REC_OFF; // typed in the recording's local time
+    seekAny(ms, true);
   };
   // recordings: tonight (live) + archived incidents from the history database
   const arch = kpFeats.filter((f) => f.properties.kind === 'jamming' && !f.properties.valid_from).sort((a, b) => b.properties.date.localeCompare(a.properties.date));
-  archSel.innerHTML = `<option value="">Recordings…</option><option value="live">Day 0 · tonight (live)</option>${arch.map((f, k) => `<option value="${k}">${f.properties.date.slice(0, 10)} · ${f.properties.outcome}${f.properties.peak_jamInd ? ` · jamInd ${f.properties.peak_jamInd}` : ''}</option>`).join('')}`;
+  archSel.innerHTML = `<option value="">Recordings…</option><option value="live">${DAY0_LABEL} · current recording (live)</option>${arch.map((f, k) => `<option value="${k}">${f.properties.date.slice(0, 10)} · ${f.properties.outcome}${f.properties.peak_jamInd ? ` · jamInd ${f.properties.peak_jamInd}` : ''}</option>`).join('')}`;
   function leaveArchive() { if (archiveRec) { archiveRec = null; archSel.value = ''; KP.focus = null; kpLayer.setStyle(kpStyle); document.body.classList.remove('archive'); } }
   archSel.onchange = () => {
     if (archSel.value === 'live') { archSel.value = ''; badge.onclick(); return; }
@@ -1346,6 +1353,107 @@
     if (hit) { map.fitBounds(hit.getBounds().pad(0.6), PAD()); hit.openPopup(); }
     updateDvr();
   };
+  // ---------------------------------------------------------- recorder timeline ---
+  // A zoomable time axis: default window is the last 24 h up to the live edge; scroll to zoom
+  // (around the pointer), drag to pan, click to seek. Zooming out reaches back indefinitely: the
+  // sensor recording shows as a band, archived incidents from the history database as ticks you can
+  // open. Times outside the recording have no sensor frames.
+  const tlc = document.getElementById('tlc'), tlhint = document.getElementById('tlhint');
+  const tlg = tlc.getContext('2d');
+  const H24 = 864e5, MIN_SPAN = 10 * 6e4, MAX_SPAN = 3 * 365 * H24;
+  let win = null;
+  const resetWin = () => { win = { a: liveMs - H24 + 30 * 6e4, b: liveMs + 30 * 6e4 }; };
+  const archTimes = arch.map((f, k) => ({ ms: Date.parse(f.properties.date + (f.properties.date.length <= 16 ? ':00' : '') + (/[zZ]|[+-]\d\d:\d\d$/.test(f.properties.date) ? '' : 'Z')) - (/[zZ]|[+-]\d\d:\d\d$/.test(f.properties.date) ? 0 : REC_OFF), k, f }));
+  const TICKCOL = { tasking: C.hostile, confirmation: C.confirmed || C.hostile, jamming: C.t2 };
+  const STEPS = [[5 * 6e4, 'm'], [15 * 6e4, 'm'], [30 * 6e4, 'm'], [36e5, 'h'], [3 * 36e5, 'h'], [6 * 36e5, 'h'], [12 * 36e5, 'h'], [H24, 'd'], [2 * H24, 'd'], [7 * H24, 'd'], [30 * H24, 'M'], [91 * H24, 'M'], [365 * H24, 'Y']];
+  const xOf = (ms, W) => ((ms - win.a) / (win.b - win.a)) * W;
+  const msOf = (x, W) => win.a + (x / W) * (win.b - win.a);
+  function drawTL() {
+    if (!win) resetWin();
+    const dpr = window.devicePixelRatio || 1, W = tlc.clientWidth, H = tlc.clientHeight;
+    if (!W) return;
+    if (tlc.width !== Math.round(W * dpr) || tlc.height !== Math.round(H * dpr)) { tlc.width = Math.round(W * dpr); tlc.height = Math.round(H * dpr); }
+    const g = tlg; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const yb = 9, hb = 8;
+    g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(0, yb, W, hb);
+    // recorded sensor data: t0 .. live edge (solid), live edge .. recording end (not recorded yet, hatched)
+    const xr0 = Math.max(0, xOf(t0, W)), xl = Math.min(W, xOf(liveMs, W)), xr1 = Math.min(W, xOf(tEnd, W));
+    if (xl > xr0) { g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(xr0, yb, xl - xr0, hb); }
+    if (xr1 > xl) { g.save(); g.beginPath(); g.rect(Math.max(0, xl), yb, xr1 - Math.max(0, xl), hb); g.clip(); g.strokeStyle = 'rgba(255,255,255,.12)'; for (let x = xl - 20; x < xr1 + 20; x += 5) { g.beginPath(); g.moveTo(x, yb + hb); g.lineTo(x + hb, yb); g.stroke(); } g.restore(); }
+    // events of the recording up to the live edge
+    events.forEach((e) => {
+      const t = e.properties.type; if (!TICKCOL[t] || e.ms > liveMs || e.properties.tier === 1) return;
+      const x = xOf(e.ms, W); if (x < 0 || x > W) return;
+      g.fillStyle = TICKCOL[t]; g.fillRect(Math.round(x), t === 'jamming' ? yb + 1 : yb - 2, 1, t === 'jamming' ? hb - 2 : hb + 4);
+    });
+    // archived incidents (history database)
+    archTimes.forEach(({ ms, f }) => {
+      const x = xOf(ms, W); if (x < -4 || x > W + 4) return;
+      g.fillStyle = OUT_COL[f.properties.outcome] || C.muted; g.beginPath(); g.moveTo(x, yb - 3); g.lineTo(x + 3.5, yb + hb / 2); g.lineTo(x, yb + hb + 3); g.lineTo(x - 3.5, yb + hb / 2); g.closePath(); g.fill();
+    });
+    // labels
+    const span = win.b - win.a, target = span / Math.max(2, W / 70);
+    const [step, unit] = STEPS.find(([st]) => st >= target) || STEPS[STEPS.length - 1];
+    g.font = '10px "IBM Plex Mono", monospace'; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,.55)'; g.strokeStyle = 'rgba(255,255,255,.22)';
+    const startLoc = win.a + REC_OFF;
+    let tt;
+    if (unit === 'M' || unit === 'Y') { const d = new Date(startLoc); tt = Date.UTC(d.getUTCFullYear(), unit === 'Y' ? 0 : d.getUTCMonth(), 1) - REC_OFF; }
+    else tt = Math.floor(startLoc / step) * step - REC_OFF;
+    for (let n = 0; n < 200 && tt <= win.b; n++) {
+      const x = xOf(tt, W);
+      if (x >= -1 && x <= W + 1) {
+        const d = locD(tt);
+        const lab = unit === 'm' || unit === 'h' ? (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 ? `${d.getUTCDate()} ${MON[d.getUTCMonth()]}` : fmtHM(tt))
+          : unit === 'd' ? `${d.getUTCDate()} ${MON[d.getUTCMonth()]}` : unit === 'M' ? `${MON[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` : `${d.getUTCFullYear()}`;
+        g.beginPath(); g.moveTo(Math.round(x) + .5, yb + hb + 1); g.lineTo(Math.round(x) + .5, yb + hb + 4); g.stroke();
+        g.fillText(lab, x, yb + hb + 14);
+      }
+      if (unit === 'M' || unit === 'Y') { const d = locD(tt); tt = Date.UTC(d.getUTCFullYear() + (unit === 'Y' ? 1 : 0), d.getUTCMonth() + (unit === 'M' ? Math.round(step / (30 * H24)) : 0), 1) - REC_OFF; }
+      else tt += step;
+    }
+    // live edge and playhead
+    const xL = xOf(liveMs, W);
+    if (xL >= 0 && xL <= W) { g.fillStyle = '#ff4d40'; g.fillRect(Math.round(xL) - 1, 2, 2, yb + hb + 1); }
+    const xp = archiveRec ? xOf(archTimes.find((a) => a.f === archiveRec)?.ms ?? simMs, W) : xOf(simMs, W);
+    if (xp >= 0 && xp <= W) { g.fillStyle = '#fff'; g.fillRect(Math.round(xp) - 1, 0, 2, yb + hb + 4); g.beginPath(); g.moveTo(xp - 4, 0); g.lineTo(xp + 4, 0); g.lineTo(xp, 5); g.fill(); }
+    // window caption
+    tlhint.dataset.win = `${fmtDay(win.a)} ${fmtHM(win.a)} – ${fmtDay(win.b) === fmtDay(win.a) ? '' : fmtDay(win.b) + ' '}${fmtHM(win.b)}`;
+  }
+  let hintTimer;
+  const hint = (t) => { tlhint.textContent = t; tlhint.classList.add('on'); clearTimeout(hintTimer); hintTimer = setTimeout(() => tlhint.classList.remove('on'), 2600); };
+  function seekAny(ms, centre) {
+    const near = archTimes.find((a) => Math.abs(a.ms - ms) < Math.max(6 * 36e5, (win.b - win.a) * 0.01));
+    if (ms >= t0 && ms <= liveMs) { seek(ms, false); }
+    else if (near) { archSel.value = String(near.k); archSel.onchange(); }
+    else if (ms > liveMs) { seek(liveMs, false); hint('That time has not happened yet: showing the live edge.'); }
+    else hint(`No sensor recording on ${fmtDay(ms)} ${fmtHM(ms)}. Recorded: ${fmtDay(t0)} ${fmtHM(t0)}–${fmtHM(tEnd)}; archived incidents are the ◆ marks.`);
+    if (centre) { const sp = win.b - win.a; win = { a: ms - sp / 2, b: ms + sp / 2 }; drawTL(); }
+  }
+  tlc.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const W = tlc.clientWidth, r = tlc.getBoundingClientRect(), x = e.clientX - r.left;
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const d = ((e.deltaX || e.deltaY) / W) * (win.b - win.a); win = { a: win.a + d, b: win.b + d }; }
+    else {
+      const at = msOf(x, W), k = Math.exp(e.deltaY * 0.0015);
+      let span = Math.min(MAX_SPAN, Math.max(MIN_SPAN, (win.b - win.a) * k));
+      const f = x / W; win = { a: at - f * span, b: at + (1 - f) * span };
+    }
+    drawTL(); hint(tlhint.dataset.win);
+  }, { passive: false });
+  let drag = null;
+  tlc.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, a: win.a, b: win.b, moved: false }; tlc.setPointerCapture(e.pointerId); });
+  tlc.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
+    if (drag.moved) { const d = -(dx / tlc.clientWidth) * (drag.b - drag.a); win = { a: drag.a + d, b: drag.b + d }; drawTL(); }
+  });
+  tlc.addEventListener('pointerup', (e) => {
+    if (drag && !drag.moved) { const r = tlc.getBoundingClientRect(); seekAny(msOf(e.clientX - r.left, tlc.clientWidth), false); }
+    drag = null;
+  });
+  tlc.addEventListener('dblclick', () => { resetWin(); drawTL(); hint('Last 24 hours'); });
+  window.addEventListener('resize', drawTL);
+
   document.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
     const target = t0 + frameAt(b.dataset.jump) * stepMs;
     startLive(); liveMs = Math.max(liveMs, target); // demo shortcut: fast-forward the live edge to the event
@@ -1357,6 +1465,22 @@
   document.addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); setPlaying(!playing); } });
 
   mountOverlayPanel();
+  // Right-hand panels can be hidden; a slim edge tab brings them back (state remembered)
+  {
+    const hideBtn = document.createElement('button');
+    hideBtn.className = 'asidehide'; hideBtn.title = 'Hide panels'; hideBtn.setAttribute('aria-label', 'Hide right-hand panels'); hideBtn.textContent = '›';
+    const tabR = document.createElement('button');
+    tabR.className = 'asidetab'; tabR.title = 'Show panels'; tabR.innerHTML = '<span>PANELS</span>';
+    document.body.append(hideBtn, tabR);
+    const setAside = (show_) => {
+      document.body.classList.toggle('noaside', !show_); tabR.hidden = show_; hideBtn.hidden = !show_;
+      try { localStorage.setItem('lg-aside', show_ ? 'shown' : 'hidden'); } catch (e) { /* ignore */ }
+      setTimeout(() => { map.invalidateSize(); drawTL(); }, 260);
+    };
+    hideBtn.onclick = () => setAside(false); tabR.onclick = () => setAside(true);
+    let shown = true; try { shown = localStorage.getItem('lg-aside') !== 'hidden'; } catch (e) { /* ignore */ }
+    setAside(shown);
+  }
   show(0, false);
   updateDvr();
   updateScale();
@@ -1375,7 +1499,7 @@
     const ESRI_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
     const t1p = t1.features[0].properties;
     const day = (iso) => iso.slice(0, 10);
-    const ageTxt = (ms) => { const d = Math.round((day0 - ms) / 864e5); return d < 1 ? 'same day' : d < 60 ? `${d} days before Day 0` : d < 730 ? `${Math.round(d / 30)} months before Day 0` : `${Math.round(d / 365)} years before Day 0`; };
+    const ageTxt = (ms) => { const d = Math.round((day0 - ms) / 864e5); return d < 1 ? 'same day' : d < 60 ? `${d} days before ${DAY0_LABEL}` : d < 730 ? `${Math.round(d / 30)} months before ${DAY0_LABEL}` : `${Math.round(d / 365)} years before ${DAY0_LABEL}`; };
     const SRC = [
       {
         id: 's2', name: 'Sentinel-2 cloudless mosaic', tag: 'real', on: true, opacity: 0.7, short: '10 m, 2021 composite',
@@ -1437,7 +1561,15 @@
       try { localStorage.setItem('lg-layers', o ? 'open' : 'closed'); } catch (e) { /* storage blocked */ }
     };
     det.querySelector('summary').addEventListener('click', (e) => { e.preventDefault(); setImgOpen(false); });
-    tab.addEventListener('click', () => setImgOpen(true));
+    // Opens on hover over the edge tab, closes when the pointer leaves (not while a control inside has focus)
+    let closeT;
+    const openSoon = () => { clearTimeout(closeT); setImgOpen(true); };
+    const closeSoon = () => { clearTimeout(closeT); closeT = setTimeout(() => { const ae = document.activeElement; if (!(ae && ae !== document.body && box.contains(ae) && ae.tagName === 'SELECT')) setImgOpen(false); }, 350); };
+    tab.addEventListener('mouseenter', openSoon);
+    tab.addEventListener('click', openSoon);
+    box.addEventListener('mouseenter', () => clearTimeout(closeT));
+    box.addEventListener('mouseleave', closeSoon);
+    box.addEventListener('change', () => { if (!box.matches(':hover')) closeSoon(); });
     // Fixed height: the panel always ends a gap above the legend (whatever the legend's state), and its
     // content scrolls inside, so opening Details never pushes it over the legend.
     const fitImg = () => {
@@ -1452,8 +1584,7 @@
       const lg = document.querySelector('.legend');
       if (lg) { lg.addEventListener('toggle', fitImg, true); if (window.ResizeObserver) new ResizeObserver(fitImg).observe(lg); }
     }, 0);
-    let imgOpen = true; try { imgOpen = localStorage.getItem('lg-layers') !== 'closed'; } catch (e) { /* ignore */ }
-    setImgOpen(imgOpen);
+    setImgOpen(false);
     const count = box.querySelector('.count');
     const apply = (x) => {
       if (x.on) { if (!map.hasLayer(x.layer)) x.layer.addTo(map); } else map.removeLayer(x.layer);
