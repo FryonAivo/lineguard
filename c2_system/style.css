@@ -14,7 +14,7 @@
   --raised: rgba(255, 255, 255, .06);
   --hair: rgba(255, 255, 255, .10);
   --hair-strong: rgba(255, 255, 255, .22);
-  --ink: #f2f3f4; --muted: #9aa0a6; --faint: #5f656b;
+  --ink: #f2f3f4; --muted: #9aa0a6; --faint: #868c92; /* ~5:1 on the panels, WCAG AA for small text */
 
   /* MIL-STD-2525 style affiliation colours */
   --friend: #80e0ff; --hostile: #ff6b5e; --unknown: #ffe066; --neutral: #a8f0b4;
@@ -78,8 +78,11 @@ h2, summary { margin: 0 0 10px; font: 600 11px var(--sans); font-stretch: 112%; 
 .ladder[data-s="CUE"] span.on { border-top-color: var(--cue); }
 .ladder[data-s="CUE"] span.on { border-top-style: dashed; }
 .ladder[data-s="CONFIRMED"] span.on { border-top-color: var(--confirmed); }
-.ladder[data-s="CONFIRMED"] span.cur { border-top-width: 4px; padding-top: 8px; }
-.ladder span.cur { font-size: 28px; font-weight: 700; font-stretch: 118%; line-height: 1; letter-spacing: .02em; color: var(--ink); padding-top: 10px; }
+.ladder[data-s="CONFIRMED"] span.cur { border-top-width: 4px; padding-top: 6px; }
+/* the ladder keeps one baseline; the big state word sits above it */
+.ladstate { font-size: 28px; font-weight: 700; font-stretch: 118%; line-height: 1; letter-spacing: .02em; color: var(--ink); margin: 2px 0 10px; }
+.ladstate[data-s="WATCH"] { color: var(--watch); } .ladstate[data-s="CUE"] { color: var(--cue); } .ladstate[data-s="CONFIRMED"] { color: var(--confirmed); }
+.ladder span.cur { font-weight: 600; color: var(--ink); }
 .ladder[data-s="WATCH"] span.cur { color: var(--watch); }
 .ladder[data-s="CUE"] span.cur { color: var(--cue); }
 .ladder[data-s="CONFIRMED"] span.cur { color: var(--confirmed); }
@@ -164,6 +167,9 @@ footer { position: fixed; z-index: 1000; left: var(--gap); right: calc(var(--pan
 #clock { font: 500 17px var(--mono); min-width: 118px; white-space: nowrap; }
 .scrubwrap { position: relative; flex: 1; min-width: 140px; height: 24px; }
 #ticks { position: absolute; inset: 0; pointer-events: none; }
+#hours { position: absolute; left: 0; right: 0; top: 22px; height: 12px; pointer-events: none; }
+#hours b { position: absolute; transform: translateX(-50%); font: 400 10px/12px var(--mono); color: var(--faint); }
+#hours b::before { content: ''; position: absolute; left: 50%; top: -6px; width: 1px; height: 4px; background: var(--hair-strong); }
 #ticks i { position: absolute; top: 3px; width: 1px; height: 6px; background: var(--muted); }
 #ticks i.tasking { background: var(--cue); height: 8px; top: 1px; }
 #ticks i.confirmation { background: var(--confirmed); height: 8px; top: 1px; }
@@ -302,7 +308,11 @@ body.placeholder .leaflet-bottom { bottom: var(--gap); }
   #cursor { display: none; }
   footer { position: sticky; bottom: 0; left: auto; right: auto; margin: 0; height: auto; flex-wrap: wrap; padding: 8px 16px 8px 0; row-gap: 8px; }
   .scrubwrap { flex-basis: 100%; order: 5; margin-left: 16px; }
-  aside { position: static; width: auto; padding: 8px 16px 16px; overflow: visible; }
+  aside { position: static; width: auto; padding: 8px 16px 16px; overflow: visible; order: 2; }
+  /* timeline sits right under the map instead of floating over the threat card */
+  footer { position: relative; order: 0; flex-shrink: 0; }
+  #play { height: 44px; align-self: center; border-right: 0; }
+  #hours { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   #feed li.new { animation: none; }

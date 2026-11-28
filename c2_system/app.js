@@ -395,6 +395,7 @@
   // ------------------------------------------------------------ panels ---
   const ladder = document.getElementById('ladder');
   const ladderSpans = [...ladder.children];
+  const ladstate = document.getElementById('ladstate');
   const tbody = document.querySelector('#posts tbody');
   tbody.innerHTML = TL.posts.map((p, i) => `<tr data-i="${i}"><td></td><td></td><td></td><td></td><td></td><td class="brg"></td></tr>`).join('');
   const postSec = document.getElementById('postsec');
@@ -1108,6 +1109,7 @@
     let top = 'NONE', topScore = 0;
     Object.values(f.cells).forEach(([sc, st]) => { if (RANK[st] > RANK[top]) top = st; if (sc > topScore) topScore = sc; });
     ladder.dataset.s = top;
+    ladstate.dataset.s = top; ladstate.textContent = top[0] + top.slice(1).toLowerCase();
     ladderSpans.forEach((el, k) => { el.classList.toggle('on', k <= RANK[top]); el.classList.toggle('cur', k === RANK[top]); });
     if (peakScore.length <= i) for (let k = peakScore.length; k <= i; k++) peakScore[k] = Math.max(peakScore[k - 1] || 0, ...Object.values(frames[k].cells).map((c) => c[0]), 0);
     document.getElementById('statusline').textContent = top === 'CONFIRMED' ? `Cued at score ${peakScore[i].toFixed(2)}, confirmed by T3`
@@ -1226,6 +1228,13 @@
   document.getElementById('ticks').innerHTML = events
     .filter((e) => e.properties.tier > 1 && e.ms >= t0 && ['tasking', 'confirmation', 'jamming'].includes(e.properties.type))
     .map((e) => `<i class="${e.properties.type}" style="left:calc(${((e.ms - t0) / (tEnd - t0) * 100).toFixed(2)}% - ${((e.ms - t0) / (tEnd - t0) * 3 - 1.5).toFixed(1)}px)"></i>`).join('');
+  { // hour labels under the scrubber
+    const hrs = document.createElement('div'); hrs.id = 'hours';
+    const H = 18e5, tz = frames[0].t.slice(19), off = tz.length === 6 ? (tz[0] === '-' ? -1 : 1) * (Number(tz.slice(1, 3)) * 60 + Number(tz.slice(4))) * 6e4 : 0;
+    let out = '';
+    for (let h = Math.ceil((t0 + off) / H) * H - off; h <= tEnd; h += H) out += `<b style="left:${((h - t0) / (tEnd - t0) * 100).toFixed(2)}%">${hhmm(new Date(h + off).toISOString())}</b>`;
+    hrs.innerHTML = out; scrub.parentElement.appendChild(hrs);
+  }
   const cursorEl = document.getElementById('cursor');
   const fmtLL = (v, p, n) => `${Math.abs(v).toFixed(4)}°${v >= 0 ? p : n}`;
   map.on('mousemove', (e) => { cursorEl.textContent = `${fmtLL(e.latlng.lat, 'N', 'S')}  ${fmtLL(e.latlng.lng, 'E', 'W')}`; });
