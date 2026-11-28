@@ -2,6 +2,9 @@
 (async function () {
   // --- boot screen: steps tick off as the real data arrives; skippable; leaves when map + data are ready
   const BOOT_T0 = performance.now();
+  // The boot screen only plays on a fresh open, not when switching fields of operation.
+  let skipBoot = false; try { skipBoot = sessionStorage.getItem('lg-skipboot') === '1'; sessionStorage.removeItem('lg-skipboot'); } catch (e) { /* ignore */ }
+  if (skipBoot) document.getElementById('boot')?.remove();
   const bootEl = document.getElementById('boot');
   let bootN = 0;
   const bootStep = (k, v) => {
@@ -175,7 +178,7 @@
   const fieldSel = document.getElementById('field');
   fieldSel.innerHTML = FIELDS.map((x) => `<option value="${x.id}">${x.name}${x.live ? '' : ' (not deployed)'}</option>`).join('');
   fieldSel.value = FIELD.id;
-  fieldSel.onchange = () => { const u = new URL(location.href); u.searchParams.set('field', fieldSel.value); location.href = u.toString(); };
+  fieldSel.onchange = () => { try { sessionStorage.setItem('lg-skipboot', '1'); } catch (e) { /* ignore */ } const u = new URL(location.href); u.searchParams.set('field', fieldSel.value); location.href = u.toString(); };
   const lockTo = (m, b) => {
     m.fitBounds(b, { ...PAD(), animate: false });
     m.setMaxBounds(b.pad(0.15));
