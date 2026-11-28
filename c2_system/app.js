@@ -558,16 +558,21 @@
   const alertCount = document.getElementById('alertcount');
   let lastAlertMs = -Infinity, alertKey = '';
   let audioCtx = null;
+  // Alert sound. Browsers only allow audio after a user gesture, so the audio context is created and
+  // resumed on the first click/key; after that every live alert chimes (two tones; three for critical).
+  const unlockAudio = () => { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { /* no audio */ } };
+  ['pointerdown', 'keydown'].forEach((ev) => window.addEventListener(ev, unlockAudio, { capture: true }));
   function beep(sev) {
     if (!document.getElementById('alertsound').checked) return;
     try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.frequency.value = sev === 'critical' ? 1046 : sev === 'high' ? 880 : 660;
-      g.gain.setValueAtTime(0.0001, audioCtx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + (sev === 'critical' ? 0.5 : 0.25));
-      o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.55);
+      unlockAudio();
+      const f = sev === 'critical' ? [988, 1319, 988] : sev === 'high' ? [880, 1175] : [660, 880];
+      f.forEach((hz, k) => {
+        const t = audioCtx.currentTime + k * 0.16, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = 'square'; o.frequency.value = hz;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + 0.15);
+      });
     } catch (e) { /* audio blocked: silent */ }
   }
   const alertLine = (a) => `${a.title}${a.posts.length ? ` · ${a.posts.slice(0, 3).join(', ')}${a.posts.length > 3 ? ` +${a.posts.length - 3}` : ''}` : ''}`;
@@ -577,6 +582,8 @@
     el.className = `toast sev-${a.sev}`;
     el.innerHTML = `<b>${a.sev.toUpperCase()}</b><span>${tLocal(a.ms)} · ${alertLine(a)}</span><button aria-label="Dismiss">✕</button>`;
     el.querySelector('button').onclick = () => el.remove();
+    const behind = typeof liveOn !== 'undefined' && liveOn && (archiveRec || !atLive());
+    if (behind) el.querySelector('span').insertAdjacentHTML('afterbegin', '<em class="tlive">LIVE</em> ');
     el.onclick = (ev) => { if (ev.target.tagName !== 'BUTTON') jumpTo(a); };
     box.prepend(el);
     while (box.children.length > 3) box.lastChild.remove();
@@ -590,12 +597,13 @@
     map.setView([a.at[1], a.at[0]], Math.max(map.getZoom(), 12));
     if (document.body.classList.contains('is3d') && m3) m3.jumpTo({ center: a.at });
   }
-  function renderAlerts(nowMs, live) {
+  function renderAlerts(nowMs) {
+    // Alerts come from the live feed: the list and the pop-ups follow the live edge, whatever the
+    // playhead is showing (replay or an archived recording), so nothing new is ever missed.
+    nowMs = typeof liveMs === 'number' && liveOn ? liveMs : nowMs;
     const vis = ALERTS.filter((a) => a.ms <= nowMs);
-    // toasts only while playing forward, for alerts that just became visible and are not filtered
-    if (live) vis.filter((a) => a.ms > lastAlertMs && (a.status === 'active')).forEach((a) => { toast(a); beep(a.sev); });
+    if (liveOn) vis.filter((a) => a.ms > lastAlertMs && a.status === 'active').forEach((a) => { toast(a); beep(a.sev); });
     lastAlertMs = Math.max(lastAlertMs, nowMs);
-    if (!live) lastAlertMs = nowMs;
     const unacked = vis.filter((a) => a.status === 'active' && !acked.has(a.id));
     alertCount.textContent = unacked.length ? unacked.length : '';
     alertCount.className = `acount${unacked.some((a) => SEV_RANK[a.sev] >= 3) ? ' hot' : ''}`;
@@ -1260,7 +1268,7 @@
 
 
     renderFeed(nowMs, flash);
-    renderAlerts(nowMs, flash);
+    if (!liveOn) renderAlerts(nowMs);
     renderTrack(f);
     renderFriendlies(f);
     update3d(f);
@@ -1313,6 +1321,7 @@
     if (win && atLive() && prev <= win.b && liveMs > win.b - (win.b - win.a) * 0.05) { const d = liveMs - prev; win = { a: win.a + d, b: win.b + d }; }
     liveTs = ts;
     updateDvr();
+    renderAlerts(liveMs);
     requestAnimationFrame(liveTick);
   }
   const startLive = () => { if (!liveOn) { liveOn = true; requestAnimationFrame(liveTick); } };

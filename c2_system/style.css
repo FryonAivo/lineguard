@@ -454,7 +454,6 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 .imagery { transition: transform .25s ease, opacity .25s ease; }
 .imagery.closed { transform: translateX(calc(-100% - 20px)); opacity: 0; pointer-events: none; }
 .imagery summary { cursor: pointer; }
-.imagery summary::after { content: '‹'; float: right; margin-left: 10px; color: var(--muted); }
 .imgtab { position: fixed; z-index: 1000; left: 0; top: calc(var(--head-h) + 4px); width: 28px; padding: 10px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 8px;
   color: var(--ink); background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--hair); border-left: 0; cursor: pointer; }
 .imgtab span { writing-mode: vertical-rl; transform: rotate(180deg); font: 600 10px var(--sans); letter-spacing: .14em; }
@@ -538,3 +537,8 @@ footer .jumps button { font-size: 11px; padding: 4px 8px; background: rgba(0,0,0
 #clock { min-width: 168px !important; font-size: 13px !important; }
 @media (min-width: 901px) { body.noaside footer { width: min(1200px, calc(100vw - 2 * (var(--gap) * 2 + 36px))); } }
 @media (max-width: 900px) { footer .jumps { position: static; } }
+
+/* overlap fixes */
+.asidehide { right: calc(var(--gap) + 2px) !important; top: calc(var(--head-h) + 10px) !important; border: 1px solid var(--hair) !important; z-index: 1002 !important; width: 20px !important; height: 22px !important; }
+body.noaside .leaflet-right { right: calc(var(--gap) + 34px) !important; }
+.toast .tlive { font-style: normal; font: 700 10px var(--mono); color: #fff; background: #c62828; padding: 1px 4px; margin-right: 4px; }
