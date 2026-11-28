@@ -14,6 +14,7 @@
 <body>
 <div id="map"></div>
 <div id="map3d" hidden></div>
+<div id="toasts" aria-live="assertive"></div>
 
 <header>
   <div class="brand">
@@ -43,8 +44,13 @@
   </section>
 
   <section id="feedsec" class="panel">
-    <h2>Events</h2>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="feed" class="on" aria-selected="true">Events</button>
+      <button role="tab" data-tab="alerts" aria-selected="false">Alerts <span id="alertcount" class="acount"></span></button>
+      <label class="snd" title="Sound on new alerts"><input type="checkbox" id="alertsound" checked> sound</label>
+    </div>
     <ul id="feed"><li class="empty">Nothing yet. Press play.</li></ul>
+    <ul id="alerts" hidden><li class="empty">No alerts yet.</li></ul>
   </section>
 
   <section id="postsec" class="panel">

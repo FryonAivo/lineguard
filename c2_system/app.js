@@ -306,6 +306,126 @@
     }));
   }
 
+  // ------------------------------------------------------------- alerts ---
+  // Alerts are derived from the event stream: jamming events close in time and space form one alert,
+  // spoofing/OSNMA failures, cues, blue-force issues raise their own. Alerts the settlement filters
+  // damped are marked "filtered", ones matched to a friendly emitter "friendly"; neither makes noise.
+  const kmBetween = (a, b) => Math.hypot((b[0] - a[0]) * 111.32 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 111.32);
+  const ept = (e) => { const c = geomCenter(e.geometry); return [c[1], c[0]]; };
+  const ALERTS = [];
+  (() => {
+    const evs = events.slice().sort((a, b) => a.ms - b.ms);
+    for (const e of evs) {
+      const p = e.properties, d = p.details || {}, at = ept(e);
+      if (p.type === 'jamming') {
+        const open = ALERTS.find((x) => x.kind === 'jam' && x.status === 'active' && e.ms - x.last <= 10 * 60e3 && kmBetween(x.at, at) <= 12);
+        if (open) { open.last = e.ms; if (!open.posts.includes(d.post)) open.posts.push(d.post); continue; }
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'jam', ms: e.ms, last: e.ms, at, sev: 'medium', status: 'active', posts: [d.post], title: 'GNSS jamming detected', note: '' });
+      } else if (p.type === 'spoofing' || p.type === 'osnma_fail') {
+        const open = ALERTS.find((x) => x.kind === 'spoof' && e.ms - x.last <= 3 * 60e3 && kmBetween(x.at, at) <= 10);
+        if (open) { open.last = e.ms; if (!open.posts.includes(d.post)) open.posts.push(d.post); continue; }
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'spoof', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [d.post], title: 'GNSS spoofing / OSNMA authentication failure', note: '' });
+      } else if (p.type === 'tasking') {
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'cue', ms: e.ms, last: e.ms, at, sev: 'critical', status: 'active', posts: [], title: `CUE: ${d.asset} tasked`, note: d.reason || '' });
+        const j = ALERTS.filter((x) => x.kind === 'jam' && e.ms - x.ms <= 20 * 60e3 && kmBetween(x.at, at) <= 15).pop();
+        if (j) { j.sev = 'high'; j.note = 'Escalated to CUE'; }
+      } else if (p.type === 'confirmation' && d.result === 'CONFIRMED') {
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'confirm', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: 'T3 confirmed: hostile vehicle', note: d.finding || '' });
+      } else if (p.type === 'bft' && d.kind === 'unknown_near_friendly') {
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'bft', ms: e.ms, last: e.ms, at, sev: 'critical', status: 'active', posts: [], title: `Unknown jammer next to ${d.label || d.friendly}`, note: d.note });
+      } else if (p.type === 'bft' && d.kind === 'friendly_silent') {
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'bft', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: `${d.label || d.friendly} silent`, note: d.note });
+      } else if (p.type === 'bft' && d.kind === 'friendly_emitter') {
+        ALERTS.filter((x) => x.kind === 'jam' && e.ms >= x.ms - 2 * 60e3 && e.ms <= x.last + 3 * 60e3 && kmBetween(x.at, at) <= 8).forEach((x) => { x.status = 'friendly'; x.sev = 'info'; x.note = d.note; });
+      } else if (p.type === 'mitigation' && d.kind === 'context') {
+        ALERTS.filter((x) => x.kind === 'jam' && x.status === 'active' && e.ms >= x.ms - 2 * 60e3 && e.ms <= x.last + 4 * 60e3 && kmBetween(x.at, at) <= 15).forEach((x) => { x.status = 'filtered'; x.sev = 'low'; x.note = d.note; });
+      }
+    }
+    // settlement/road filters: any active jamming alert whose fixes the filters damped is marked filtered
+    evs.filter((e) => e.properties.type === 'mitigation' && (e.properties.details || {}).kind === 'context').forEach((c) => {
+      ALERTS.filter((x) => x.kind === 'jam' && x.status === 'active' && c.ms >= x.ms - 5 * 60e3 && c.ms <= x.last + 5 * 60e3 && kmBetween(x.at, ept(c)) <= 15)
+        .forEach((x) => { x.status = 'filtered'; x.sev = 'low'; x.note = c.properties.details.note; });
+    });
+    // a jamming alert that no fix ever corroborated (single post, no localisation) is low priority
+    const locs = evs.filter((e) => e.properties.type === 'localisation');
+    ALERTS.filter((x) => x.kind === 'jam' && x.status === 'active').forEach((x) => {
+      const fixed = locs.some((l) => l.ms >= x.ms - 60e3 && l.ms <= x.last + 3 * 60e3 && kmBetween(ept(l), x.at) <= 15);
+      if (!fixed && x.posts.length < 2) { x.status = 'uncorroborated'; x.sev = 'low'; x.note = 'Single post, no fix from other posts: logged, no alarm.'; }
+    });
+  })();
+  // scenario-local clock (the scenario's UTC offset, not the viewer's time zone)
+  const OFF_MIN = (() => { const m = /([+-])(\d\d):(\d\d)$/.exec(TL.meta.start); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0; })();
+  const tLocal = (ms) => new Date(ms + OFF_MIN * 60e3).toISOString().slice(11, 16);
+  const SEV_RANK = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
+  const acked = new Set();
+  const alertList = document.getElementById('alerts');
+  const alertCount = document.getElementById('alertcount');
+  let lastAlertMs = -Infinity, alertKey = '';
+  let audioCtx = null;
+  function beep(sev) {
+    if (!document.getElementById('alertsound').checked) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = sev === 'critical' ? 1046 : sev === 'high' ? 880 : 660;
+      g.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + (sev === 'critical' ? 0.5 : 0.25));
+      o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.55);
+    } catch (e) { /* audio blocked: silent */ }
+  }
+  const alertLine = (a) => `${a.title}${a.posts.length ? ` · ${a.posts.slice(0, 3).join(', ')}${a.posts.length > 3 ? ` +${a.posts.length - 3}` : ''}` : ''}`;
+  function toast(a) {
+    const box = document.getElementById('toasts');
+    const el = document.createElement('div');
+    el.className = `toast sev-${a.sev}`;
+    el.innerHTML = `<b>${a.sev.toUpperCase()}</b><span>${tLocal(a.ms)} · ${alertLine(a)}</span><button aria-label="Dismiss">✕</button>`;
+    el.querySelector('button').onclick = () => el.remove();
+    el.onclick = (ev) => { if (ev.target.tagName !== 'BUTTON') jumpTo(a); };
+    box.prepend(el);
+    while (box.children.length > 3) box.lastChild.remove();
+    setTimeout(() => el.classList.add('out'), 6000);
+    setTimeout(() => el.remove(), 6600);
+  }
+  function jumpTo(a) {
+    const i = Math.max(0, Math.min(frames.length - 1, Math.floor((a.ms - t0) / stepMs)));
+    simMs = t0 + i * stepMs; show(i, false);
+    map.setView([a.at[1], a.at[0]], Math.max(map.getZoom(), 12));
+    if (document.body.classList.contains('is3d') && m3) m3.jumpTo({ center: a.at });
+  }
+  function renderAlerts(nowMs, live) {
+    const vis = ALERTS.filter((a) => a.ms <= nowMs);
+    // toasts only while playing forward, for alerts that just became visible and are not filtered
+    if (live) vis.filter((a) => a.ms > lastAlertMs && (a.status === 'active')).forEach((a) => { toast(a); beep(a.sev); });
+    lastAlertMs = Math.max(lastAlertMs, nowMs);
+    if (!live) lastAlertMs = nowMs;
+    const unacked = vis.filter((a) => a.status === 'active' && !acked.has(a.id));
+    alertCount.textContent = unacked.length ? unacked.length : '';
+    alertCount.className = `acount${unacked.some((a) => SEV_RANK[a.sev] >= 3) ? ' hot' : ''}`;
+    const key = vis.map((a) => a.id + (acked.has(a.id) ? 'k' : '')).join();
+    if (key === alertKey) return;
+    alertKey = key;
+    if (!vis.length) { alertList.innerHTML = '<li class="empty">No alerts yet.</li>'; return; }
+    alertList.innerHTML = vis.slice().reverse().map((a) => {
+      const st = a.status !== 'active' ? a.status : acked.has(a.id) ? 'acknowledged' : 'new';
+      return `<li class="alert sev-${a.sev} st-${st}" data-id="${a.id}">
+        <div class="arow"><span class="t">${tLocal(a.ms)}</span><b class="sev">${a.sev}</b><span class="ast">${st}</span>
+        ${st === 'new' ? `<button class="ack" data-id="${a.id}">Ack</button>` : ''}</div>
+        <div class="atitle">${alertLine(a)}</div>${a.note ? `<div class="anote">${a.note}</div>` : ''}
+        <div class="afield">${FIELD.name}</div></li>`;
+    }).join('');
+    alertList.querySelectorAll('li.alert').forEach((li) => li.addEventListener('click', (ev) => {
+      const a = ALERTS.find((x) => x.id === li.dataset.id);
+      if (ev.target.classList.contains('ack')) { acked.add(a.id); alertKey = ''; renderAlerts(nowMs, false); return; }
+      jumpTo(a);
+    }));
+  }
+  document.querySelectorAll('#feedsec .tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#feedsec .tabs [data-tab]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
+    document.getElementById('feed').hidden = b.dataset.tab !== 'feed';
+    alertList.hidden = b.dataset.tab !== 'alerts';
+  }));
+
   // ---------------------------------------------------------- T3 visuals ---
   const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   const S2 = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg';
@@ -937,6 +1057,7 @@
 
 
     renderFeed(nowMs, flash);
+    renderAlerts(nowMs, flash);
     renderTrack(f);
     renderFriendlies(f);
     update3d(f);

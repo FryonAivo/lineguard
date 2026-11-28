@@ -7,8 +7,8 @@
   "end": "23:50",
   "step_s": 30,
   "posts": {
-    "comment": "Front line ~1.5 km in from the border, ~5 km spacing; rear line 5 km in, shifted half a step (zigzag).",
-    "t_from": 27.05,
+    "comment": "Front line ~1.5 km in from the border, ~5 km spacing; rear line 5 km in, shifted half a step (zigzag). Extended west past Lesovo (26.45E).",
+    "t_from": 26.45,
     "t_to": 27.98,
     "t_step": 0.06,
     "offset_km": 1.5,
@@ -270,7 +270,7 @@
     "axis": "lon",
     "inward": "north",
     "center": [
-      27.7,
+      27.25,
       42.0
     ],
     "line_label": "BG\u2013TR border (Natural Earth 10 m, real)"
@@ -282,8 +282,8 @@
         "id": "F1",
         "label": "BP Patrol 1",
         "param_frac": [
-          0.45,
-          0.7
+          0.667,
+          0.817
         ],
         "offset_km": 3.0,
         "speed_kmh": 40,
@@ -301,8 +301,8 @@
         "id": "F2",
         "label": "Frontex Patrol 2",
         "param_frac": [
-          0.1,
-          0.3
+          0.451,
+          0.575
         ],
         "offset_km": 4.0,
         "speed_kmh": 35,
