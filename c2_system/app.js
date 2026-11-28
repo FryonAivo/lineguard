@@ -1798,6 +1798,8 @@
   const scrub = document.getElementById('scrub');
   const playBtn = document.getElementById('play');
   const speedSel = document.getElementById('speed');
+  try { const v = localStorage.getItem('lg-speed'); if (v && [...speedSel.options].some((o) => o.value === v)) speedSel.value = v; } catch (e) { /* ignore */ }
+  speedSel.addEventListener('change', () => { try { localStorage.setItem('lg-speed', speedSel.value); } catch (e) { /* ignore */ } });
   scrub.max = frames.length - 1;
   const tEnd = Date.parse(frames[frames.length - 1].t);
   document.getElementById('ticks').innerHTML = events
@@ -1834,7 +1836,8 @@
   }
   function liveTick(ts) {
     const prev = liveMs;
-    if (liveTs != null && liveMs < tEnd) liveMs = Math.min(tEnd, liveMs + (ts - liveTs) * Number(speedSel.value));
+    // the live edge is the present: it moves in real time, whatever speed a replay is watched at
+    if (liveTs != null && liveMs < tEnd) liveMs = Math.min(tEnd, liveMs + (ts - liveTs));
     if (win && atLive() && prev <= win.b && liveMs > win.b - (win.b - win.a) * 0.05) { const d = liveMs - prev; win = { a: win.a + d, b: win.b + d }; }
     liveTs = ts;
     updateDvr();
