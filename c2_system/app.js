@@ -634,16 +634,23 @@
       const add = (id, data) => m3.addSource(id, { type: 'geojson', data });
       add('aoi', aoi); add('border', border); add('cells', fc([])); add('posts', fc([])); add('t1', t1);
       add('path', fc([])); add('track', fc([])); add('fix', fc([])); add('uav', fc([])); add('friend', fc([]));
+      add('rays', fc([])); add('wedges', fc([])); add('uavbody', fc([])); add('uavmast', fc([]));
       m3.addLayer({ id: 'aoi', type: 'line', source: 'aoi', paint: { 'line-color': '#c8d3dc', 'line-width': 1, 'line-dasharray': [2, 3], 'line-opacity': 0.6 } });
       m3.addLayer({ id: 'cells', type: 'fill', source: 'cells', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['get', 'op'] } });
       m3.addLayer({ id: 'border', type: 'line', source: 'border', paint: { 'line-color': '#ffffff', 'line-width': 2.5 } });
       m3.addLayer({ id: 't1', type: 'line', source: 't1', paint: { 'line-color': C.t1, 'line-width': 2.5, 'line-dasharray': [3, 2] } });
       m3.addLayer({ id: 'path', type: 'line', source: 'path', paint: { 'line-color': C.hostile, 'line-width': 3, 'line-dasharray': [3, 2] } });
       m3.addLayer({ id: 'posts', type: 'circle', source: 'posts', paint: { 'circle-radius': 5, 'circle-color': ['get', 'col'], 'circle-stroke-color': C.friend, 'circle-stroke-width': 1.5, 'circle-pitch-alignment': 'viewport' } });
+      // detection lines from the posts, as in 2D: bearing ±1σ wedges and lines, or post-to-fix lines
+      m3.addLayer({ id: 'wedges', type: 'fill', source: 'wedges', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['get', 'op'] } });
+      m3.addLayer({ id: 'rays', type: 'line', source: 'rays', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'op'] } });
       m3.addLayer({ id: 'fix', type: 'circle', source: 'fix', paint: { 'circle-radius': 7, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': C.unknown, 'circle-stroke-width': 2 } });
       m3.addLayer({ id: 'friend', type: 'circle', source: 'friend', paint: { 'circle-radius': 6, 'circle-color': ['get', 'col'], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
       m3.addLayer({ id: 'track', type: 'circle', source: 'track', paint: { 'circle-radius': 8, 'circle-color': C.hostile, 'circle-stroke-color': '#000', 'circle-stroke-width': 1.5 } });
-      m3.addLayer({ id: 'uav', type: 'circle', source: 'uav', paint: { 'circle-radius': 7, 'circle-color': C.friend, 'circle-stroke-color': '#000', 'circle-stroke-width': 1.5 } });
+      // UAV: ground shadow + a mast up to the flight altitude + the airframe as a floating block
+      m3.addLayer({ id: 'uav', type: 'circle', source: 'uav', paint: { 'circle-radius': 5, 'circle-color': 'rgba(0,0,0,.6)', 'circle-stroke-color': C.friend, 'circle-stroke-width': 1, 'circle-pitch-alignment': 'map' } });
+      m3.addLayer({ id: 'uavmast', type: 'fill-extrusion', source: 'uavmast', paint: { 'fill-extrusion-color': C.friend, 'fill-extrusion-base': 0, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.6 } });
+      m3.addLayer({ id: 'uavbody', type: 'fill-extrusion', source: 'uavbody', paint: { 'fill-extrusion-color': C.friend, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.95 } });
       m3.addLayer({ id: 'labels', type: 'symbol', source: 'friend', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.3], 'text-anchor': 'top' }, paint: { 'text-color': C.friend, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
       m3.addLayer({ id: 'labels-uav', type: 'symbol', source: 'uav', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.3], 'text-anchor': 'top' }, paint: { 'text-color': C.friend, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
       m3.addLayer({ id: 'labels-trk', type: 'symbol', source: 'track', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.4], 'text-anchor': 'top' }, paint: { 'text-color': C.hostile, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
@@ -661,6 +668,8 @@
       m3.setPaintProperty(lid, 'raster-opacity', st.opacity);
     });
   }
+  // Simulated flight altitude, drawn 1.8x like the terrain so the drone sits visibly above the hills.
+  const UAV_AGL = 300, UAV_VIS = 1.8;
   const cellFeat = Object.fromEntries(grid.features.map((g) => [g.properties.id, g]));
   function update3d(f) {
     last3 = f;
@@ -676,7 +685,34 @@
     m3.getSource('path').setData(fc(tr ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: tr.path }, properties: {} }] : []));
     m3.getSource('track').setData(fc(tr ? [pt(tr.pos[0], tr.pos[1], { label: tr.source === 'uav' ? 'TRACK (UAV)' : 'TRACK' })] : []));
     m3.getSource('fix').setData(fc(f.loc ? [pt(f.loc.lon, f.loc.lat)] : []));
-    m3.getSource('uav').setData(fc(f.uav && f.uav.phase !== 'launching' ? [pt(f.uav.pos[0], f.uav.pos[1], { label: `UAV · ${(f.uav.sensor || '').toUpperCase()}` })] : []));
+    const flying = f.uav && f.uav.phase !== 'launching';
+    m3.getSource('uav').setData(fc(flying ? [pt(f.uav.pos[0], f.uav.pos[1], { label: `UAV · ${(f.uav.sensor || '').toUpperCase()} · ${UAV_AGL} m AGL` })] : []));
+    // square footprint of side m metres around a point, for the extrusions
+    const sq = ([lon, lat], m, props) => { const dy = m / 2 / 111320, dx = dy / Math.cos(lat * Math.PI / 180); return { type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]]] } }; };
+    m3.getSource('uavmast').setData(fc(flying ? [sq(f.uav.pos, 18, { h: UAV_AGL * UAV_VIS })] : []));
+    m3.getSource('uavbody').setData(fc(flying ? [sq(f.uav.pos, 160, { b: UAV_AGL * UAV_VIS, h: UAV_AGL * UAV_VIS + 60 })] : []));
+    // detection lines
+    const rays = [], wedges = [];
+    if (f.loc) {
+      const dimR = f.track && f.track.source === 'uav' ? 0.25 : 1;
+      const dst = ([lon, lat], brg, km) => { const t = brg * Math.PI / 180; return [lon + km * Math.sin(t) / (111.32 * Math.cos(lat * Math.PI / 180)), lat + km * Math.cos(t) / 111.32]; };
+      const kmTo = ([a, b], [c, d]) => Math.hypot((c - a) * 111.32 * Math.cos(b * Math.PI / 180), (d - b) * 111.32);
+      const src = [f.loc.lon, f.loc.lat];
+      f.posts.forEach((r, k) => {
+        if (!(r[0] >= 8 || r[6] != null)) return;
+        const ji = r[0], f01 = Math.min(1, ji / 255), from = TL.posts[k].pos;
+        const props = { col: rayColor(ji), w: (1.5 + 6 * f01) * (dimR < 1 ? 0.5 : 1), op: (0.45 + 0.5 * f01) * dimR };
+        if (r[6] != null) {
+          const len = Math.max(3, kmTo(from, src) + 3);
+          rays.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: [from, dst(from, r[6], len)] } });
+          wedges.push({ type: 'Feature', properties: { col: props.col, op: 0.12 * dimR }, geometry: { type: 'Polygon', coordinates: [[from, dst(from, r[6] - r[7], len), dst(from, r[6] + r[7], len), from]] } });
+        } else {
+          rays.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: [from, src] } });
+        }
+      });
+    }
+    m3.getSource('rays').setData(fc(rays));
+    m3.getSource('wedges').setData(fc(wedges));
     m3.getSource('friend').setData(fc((f.friendlies || []).map((x) => pt(x.pos[0], x.pos[1], { label: x.silent ? `${x.id} (silent)` : x.id, col: x.silent ? C.muted : C.friend }))));
   }
   // Look at the action: the tracked vehicle if there is one, else the latest fix, else the 2D view centre.
