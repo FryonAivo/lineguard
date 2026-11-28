@@ -88,7 +88,33 @@
   // ---------------------------------------------------------------- map ---
   const map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([TL.meta.site.center[1], TL.meta.site.center[0]], 10);
   L.control.zoom({ position: 'topright' }).addTo(map);
-  L.control.scale({ position: 'bottomright', imperial: false, maxWidth: 140 }).addTo(map);
+  // Scale bar pinned to the exact bottom-right corner of the screen. It measures the ground distance
+  // across the middle of the screen, so it is right in 2D at any zoom and latitude, and in tilted 3D.
+  const scaleEl = document.createElement('div');
+  scaleEl.id = 'scalebar';
+  scaleEl.innerHTML = '<span class="sb-bar"></span><span class="sb-lbl"></span>';
+  document.body.appendChild(scaleEl);
+  const hav = (a, b) => { const R = 6371008.8, r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLon = (b[0] - a[0]) * r; const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLon / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+  function updateScale() {
+    const W = window.innerWidth, H = window.innerHeight, x0 = W / 2 - 50, x1 = W / 2 + 50, y = H / 2;
+    let mpp;
+    if (document.body.classList.contains('is3d') && m3) {
+      const a = m3.unproject([x0, y]), b = m3.unproject([x1, y]);
+      mpp = hav([a.lng, a.lat], [b.lng, b.lat]) / 100;
+    } else {
+      const r = map.getContainer().getBoundingClientRect();
+      const a = map.containerPointToLatLng([x0 - r.left, y - r.top]), b = map.containerPointToLatLng([x1 - r.left, y - r.top]);
+      mpp = map.distance(a, b) / 100;
+    }
+    if (!isFinite(mpp) || mpp <= 0) return;
+    const maxM = mpp * 120;
+    const p10 = 10 ** Math.floor(Math.log10(maxM));
+    const nice = [5, 2, 1].map((k) => k * p10).find((v) => v <= maxM) || p10;
+    scaleEl.querySelector('.sb-bar').style.width = `${Math.round(nice / mpp)}px`;
+    scaleEl.querySelector('.sb-lbl').textContent = nice >= 1000 ? `${nice / 1000} km` : `${nice} m`;
+  }
+  map.on('move zoom resize', updateScale);
+  window.addEventListener('resize', updateScale);
   const view3d = L.control({ position: 'topright' });
   view3d.onAdd = () => { const b = L.DomUtil.create('button', 'btn3d'); b.textContent = '3D'; b.title = 'Toggle 3D terrain view'; L.DomEvent.disableClickPropagation(b); b.onclick = () => toggle3d(); return b; };
   view3d.addTo(map);
@@ -641,7 +667,8 @@
         sky: { 'sky-color': '#05080b', 'horizon-color': '#1a2630', 'fog-color': '#05080b', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.4 },
       },
     });
-    m3.addControl(new maplibregl.ScaleControl({ maxWidth: 140, unit: 'metric' }), 'bottom-right');
+    m3.on('move', updateScale);
+    m3.once('idle', updateScale);
     // No separate 3D zoom buttons: the 2D zoom control drives the 3D view while it is open.
     const zc = document.querySelector('.leaflet-control-zoom');
     if (zc && !zc.dataset.m3) {
@@ -801,6 +828,7 @@
       parked = [];
       if (c) map.setView([c.lat, c.lng], Math.max(map.getMinZoom(), Math.round(z - 1)), { animate: false });
       if (cur >= 0) render(cur, false);
+      updateScale();
     }
   }
 
@@ -957,6 +985,7 @@
   document.addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); setPlaying(!playing); } });
 
   show(0, false);
+  updateScale();
 
   // ------------------------------------------------- imagery sources ---
   // Lattice-style source manager: each imagery or derived layer over the topo base, with its date,
