@@ -140,10 +140,12 @@ button.link:hover { color: var(--text); }
   #feed li.new { animation: none; }
   .ladder span { transition: none; }
 }
-.uav.ghost { background: #9aa5ae; opacity: .8; }
 .ipt { font: 600 11px/16px Barlow, system-ui, sans-serif; color: #fff; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .pmark { font: 600 11px/14px Barlow, system-ui, sans-serif; color: var(--spoof); text-align: center; text-shadow: 0 0 3px #000, 0 0 3px #000; }
-.card .cmpline { font-size: 13px; color: var(--muted); border-left: 2px solid var(--spoof); padding-left: 8px; }
 .src { display: block; font-weight: 600; margin-bottom: 2px; }
 .src-uav { color: var(--ok); } .src-posts { color: var(--text); } .src-coasting { color: var(--watch); }
 .gnssflag { font: 600 10px/14px Barlow, system-ui, sans-serif; color: var(--watch); white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.fieldsel { margin-left: 14px; color: var(--muted); font-size: 13px; }
+.fieldsel select { margin-left: 6px; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
+body.placeholder .provenance { visibility: hidden; }
+body.placeholder footer { display: none; }

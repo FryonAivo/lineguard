@@ -1,6 +1,38 @@
 /* Lineguard C2 mock-up: plays back data/timeline.json produced by sim/simulate.py */
 (async function () {
   const load = (p) => fetch(p).then((r) => r.json());
+
+  // ------------------------------------------------- fields of operation ---
+  // One deployment is live; the others are contract placeholders (planning view only).
+  const FIELDS = [
+    { id: 'strandzha', name: 'Strandzha · Bulgaria–Turkey', live: true },
+    { id: 'blacksea', name: 'Black Sea coast · Burgas–Varna', live: false, bounds: [[42.40, 27.40], [43.25, 28.25]] },
+    { id: 'evros', name: 'Evros · Greece–Turkey', live: false, bounds: [[40.75, 25.95], [41.75, 26.75]] },
+    { id: 'podlasie', name: 'Podlasie · Poland–Belarus', live: false, bounds: [[52.35, 23.35], [53.95, 24.25]] },
+  ];
+  const FIELD = FIELDS.find((x) => x.id === new URLSearchParams(location.search).get('field')) || FIELDS[0];
+  const fieldSel = document.getElementById('field');
+  fieldSel.innerHTML = FIELDS.map((x) => `<option value="${x.id}">${x.name}${x.live ? '' : ' (not deployed)'}</option>`).join('');
+  fieldSel.value = FIELD.id;
+  fieldSel.onchange = () => { const u = new URL(location.href); u.searchParams.set('field', fieldSel.value); location.href = u.toString(); };
+  const lockTo = (m, b) => {
+    m.fitBounds(b, { padding: [10, 10], animate: false });
+    m.setMaxBounds(b.pad(0.15));
+    m.options.maxBoundsViscosity = 1.0;
+    m.setMinZoom(m.getZoom());
+  };
+  if (!FIELD.live) {
+    document.body.classList.add('placeholder');
+    const m = L.map('map', { zoomControl: true }).setView(L.latLngBounds(FIELD.bounds).getCenter(), 9);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri World Imagery', maxZoom: 18 }).addTo(m);
+    L.geoJSON(await load('data/borders_all.geojson'), { interactive: false, style: { color: '#ffffff', weight: 1.5, opacity: 0.6 } }).addTo(m);
+    const b = L.latLngBounds(FIELD.bounds);
+    L.rectangle(b, { color: '#c8d3dc', weight: 1, dashArray: '4 6', fill: false, interactive: false }).addTo(m);
+    lockTo(m, b);
+    document.querySelector('aside').innerHTML = `<section><h2>${FIELD.name}</h2><p>No live deployment in this field of operations.</p><p class="muted">Contract placeholder: the area is shown for planning only. Posts, T1 analysis and tasking appear here once a deployment is live.</p></section>`;
+    document.querySelector('footer').hidden = true;
+    return;
+  }
   // Fixed sensor configuration: two staggered post lines, servo-swept directional antenna on every post.
   const MODE = 'servo';
   const [border, posts, grid, t1, TL] = await Promise.all([
@@ -70,12 +102,6 @@
   const dest = (ll, brg, km) => { const t = brg * Math.PI / 180; return L.latLng(ll.lat + km * Math.cos(t) / 111.32, ll.lng + km * Math.sin(t) / (111.32 * Math.cos(ll.lat * Math.PI / 180))); };
   const rayColor = (ji) => { const f = Math.min(1, ji / 255); return `rgb(255,${Math.round(220 - 170 * f)},${Math.round(60 - 40 * f)})`; };
   const taskLayer = L.layerGroup();
-  const truthLayer = L.layerGroup();
-  TL.meta.actors.forEach((a) => {
-    L.polyline(a.route.map(([x, y]) => [y, x]), { color: '#ff4fd8', weight: 1.5, dashArray: '2 6', opacity: 0.7 })
-      .bindTooltip(`Ground truth (simulated): ${a.label}`).addTo(truthLayer);
-  });
-  const actorMarkers = {};
 
   [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
   const layerCtl = L.control.layers(bases, {
@@ -90,7 +116,6 @@
     'Signal lines': rayLayer,
     'Uncertainty ellipse': locLayer,
     'T3 tasking area': taskLayer,
-    'Ground truth (sim)': truthLayer,
   }, { collapsed: true }).addTo(map);
 
   const legend = L.control({ position: 'bottomleft' });
@@ -103,7 +128,7 @@
     return d;
   };
   legend.addTo(map);
-  map.fitBounds(aoiLayer.getBounds(), { padding: [10, 10] });
+  lockTo(map, aoiLayer.getBounds());
 
   // ------------------------------------------------------------ panels ---
   const ladder = document.getElementById('ladder');
@@ -178,17 +203,14 @@
   const uavIcon = (cls) => L.divIcon({ className: '', html: `<div class="uav ${cls}">UAV</div>`, iconSize: [40, 18], iconAnchor: [20, 9] });
   const baseIcon = L.divIcon({ className: '', html: '<div class="base">BASE</div>', iconSize: [44, 18], iconAnchor: [22, 9] });
 
-  const fixedLayer = L.layerGroup().addTo(map);
   const predLayer = L.layerGroup().addTo(map);
   layerCtl.addOverlay(predLayer, 'Track and predicted path');
   layerCtl.addOverlay(droneLayer, 'T3 UAV');
-  layerCtl.addOverlay(fixedLayer, 'Fixed-point UAV (comparison)');
-  const ST = TL.meta.stats;
 
   let cardKey = '';
   function renderCards(nowMs, f) {
     const tasks = events.filter((e) => e.properties.type === 'tasking' && e.ms <= nowMs);
-    const u = f.uav, nf = f.uav_fixed_point;
+    const u = f.uav;
     const state = tasks.map((e) => {
       const d = e.properties.details;
       const conf = events.find((c) => c.properties.type === 'confirmation' && c.properties.details.result === 'CONFIRMED' && c.properties.details.task === d.id && c.ms <= nowMs);
@@ -204,11 +226,9 @@
         L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: conf ? '#3ccf7a' : '#ff5a4f', weight: 2, fillOpacity: 0.05 }).bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
         const [clon, clat] = conf ? conf.geometry.coordinates : d.aoi_center;
         const thumb = conf ? `<div class="thumb ${d.chosen === 'drone' ? 'dronecam' : ''}"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="cross"></span><span class="lbl">Example image (Esri basemap), not a capture</span></div>` : '';
-        const cmp = d.chosen === 'drone' ? `<p class="cmpline">Predicted-path UAV: ${ST.uav_acquired ? `finds the vehicle at ${ST.uav_acquired}` : `misses (closest ${ST.uav_min_miss_km} km)`}. UAV sent to the fixed cue point: ${ST.fixed_point_acquired ? `finds it at ${ST.fixed_point_acquired}` : `never finds it (closest ${ST.fixed_point_min_miss_km} km)`}.</p>` : '';
         return `<div class="card${conf ? ' done' : ''}">
           <div class="row"><b>${d.id}: ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
           <p>${conf ? conf.properties.details.finding : d.reason}</p>
-          ${cmp}
           ${thumb}
           <details><summary>Details</summary>
             <p>Why this asset: ${d.choice_reason}</p>
@@ -236,7 +256,6 @@
 
     // UAVs (positions come from the simulator)
     droneLayer.clearLayers();
-    fixedLayer.clearLayers();
     const tk = state.find((x) => x.d.chosen === 'drone');
     if (tk && u) {
       const d = tk.d;
@@ -251,11 +270,8 @@
       }
       const col = u.acquired ? '#49c47e' : '#f0a23a';
       L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
-      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.miss_km != null ? `, ${u.miss_km} km from the vehicle (sim truth)` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
+      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
       if (u.gnss === 'DENIED') L.marker(pos, { icon: L.divIcon({ className: '', html: '<div class="gnssflag">GNSS denied · visual-inertial nav</div>', iconSize: [170, 14], iconAnchor: [-24, 7] }), interactive: false }).addTo(droneLayer);
-      if (nf) {
-        L.marker(L.latLng(nf.pos[1], nf.pos[0]), { icon: uavIcon('ghost') }).bindTooltip(`Comparison: UAV sent to the fixed cue point${nf.miss_km != null ? `, ${nf.miss_km} km from the vehicle` : ''}`).addTo(fixedLayer);
-      }
     }
   }
 
@@ -430,7 +446,7 @@
     }
     const srcTxt = { uav: 'Position source: UAV auto-track (thermal, ~25 m, assumed). Ground posts are secondary.', posts: 'Position source: ground posts.', coasting: 'Position source: none right now, track coasting on prediction.' }[SRC];
     document.getElementById('fix').innerHTML = `<b class="src src-${SRC}">${srcTxt}</b> ` + (f.loc
-      ? `Post fix from ${f.loc.n_posts} posts: ${f.loc.area_km2 ?? '–'} km² area, ${f.loc.err_km ?? '–'} km from truth (simulated).`
+      ? `Post fix from ${f.loc.n_posts} posts, uncertainty ${f.loc.area_km2 ?? '–'} km².`
       : 'No post fix: fewer than 2 posts hear a jammer.');
 
     // localisation
@@ -443,15 +459,6 @@
       locLayer.clearLayers();
     }
 
-    // actors (ground truth)
-    const seen = new Set();
-    f.actors.forEach((a) => {
-      seen.add(a.id);
-      if (!actorMarkers[a.id]) actorMarkers[a.id] = L.circleMarker([a.lat, a.lon], { radius: 5, color: '#ff4fd8', weight: 2, fillColor: '#111', fillOpacity: 1 }).addTo(truthLayer);
-      actorMarkers[a.id].setLatLng([a.lat, a.lon]).bindTooltip(`${a.id} ground truth (simulated)${a.jam ? ' · jammer ON' : ''}${a.spoof ? ' · spoofer ON' : ''}${a.rf ? ' · drone link' : ''}`);
-      actorMarkers[a.id].setStyle({ fillColor: a.jam ? '#ff4fd8' : '#111' });
-    });
-    Object.keys(actorMarkers).forEach((id) => { if (!seen.has(id)) { truthLayer.removeLayer(actorMarkers[id]); delete actorMarkers[id]; } });
 
     renderFeed(nowMs, flash);
     renderTrack(f);
