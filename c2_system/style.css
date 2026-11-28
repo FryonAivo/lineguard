@@ -405,7 +405,8 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 .legend details[open] > summary { margin-bottom: 4px; }
 .legend { padding: 6px 10px; }
 /* boot screen */
-#boot { position: fixed; inset: 0; z-index: 9999; background: #030506; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; transition: opacity .55s ease; }
+#boot { position: fixed; inset: 0; z-index: 9999; background: #030506; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; transition: opacity .8s cubic-bezier(.2,.7,.3,1), transform .8s cubic-bezier(.2,.7,.3,1); }
+#boot.out { transform: scale(1.03); }
 #boot.out { opacity: 0; pointer-events: none; }
 #boot .b-grid { position: absolute; inset: -50%; background-image: linear-gradient(rgba(128,224,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(128,224,255,.06) 1px, transparent 1px); background-size: 40px 40px; transform: perspective(600px) rotateX(55deg); animation: bgrid 6s linear infinite; }
 @keyframes bgrid { to { background-position: 0 40px, 40px 0; } }

@@ -13,7 +13,7 @@
   const bootDone = () => {
     if (!bootEl || bootEl.classList.contains('out') || bootHold) return;
     const wait = Math.max(0, 1400 - (performance.now() - BOOT_T0));
-    setTimeout(() => { bootEl.classList.add('out'); setTimeout(() => bootEl.remove(), 600); }, wait);
+    setTimeout(() => { bootEl.classList.add('out'); setTimeout(() => bootEl.remove(), 850); }, wait);
   };
   // Holo globe behind the boot screen: tilted wireframe sphere, rotating, with satellites on inclined orbits.
   if (bootEl) {
@@ -91,7 +91,7 @@
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) requestAnimationFrame(draw); else draw(performance.now());
   }
   if (bootEl) {
-    const skip = () => { bootEl.classList.add('out'); setTimeout(() => bootEl.remove(), 300); };
+    const skip = () => { bootEl.classList.add('out'); setTimeout(() => bootEl.remove(), 850); };
     bootEl.addEventListener('click', skip);
     window.addEventListener('keydown', skip, { once: true });
     setTimeout(bootDone, 8000); // never block the app
