@@ -427,7 +427,13 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 #boot .b-sweep { position: absolute; left: 0; right: 0; height: 120px; background: linear-gradient(transparent, rgba(128,224,255,.12), transparent); animation: bsweep 2.2s ease-in-out infinite; }
 @keyframes bsweep { from { top: -120px; } to { top: 100%; } }
 #boot .b-inner { position: relative; width: min(420px, 86vw); }
-#boot .b-mark { font: 700 34px/1 'Chakra Petch', var(--sans); letter-spacing: .18em; color: var(--ink); animation: bflick 1.2s steps(2) 1; }
+#boot .b-cli { font: 12px var(--mono); color: var(--muted); margin-bottom: 10px; }
+#boot .b-prompt { color: var(--neutral); }
+#boot .b-mark { font: 700 54px/1 'IBM Plex Mono', var(--mono); letter-spacing: .06em; color: var(--ink); min-height: 1em; white-space: pre; display: flex; align-items: center; text-shadow: 0 0 18px rgba(128,224,255,.35); }
+#boot .b-typed.glitch { color: var(--friend); transform: translateX(2px) skewX(-6deg); text-shadow: -2px 0 rgba(255,107,94,.7), 2px 0 rgba(128,224,255,.7); }
+#boot .b-caret { display: inline-block; width: .55em; height: .9em; margin-left: .08em; background: var(--friend); box-shadow: 0 0 10px var(--friend); animation: bcaret 1s steps(1) infinite; }
+@keyframes bcaret { 50% { opacity: 0; } }
+@media (max-width: 600px) { #boot .b-mark { font-size: 36px; } }
 @keyframes bflick { 0% { opacity: 0; } 30% { opacity: 1; } 45% { opacity: .3; } 60%, 100% { opacity: 1; } }
 #boot .b-sub { font: 11px var(--mono); letter-spacing: .2em; color: var(--muted); margin: 8px 0 18px; }
 #boot .b-bar { height: 2px; background: rgba(255,255,255,.08); margin-bottom: 14px; }
@@ -439,7 +445,7 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 #boot .b-steps li.ok .v { color: var(--friend); }
 #boot .b-steps li.ok .v::after { content: ''; }
 #boot .b-skip { margin-top: 18px; font: 10px var(--mono); color: var(--faint); letter-spacing: .1em; }
-@media (prefers-reduced-motion: reduce) { #boot .b-grid, #boot .b-sweep, #boot .b-mark { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #boot .b-grid, #boot .b-sweep, #boot .b-caret { animation: none; } }
 
 #boot #b-globe { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .85; }
 #boot .b-inner { z-index: 2; background: radial-gradient(closest-side, rgba(3,5,6,.85), rgba(3,5,6,0)); padding: 24px 28px; }

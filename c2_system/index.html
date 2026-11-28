@@ -6,7 +6,7 @@
 <title>Lineguard C2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&family=IBM+Plex+Mono:wght@400;500&family=Chakra+Petch:wght@700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&family=IBM+Plex+Mono:wght@400;500;700&family=Chakra+Petch:wght@700&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
@@ -15,7 +15,8 @@
 <div id="boot" role="status" aria-label="Loading">
   <div class="b-grid"></div><canvas id="b-globe" aria-hidden="true"></canvas><div class="b-sweep"></div>
   <div class="b-inner">
-    <div class="b-mark">LINEGUARD</div>
+    <div class="b-cli"><span class="b-prompt">root@c2:~$</span> <span class="b-cmd">./lineguard --start</span></div>
+    <div class="b-mark" aria-label="LINEGUARD"><span class="b-typed"></span><span class="b-caret"></span></div>
     <div class="b-sub">TIERED BORDER SENSING · C2</div>
     <div class="b-bar"><span></span></div>
     <ul class="b-steps">

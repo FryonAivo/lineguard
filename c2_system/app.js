@@ -12,9 +12,41 @@
   const bootHold = new URLSearchParams(location.search).get('boot') === 'hold'; // ?boot=hold keeps it up until clicked
   const bootDone = () => {
     if (!bootEl || bootEl.classList.contains('out') || bootHold) return;
-    const wait = Math.max(0, 1400 - (performance.now() - BOOT_T0));
+    const wait = Math.max(0, 1400 - (performance.now() - BOOT_T0), typedAt - performance.now());
     setTimeout(() => { bootEl.classList.add('out'); setTimeout(() => bootEl.remove(), 850); }, wait);
   };
+  // Typed wordmark: LINEGUARD typed like a shell command, with the odd mistyped key that gets
+  // backspaced and letters that glitch for a frame. Seeded, ~1.3 s, so it never slows startup.
+  let typedAt = performance.now() + 1500;
+  if (bootEl) {
+    const out = bootEl.querySelector('.b-typed');
+    const WORD = 'LINEGUARD', GLY = '#%&$@!?/\\<>[]{}=+*01';
+    let seed = Date.now() % 2147483647 || 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const ops = [];
+    [...WORD].forEach((ch, i) => {
+      if (i > 0 && rnd() < 0.28) { ops.push(['type', GLY[Math.floor(rnd() * GLY.length)], 70]); ops.push(['wait', '', 90]); ops.push(['back', '', 60]); }
+      ops.push(['type', ch, 55 + rnd() * 60]);
+      if (i > 1 && rnd() < 0.3) ops.push(['glitch', '', 70]);
+    });
+    ops.push(['done', '', 0]);
+    let text = '', k = 0;
+    const render_ = (g) => { out.textContent = g || text; };
+    const step = () => {
+      if (!document.getElementById('boot') || k >= ops.length) return;
+      const [op, ch, dt] = ops[k++];
+      if (op === 'type') text += ch;
+      if (op === 'back') text = text.slice(0, -1);
+      if (op === 'glitch' && text.length > 1) {
+        const j = Math.floor(rnd() * text.length), g = text.slice(0, j) + GLY[Math.floor(rnd() * GLY.length)] + text.slice(j + 1);
+        render_(g); out.classList.add('glitch'); setTimeout(() => { out.classList.remove('glitch'); render_(); }, 55);
+      } else render_();
+      if (op === 'done') { bootEl.querySelector('.b-mark').classList.add('typed'); typedAt = performance.now() + 250; return; }
+      setTimeout(step, dt);
+    };
+    typedAt = performance.now() + ops.reduce((a, o) => a + o[2], 0) + 400;
+    setTimeout(step, 250);
+  }
+
   // Holo globe behind the boot screen: tilted wireframe sphere, rotating, with satellites on inclined orbits.
   if (bootEl) {
     const cv = document.getElementById('b-globe');
