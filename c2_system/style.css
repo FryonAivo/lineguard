@@ -2,7 +2,11 @@
    Principles: the map is the world and fills the screen; panels float over it as dark glass.
    Chrome is monochrome. Colour only ever means something on the ground:
    friendly cyan for our sensors and assets, hostile red for the tracked threat,
-   amber for interference, and the tier colours for provenance. */
+   amber for interference, and the tier colours for provenance.
+   Fusion states borrow affiliation colours, never tier or friendly colours:
+   Watch = unknown (yellow), Cue = suspected hostile (red, dashed, light),
+   Confirmed = hostile (red, solid, heavy), Cleared = neutral (green).
+   Cyan only ever means ours. */
 :root {
   --void: #000;
   --glass: rgba(16, 18, 20, .84);
@@ -17,7 +21,7 @@
   /* tiers */
   --t1: #6d8dff; --t2: #ffb547; --t3: #b99cff;
   /* fusion states */
-  --ok: var(--neutral); --watch: var(--unknown); --cue: var(--hostile); --confirmed: var(--t3); --spoof: #ff7ae0;
+  --ok: var(--neutral); --watch: var(--unknown); --cue: var(--hostile); --confirmed: var(--hostile); --spoof: #ff7ae0;
   --focus: #fff;
 
   --sans: Archivo, "Helvetica Neue", Arial, system-ui, sans-serif;
@@ -72,7 +76,9 @@ h2, summary { margin: 0 0 10px; font: 600 11px var(--sans); font-stretch: 112%; 
 .ladder span.on { color: var(--muted); border-top-color: var(--hair-strong); }
 .ladder[data-s="WATCH"] span.on { border-top-color: var(--watch); }
 .ladder[data-s="CUE"] span.on { border-top-color: var(--cue); }
+.ladder[data-s="CUE"] span.on { border-top-style: dashed; }
 .ladder[data-s="CONFIRMED"] span.on { border-top-color: var(--confirmed); }
+.ladder[data-s="CONFIRMED"] span.cur { border-top-width: 4px; padding-top: 8px; }
 .ladder span.cur { font-size: 28px; font-weight: 700; font-stretch: 118%; line-height: 1; letter-spacing: .02em; color: var(--ink); padding-top: 10px; }
 .ladder[data-s="WATCH"] span.cur { color: var(--watch); }
 .ladder[data-s="CUE"] span.cur { color: var(--cue); }
@@ -83,13 +89,13 @@ h2, summary { margin: 0 0 10px; font: 600 11px var(--sans); font-stretch: 112%; 
 .src-uav { color: var(--friend); } .src-posts { color: var(--ink); } .src-coasting { color: var(--watch); }
 
 /* tasking cards */
-.card { border-left: 2px solid var(--cue); padding: 0 0 0 12px; margin-bottom: 14px; }
+.card { border-left: 2px dashed var(--cue); padding: 0 0 0 12px; margin-bottom: 14px; }
 .card:last-child { margin-bottom: 0; }
-.card.done { border-left-color: var(--confirmed); }
+.card.done { border-left: 3px solid var(--confirmed); padding-left: 11px; }
 .card .row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .card .row b { font-weight: 600; font-size: 14px; }
 .card .status { font-size: 12px; font-weight: 500; text-align: right; }
-.card .status.pending { color: var(--cue); } .card .status.confirmed { color: var(--confirmed); }
+.card .status.pending { color: var(--ink); } .card .status.confirmed { color: var(--confirmed); font-weight: 600; }
 .card p { margin-top: 4px; }
 .card details { margin-top: 8px; }
 .card details summary { margin: 0; font-size: 10px; }
@@ -238,7 +244,7 @@ footer { position: fixed; z-index: 1000; left: var(--gap); right: calc(var(--pan
 
 .legend { background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--hair); padding: 10px 12px; color: var(--ink); font-size: 11.5px; line-height: 1.9; }
 .legend .grp { display: flex; gap: 12px; flex-wrap: wrap; }
-.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; box-sizing: border-box; }
 .legend svg { vertical-align: -3px; margin-right: 6px; }
 
 /* symbology (2525-style frames: rectangle = friendly ground, dome = friendly air, diamond = hostile) */
@@ -325,3 +331,6 @@ body.placeholder .leaflet-bottom { bottom: var(--gap); }
 .bft.unauth span { color: var(--t2); }
 .bftnote { white-space: nowrap; font: 600 10.5px var(--mono); text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .bftnote.friend { color: var(--friend); } .bftnote.hostile { color: var(--hostile); }
+
+.sym .lbl.pm { color: var(--hostile); }
+.legend .grp span svg { vertical-align: middle; margin-right: 4px; }

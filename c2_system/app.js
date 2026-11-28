@@ -13,6 +13,18 @@
     ground: (stroke, fill, w = 16, h = 11) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect x="1" y="1" width="${w - 2}" height="${h - 2}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/></svg>`,
     air: (stroke, fill) => `<svg width="20" height="14" viewBox="0 0 20 14"><path d="M1 13 V8 A9 7 0 0 1 19 8 V13 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/></svg>`,
     hostile: (stroke, fill, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16"><path d="M8 1 L15 8 L8 15 L1 8 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/></svg>`,
+    // Frames carry the affiliation, the glyph inside carries the type (APP-6 / 2525 style, simplified).
+    post: (stroke, fill, w = 16, h = 11) => `<svg width="${w}" height="${h}" viewBox="0 0 16 11"><rect x="1" y="1" width="14" height="9" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/><path d="M5.5 7.5 L8 3.5 L10.5 7.5" fill="none" stroke="${stroke}" stroke-width="1.2"/><circle cx="8" cy="3.4" r="0.9" fill="${stroke}"/></svg>`,
+    patrol: (stroke, fill, dashed) => `<svg width="20" height="16" viewBox="0 0 20 16"><rect x="1" y="1" width="18" height="10" fill="${fill}" stroke="${stroke}" stroke-width="1.5"${dashed ? ' stroke-dasharray="3 2"' : ''}/><circle cx="6" cy="13.5" r="1.8" fill="none" stroke="${stroke}" stroke-width="1.2"/><circle cx="14" cy="13.5" r="1.8" fill="none" stroke="${stroke}" stroke-width="1.2"/><path d="M5 6 H15" stroke="${stroke}" stroke-width="1.2"/></svg>`,
+    uav: (stroke, fill) => `<svg width="20" height="14" viewBox="0 0 20 14"><path d="M1 13 V8 A9 7 0 0 1 19 8 V13 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/><path d="M6 6.5 L10 10.5 L14 6.5" fill="none" stroke="${fill === stroke ? '#000' : stroke}" stroke-width="1.4"/></svg>`,
+    base: (stroke, fill) => `<svg width="20" height="14" viewBox="0 0 20 14"><rect x="1" y="1" width="18" height="12" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/><path d="M6 10 V8 A4 3.5 0 0 1 14 8 V10 Z" fill="none" stroke="${stroke}" stroke-width="1.2"/></svg>`,
+    hvehicle: (stroke, fill, s = 18) => `<svg width="${s}" height="${s * 22 / 18}" viewBox="0 0 18 22"><path d="M9 1 L17 9 L9 17 L1 9 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/><circle cx="5.5" cy="19.5" r="1.6" fill="none" stroke="${stroke}" stroke-width="1.2"/><circle cx="12.5" cy="19.5" r="1.6" fill="none" stroke="${stroke}" stroke-width="1.2"/></svg>`,
+    hboat: (stroke, fill, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 18 18"><path d="M9 1 L17 9 L9 17 L1 9 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/><path d="M5 8.5 H13 L11.5 11.5 H6.5 Z" fill="none" stroke="${fill === stroke ? '#000' : stroke}" stroke-width="1.2"/></svg>`,
+    unknown: (stroke, fill, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 18 18"><path d="M9 1.5 A3.6 3.6 0 0 1 16.5 9 A3.6 3.6 0 0 1 9 16.5 A3.6 3.6 0 0 1 1.5 9 A3.6 3.6 0 0 1 9 1.5 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/><path d="M10 4.5 L7 9.5 H10 L8 13.5" fill="none" stroke="${stroke}" stroke-width="1.3"/></svg>`,
+    femitter: (stroke) => `<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="rgba(0,0,0,.55)" stroke="${stroke}" stroke-width="1.5"/><path d="M11 5 L8 10.5 H11 L9 15" fill="none" stroke="${stroke}" stroke-width="1.3"/><path d="M4 16 L16 4" stroke="${stroke}" stroke-width="1.3"/></svg>`,
+    intercept: (stroke) => `<svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="5.5" fill="none" stroke="${stroke}" stroke-width="1.5"/><path d="M9 0.5 V5 M9 13 V17.5 M0.5 9 H5 M13 9 H17.5" stroke="${stroke}" stroke-width="1.5"/></svg>`,
+    sat: (stroke) => `<svg width="22" height="14" viewBox="0 0 22 14"><rect x="8" y="4" width="6" height="6" fill="none" stroke="${stroke}" stroke-width="1.4"/><rect x="1" y="5" width="6" height="4" fill="${stroke}"/><rect x="15" y="5" width="6" height="4" fill="${stroke}"/></svg>`,
+    pred: (stroke) => `<svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 1 L9 9 H1 Z" fill="none" stroke="${stroke}" stroke-width="1.3"/></svg>`,
   };
   // Black-and-white topographic base: dark hillshade with inverted OpenTopoMap linework screened over it.
   const topoBase = () => {
@@ -63,8 +75,10 @@
   ]);
   const [bordersAll, aoi] = await Promise.all([load('data/borders_all.geojson'), load(`data/${FIELD.id}/aoi.geojson`)]);
   const DF = TL.meta.direction_finding;
+  const aoiRing = aoi.features[0].geometry.coordinates[0];
+  const inAoi = ([x, y]) => { let c = false; for (let i = 0, j = aoiRing.length - 1; i < aoiRing.length; j = i++) { const [xi, yi] = aoiRing[i], [xj, yj] = aoiRing[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
 
-  const STATE_COLOR = { WATCH: C.unknown, CUE: C.hostile, CONFIRMED: C.t3, CLEARED: C.neutral };
+  const STATE_COLOR = { WATCH: C.unknown, CUE: C.hostile, CONFIRMED: C.hostile, CLEARED: C.neutral };
   const frames = TL.frames;
   const t0 = Date.parse(frames[0].t);
   const stepMs = TL.meta.step_s * 1000;
@@ -145,7 +159,7 @@
   });
 
   const POST_FILL = { ok: 'rgba(0,0,0,.65)', jam: C.t2, nolock: C.hostile, spoof: C.spoof };
-  const postIcon = (st, big) => symIcon(SYM.ground(C.friend, POST_FILL[st], big ? 20 : 16, big ? 14 : 11), big ? 20 : 16, big ? 14 : 11);
+  const postIcon = (st, big) => symIcon(SYM.post(C.friend, POST_FILL[st], big ? 20 : 16, big ? 14 : 11), big ? 20 : 16, big ? 14 : 11);
   const postMarkers = posts.features.map((f) => {
     const [x, y] = f.geometry.coordinates;
     const m = L.marker([y, x], { icon: postIcon('ok', false), keyboard: false });
@@ -185,9 +199,11 @@
   legend.onAdd = () => {
     const d = L.DomUtil.create('div', 'legend');
     d.innerHTML = `
-      <div class="grp"><span>${SYM.ground(C.friend, POST_FILL.ok, 14, 10)}Post OK</span><span>${SYM.ground(C.friend, POST_FILL.jam, 14, 10)}Jammed</span><span>${SYM.ground(C.friend, POST_FILL.nolock, 14, 10)}No lock</span><span>${SYM.ground(C.friend, POST_FILL.spoof, 14, 10)}Spoofed</span></div>
-      <div class="grp"><span><i style="background:${C.unknown}"></i>Watch</span><span><i style="background:${C.hostile}"></i>Cue</span><span><i style="background:${C.t3}"></i>Confirmed</span><span><i style="background:${C.t1};opacity:.6"></i>T1 prior</span></div>
-      <div class="grp"><span>${SYM.hostile('#fff', 'none', 12)}Estimated jammer, ${MODE === 'power' ? 'lines from the posts that hear it' : 'bearings ±1σ'}</span><span>${SYM.hostile(C.hostile, C.hostile, 12)}Tracked vehicle</span></div>`;
+      <div class="grp"><span>${SYM.post(C.friend, POST_FILL.ok)}Post OK</span><span>${SYM.post(C.friend, POST_FILL.jam)}Jammed</span><span>${SYM.post(C.friend, POST_FILL.nolock)}No lock</span><span>${SYM.post(C.friend, POST_FILL.spoof)}Spoofed</span></div>
+      <div class="grp"><span>${SYM.patrol(C.friend, 'none')}Friendly patrol</span><span>${SYM.patrol(C.muted, 'none', true)}Silent friendly</span><span>${SYM.femitter(C.friend)}Friendly emitter, suppressed</span></div>
+      <div class="grp"><span>${SYM.uav(C.friend, 'none')}UAV</span><span>${SYM.base(C.friend, 'none')}UAV base</span><span>${SYM.intercept('#fff')}Intercept</span><span>${SYM.sat(C.friend)}VHR satellite</span></div>
+      <div class="grp"><span><i style="background:${C.unknown}"></i>Watch</span><span><i style="background:${C.hostile}40;border:1px dashed ${C.hostile}"></i>Cue</span><span><i style="background:${C.hostile}"></i>Confirmed</span><span><i style="background:${C.t1};opacity:.6"></i>T1 prior</span></div>
+      <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Unknown jammer (post fix)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span></div>`;
     return d;
   };
   legend.addTo(map);
@@ -265,8 +281,8 @@
   };
   const lerp = (a, b, f) => L.latLng(a.lat + (b.lat - a.lat) * f, a.lng + (b.lng - a.lng) * f);
   const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
-  const uavIcon = (cls) => symIcon(SYM.air(C.friend, cls === 'ok' ? C.friend : 'rgba(0,0,0,.65)'), 20, 14, 'UAV');
-  const baseIcon = symIcon(SYM.ground(C.friend, 'rgba(0,0,0,.65)', 18, 12), 18, 12, 'BASE', true);
+  const uavIcon = (cls) => symIcon(SYM.uav(C.friend, cls === 'ok' ? C.friend : 'rgba(0,0,0,.65)'), 20, 14, 'UAV');
+  const baseIcon = symIcon(SYM.base(C.friend, 'rgba(0,0,0,.65)'), 20, 14, 'UAV BASE', true);
 
   const predLayer = L.layerGroup().addTo(map);
   layerCtl.addOverlay(predLayer, 'Track and predicted path');
@@ -282,7 +298,7 @@
       const ll = L.latLng(x.pos[1], x.pos[0]);
       const col = x.silent ? C.muted : C.friend;
       const tag = x.silent ? `SILENT since ${x.since}` : x.auth === 'UNAUTH' ? 'GNSS jammed: position unauthenticated' : x.cuas ? 'C-UAS on (declared)' : 'OSNMA OK';
-      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.ground(col, 'rgba(0,0,0,.55)')}<span>${x.id} · ${tag}</span></div>`, iconSize: [220, 14], iconAnchor: [8, 7] }) })
+      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.patrol(col, 'rgba(0,0,0,.55)', x.silent)}<span>${x.id} · ${tag}</span></div>`, iconSize: [230, 16], iconAnchor: [10, 8] }) })
         .bindTooltip(`${x.label}<br>${x.silent ? `No report since ${x.since}; last known position` : `Signed position report, ${x.auth}`}${x.cuas ? '<br>Declared emitter: counter-UAS jammer ON' : ''}<br>(simulated)`).addTo(friendLayer);
       if (x.cuas && !x.silent) L.circle(ll, { radius: 400, color: C.friend, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(friendLayer);
     });
@@ -291,10 +307,10 @@
       const fl = L.latLng(f.loc.lat, f.loc.lon);
       const fr = (f.friendlies || []).find((x) => x.id === b.friendly);
       if (b.class === 'friendly_emitter') {
-        L.circleMarker(fl, { radius: 10, color: C.friend, weight: 2, fill: false }).bindTooltip(`Jamming matched to ${b.friendly}'s declared C-UAS: alert suppressed for this emitter only`).addTo(friendLayer);
+        L.marker(fl, { icon: symIcon(SYM.femitter(C.friend), 20, 20) }).bindTooltip(`Jamming matched to ${b.friendly}'s declared C-UAS: alert suppressed for this emitter only`).addTo(friendLayer);
         L.marker(fl, { icon: L.divIcon({ className: '', html: `<div class="bftnote friend">FRIENDLY EMITTER · ${b.friendly} · suppressed</div>`, iconSize: [200, 14], iconAnchor: [-14, 20] }), interactive: false }).addTo(friendLayer);
       } else if (b.class === 'unknown_near_friendly') {
-        L.marker(fl, { icon: L.divIcon({ className: '', html: SYM.hostile(C.hostile, 'rgba(0,0,0,.55)', 18), iconSize: [18, 18], iconAnchor: [9, 9] }) })
+        L.marker(fl, { icon: symIcon(SYM.hvehicle(C.hostile, 'rgba(0,0,0,.55)'), 18, 22) })
           .bindTooltip(`Unknown jammer next to ${b.friendly}: not a declared friendly emitter, tracked as hostile`).addTo(friendLayer);
         if (fr) L.polyline([fl, L.latLng(fr.pos[1], fr.pos[0])], { color: C.hostile, weight: 1.5, dashArray: '3 4', interactive: false }).addTo(friendLayer);
         L.marker(fl, { icon: L.divIcon({ className: '', html: `<div class="bftnote hostile">UNKNOWN JAMMER NEAR ${b.friendly} · crew alerted</div>`, iconSize: [240, 14], iconAnchor: [-14, 20] }), interactive: false }).addTo(friendLayer);
@@ -318,7 +334,7 @@
       document.getElementById('tasking').hidden = !tasks.length;
       if (!tasks.length) cardsEl.innerHTML = '';
       else cardsEl.innerHTML = state.map(({ d, conf }) => {
-        L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: conf ? C.t3 : C.hostile, weight: 1.5, fillOpacity: 0.05 }).bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
+        L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: C.hostile, weight: conf ? 2.5 : 1.5, dashArray: conf ? null : '5 4', fillOpacity: conf ? 0.12 : 0.05 }).bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
         const [clon, clat] = conf ? conf.geometry.coordinates : d.aoi_center;
         const thumb = d.chosen === 'drone' ? '<div id="uavfeed"></div>' : (conf ? `<div class="thumb"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="lbl">Example image (Esri basemap), not a capture</span></div>` : '');
         const pl = d.drone.payload;
@@ -366,7 +382,7 @@
       if (u.intercept && !u.acquired) {
         const ip = L.latLng(u.intercept[1], u.intercept[0]);
         L.polyline([pos, ip], { color: '#ffffff', weight: 2, dashArray: '2 7', opacity: 0.9 }).addTo(droneLayer);
-        L.marker(ip, { icon: L.divIcon({ className: '', html: `<div class="ipt">+ Intercept ${u.intercept_eta ? hhmm(u.intercept_eta) : ''}</div>`, iconSize: [110, 16], iconAnchor: [4, 7] }) })
+        L.marker(ip, { icon: symIcon(SYM.intercept('#ffffff'), 18, 18, `INTERCEPT ${u.intercept_eta ? hhmm(u.intercept_eta) : ''}`) })
           .bindTooltip(`Intercept point on the predicted path<br>±${u.intercept_r_km} km (2σ), retargeted ${u.retargets}×`).addTo(droneLayer);
       }
       const col = C.friend;
@@ -434,11 +450,14 @@
     tr.pred.forEach((q) => {
       const ll = L.latLng(q.pos[1], q.pos[0]);
       L.circle(ll, { radius: q.r_km * 1000, color: C.hostile, weight: 1, fill: false, opacity: 0.5, interactive: false }).addTo(predLayer);
-      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="pmark">+${q.t_min}′</div>`, iconSize: [30, 14], iconAnchor: [15, 7] }) })
+      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="sym">${SYM.pred(C.hostile)}<span class="lbl pm">+${q.t_min}′</span></div>`, iconSize: [10, 10], iconAnchor: [5, 5] }) })
         .bindTooltip(`Predicted position +${q.t_min} min, ±${q.r_km} km (2σ)`).addTo(predLayer);
     });
     const uavSrc = tr.source === 'uav';
-    L.marker(path[0], { icon: symIcon(SYM.hostile(C.hostile, uavSrc ? C.hostile : 'rgba(0,0,0,.7)', 18), 18, 18, uavSrc ? '' : 'TRK') })
+    const atSea = TL.meta.site.id === 'blacksea' && !inAoi(tr.pos);
+    const tfill = uavSrc ? C.hostile : 'rgba(0,0,0,.7)';
+    const tsym = atSea ? SYM.hboat(C.hostile, tfill) : SYM.hvehicle(C.hostile, tfill);
+    L.marker(path[0], { icon: symIcon(tsym, 18, atSea ? 18 : 22, atSea ? 'BOAT' : (uavSrc ? '' : 'TRK')) })
       .bindTooltip(`Tracked vehicle, source: ${uavSrc ? 'UAV auto-track' : tr.source === 'posts' ? 'ground posts' : 'none (coasting)'}<br>Kalman filter, ${tr.fixes} fixes, ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
   }
 
@@ -452,7 +471,7 @@
     const from = L.latLng(c.lat + 0.6, c.lng + 0.12), to = L.latLng(c.lat - 0.6, c.lng - 0.12); // descending sun-synchronous-like track
     map.fitBounds(L.latLngBounds([L.latLng(c.lat + 0.25, c.lng - 0.3), L.latLng(c.lat - 0.25, c.lng + 0.3)]), { ...PAD(), animate: false });
     L.polyline([from, to], { color: C.t3, weight: 1.5, dashArray: '4 6' }).bindTooltip('Satellite ground track (illustrative)').addTo(satLayer);
-    const sat = L.marker(from, { icon: L.divIcon({ className: '', html: `<div class="sym">${SYM.air(C.t3, C.t3)}<span class="lbl">SAT</span></div>`, iconSize: [20, 14], iconAnchor: [10, 7] }) }).addTo(satLayer);
+    const sat = L.marker(from, { icon: L.divIcon({ className: '', html: `<div class="sym">${SYM.sat(C.friend)}<span class="lbl">VHR SAT</span></div>`, iconSize: [22, 14], iconAnchor: [11, 7] }) }).addTo(satLayer);
     const t0 = performance.now(), dur = 3000;
     satTimer = setInterval(() => {
       const f = Math.min(1, (performance.now() - t0) / dur);
@@ -610,9 +629,10 @@
       const c = f.cells[id];
       if (!c || c[1] === 'NONE') {
         const s = c ? c[0] : 0;
-        l.setStyle({ fillColor: C.unknown, fillOpacity: s * 0.5, weight: 0 });
+        l.setStyle({ fillColor: C.unknown, fillOpacity: s * 0.5, weight: 0, dashArray: null });
       } else {
-        l.setStyle({ fillColor: STATE_COLOR[c[1]], fillOpacity: c[1] === 'WATCH' ? 0.35 : 0.55, weight: 1, color: STATE_COLOR[c[1]] });
+        const st = c[1], cue = st === 'CUE', conf = st === 'CONFIRMED';
+        l.setStyle({ fillColor: STATE_COLOR[st], fillOpacity: conf ? 0.7 : cue ? 0.25 : 0.35, weight: conf ? 2 : cue ? 1.5 : 1, color: STATE_COLOR[st], dashArray: cue ? '4 3' : null });
       }
       const pr = l.feature.properties.prior;
       l.bindTooltip(`Cell ${id}, prior ${pr}<br>score ${c ? c[0] : 0}, ${c ? c[1] : 'NONE'}`);
@@ -640,7 +660,7 @@
           L.polyline([from, src], style).bindTooltip(`${TL.posts[k].id} → estimated source<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
         }
       });
-      L.marker(src, { icon: symIcon(SYM.hostile('#ffffff', 'none', 16), 16, 16), opacity: Math.max(dim, 0.4) }).addTo(rayLayer)
+      L.marker(src, { icon: symIcon(SYM.unknown(C.unknown, 'rgba(0,0,0,.5)', 18), 18, 18), opacity: Math.max(dim, 0.4) }).addTo(rayLayer)
         .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts, uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
     }
     const srcTxt = { uav: 'Position source: UAV auto-track (thermal, ~25 m, assumed). Ground posts are secondary.', posts: 'Position source: ground posts.', coasting: 'Position source: none right now, track coasting on prediction.' }[SRC];
