@@ -64,6 +64,8 @@ def graph(osm, profile, corridor):
         base = hw.replace("_link", "")
         c = COST[profile].get(base, 2.0)
         pts = [(round(g["lon"], 6), round(g["lat"], 6)) for g in el.get("geometry", [])]
+        if base in OFFICIAL_KINDS:
+            OFFICIAL.update(pts)
         for a, b in zip(pts, pts[1:]):
             dev = off(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
             d = km(a, b) * c * (1 + (dev / 1.5) ** 2)
@@ -76,7 +78,26 @@ VIA_KM = 1.5  # how far off the drawn corridor a detected track may be and still
 S2_COST = 0.4  # relative cost per km on a Sentinel-2 detected (illegal) track: preferred over any official road
 
 
+OFFICIAL = set()  # nodes on official roads (filled by graph())
+OFFICIAL_KINDS = {"unclassified", "tertiary", "secondary", "primary", "residential", "service"}
+EXIT_MIN_KM = 2.0  # the channel is kept at least this far inside the border
 KNOWN_COST = 0.3  # documented illegal crossing channels (incident history): the smuggler's first choice
+
+
+def border_lines(fid):
+    p = os.path.join(HERE, "..", "data", fid, "border.geojson")
+    out = []
+    for f in json.load(open(p))["features"]:
+        g = f["geometry"]
+        for line in (g["coordinates"] if g["type"] == "MultiLineString" else [g["coordinates"]]):
+            out += list(zip(line, line[1:]))
+    return out
+
+
+def crosses(p, q, a, b):
+    def o(u, v, w):
+        return (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])
+    return o(p, q, a) * o(p, q, b) < 0 and o(a, b, p) * o(a, b, q) < 0
 
 
 def add_known_channels(G, fid, profile, corridor):
@@ -278,7 +299,20 @@ def route_actor(fid, a, t1=None):
             a0, a1 = line[0], line[-1]
             if km(a1, pts[0]) < km(a0, pts[0]):
                 a0, a1 = a1, a0
-            seq += [a0, a1]
+            # drive the channel across the border, then leave it at the first official road it meets
+            # (to blend in with normal traffic); without such a junction it is driven to its end
+            ln = line if a0 == line[0] else line[::-1]
+            bl = border_lines(fid)
+            k = next((i for i, (p, q) in enumerate(zip(ln, ln[1:])) if any(crosses(p, q, b0, b1) for b0, b1 in bl)), 0)
+            # (past the post lines first: the first ~EXIT_MIN_KM inside is where the channel runs through them)
+            inside = [0.0]
+            for p, q in zip(ln[k:], ln[k + 1:]):
+                inside.append(inside[-1] + km(p, q))
+            exit_i = len(ln) - 1 if a.get("stay_on_channel") else next((i for i in range(k + 1, len(ln)) if inside[i - k] >= EXIT_MIN_KM and any(v in OFFICIAL for v, _ in G.get(ln[i], []))), len(ln) - 1)
+            seq += [ln[0], ln[exit_i]]
+            barred = set(ln[exit_i + 1:])
+            if exit_i < len(ln) - 1:
+                print(f"  {fid} {a['id']}: leaves channel {cid} at an official road, {sum(km(p, q) for p, q in zip(ln[k:exit_i], ln[k + 1:exit_i + 1])):.1f} km after the border")
             chosen = (cid, line)
             print(f"  {fid} {a['id']}: follows documented illegal channel {cid}")
     if profile == "smuggler" and ns2 and not chosen:
@@ -299,8 +333,10 @@ def route_actor(fid, a, t1=None):
             seq += [va, vb]
     seq.append(chain[-1])
     clean = []
-    for u, v in zip(seq, seq[1:]):
-        p = dijkstra(G, u, v)
+    barred = locals().get("barred") or set()
+    for li, (u, v) in enumerate(zip(seq, seq[1:])):
+        Gl = G if not barred or li < len(seq) - 2 else {n: [(m, w) for m, w in e if m not in barred] for n, e in G.items() if n not in barred}
+        p = dijkstra(Gl, u, v)
         if p is None:
             clean = None; break
         clean += p if not clean else p[1:]
