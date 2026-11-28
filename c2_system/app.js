@@ -890,10 +890,10 @@
     const g = cv.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
     // fixed three-quarter view (no turntable): the image holds still and only flickers slightly
-    const fw = HOLO.type === 'fw', yaw = fw ? -0.42 : -0.62, pitch = fw ? 0.62 : 0.5, S = Math.min(H / 18, W / 26) * (fw ? 0.85 : 1), cx = W / 2, cy = H / 2 + H / 7;
+    const fw = HOLO.type === 'fw', yaw = fw ? 0.55 : 0.62, pitch = 0.52, S = Math.min(H / 15, W / 24) * (fw ? 0.8 : 1), cx = W / 2, cy = H / 2 + H / 7;
     const P = ([x, y, z]) => {
       const x1 = x * Math.cos(yaw) - z * Math.sin(yaw), z1 = x * Math.sin(yaw) + z * Math.cos(yaw);
-      const y2 = y * Math.cos(pitch) - z1 * Math.sin(pitch), z2 = y * Math.sin(pitch) + z1 * Math.cos(pitch);
+      const y2 = y * Math.cos(pitch) + z1 * Math.sin(pitch), z2 = -y * Math.sin(pitch) + z1 * Math.cos(pitch); // camera above, looking down
       const k = 1 / (1 + z2 * 0.03);
       return [cx + x1 * S * k, cy - y2 * S * k, z2];
     };
@@ -920,48 +920,132 @@
     const ring = (c, r, y, n = 28) => Array.from({ length: n + 1 }, (_, k) => [c[0] + r * Math.cos(k / n * 2 * Math.PI), y, c[1] + r * Math.sin(k / n * 2 * Math.PI)]);
     const spinning = !(HOLO.idle || HOLO.landed);
     g.shadowColor = 'rgba(255,255,255,0.6)'; g.shadowBlur = 2.5;
-    // ground grid + shadow disc
-    for (let k = -3; k <= 3; k++) { seg([[k * 3, -4.5, -9], [k * 3, -4.5, 9]], 0.12, 1); seg([[-9, -4.5, k * 3], [9, -4.5, k * 3]], 0.12, 1); }
-    seg(ring([0, 0], 6.5, -4.5, 40), 0.25, 1);
-    if (HOLO.type === 'fw') { drawFW(seg, ring, t, HOLO); return finishHolo(g, W, H, t); }
-    // body: octagonal hull, top and bottom rings joined
-    const hull = (y, r) => Array.from({ length: 9 }, (_, k) => [r * Math.cos((k / 8) * 2 * Math.PI + Math.PI / 8), y, 1.3 * r * Math.sin((k / 8) * 2 * Math.PI + Math.PI / 8)]);
-    const top = hull(0.9, 1.6), mid = hull(0, 2.1), bot = hull(-0.8, 1.5);
-    seg(top, 1, 1.6); seg(mid, 1, 1.6); seg(bot, 0.9, 1.4);
-    for (let k = 0; k < 8; k++) { seg([top[k], mid[k], bot[k]], 0.55, 1); }
-    seg([[0, 0.3, 2.7], [0, 0.6, 3.6], [0.5, 0.2, 2.6]], 0.9, 1.3); // nose
-    // arms, motors, rotors
-    const tips = [[4.8, 4.8], [-4.8, 4.8], [-4.8, -4.8], [4.8, -4.8]];
-    tips.forEach(([x, z], k) => {
-      seg([[x * 0.3, 0.3, z * 0.3], [x, 0.5, z]], 1, 2.2);
-      seg([[x * 0.3, -0.1, z * 0.3], [x, 0.1, z]], 0.35, 1);
-      seg(ring([x, z], 0.45, 0.5, 10), 0.9, 1.2); seg(ring([x, z], 0.45, 1.1, 10), 0.9, 1.2);
-      seg(ring([x, z], 2.6, 1.3, 32), 0.28, 1); // rotor disc
-      const sp = (spinning ? t * 26 : 0.6) * (k % 2 ? -1 : 1) + k * 0.8;
-      seg([[x + 2.5 * Math.cos(sp), 1.3, z + 2.5 * Math.sin(sp)], [x - 2.5 * Math.cos(sp), 1.3, z - 2.5 * Math.sin(sp)]], 1, 1.8);
-      seg([[x, -0.8, z], [x * 1.05, -2.2, z * 1.05]], 0.5, 1); // legs
-    });
-    seg([[-3.4, -2.2, 3.4], [3.4, -2.2, 3.4]], 0.4, 1); seg([[-3.4, -2.2, -3.4], [3.4, -2.2, -3.4]], 0.4, 1);
-    // gimbal ball + view cone to the ground
-    seg(ring([0, 0.6], 0.8, -1.2, 14), 1, 1.3);
-    if (!HOLO.landed) { const a = HOLO.lock ? 0.55 : 0.2; [[-2.2, -2.2], [2.2, -2.2], [2.2, 2.2], [-2.2, 2.2]].forEach(([x, z]) => seg([[0, -1.3, 0.6], [x, -4.5, z + 0.6]], a, 1)); seg([[-2.2, -4.5, -1.6], [2.2, -4.5, -1.6], [2.2, -4.5, 2.8], [-2.2, -4.5, 2.8]], a, 1, true); }
+    // shared modelling helpers (units ~ dm; x right, y up, z forward)
+    const K = {
+      seg, ring, t, o: HOLO, spinning,
+      // loft: closed cross-sections along z, joined by longitudinal lines
+      loft(st, n = 12, a = 1) {
+        const secs = st.map(([z, rx, ry, yc, sq = 2.2]) => Array.from({ length: n }, (_, k) => {
+          const th = (k / n) * 2 * Math.PI, c = Math.cos(th), s_ = Math.sin(th);
+          return [rx * Math.sign(c) * Math.abs(c) ** (2 / sq), yc + ry * Math.sign(s_) * Math.abs(s_) ** (2 / sq), z];
+        }));
+        secs.forEach((q, k) => seg(q, a * (k === 0 || k === secs.length - 1 ? 0.9 : 0.55), 0.9, true));
+        for (let k = 0; k < n; k++) seg(secs.map((q) => q[k]), a * 0.7, 1);
+      },
+      box(x0, x1, y0, y1, z0, z1, a = 0.8) {
+        const c = [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], d = c.map(([x, , z]) => [x, y1, z]);
+        seg(c, a, 1, true); seg(d, a, 1, true); c.forEach((p, k) => seg([p, d[k]], a * 0.8, 1));
+      },
+      // tube between two points: 4 longitudinal lines + rings
+      tube(p0, p1, r, a = 1, rings = [0, 0.5, 1]) {
+        const v = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], L = Math.hypot(...v), u = v.map((x) => x / L);
+        let n1 = Math.abs(u[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+        const cr = (a_, b_) => [a_[1] * b_[2] - a_[2] * b_[1], a_[2] * b_[0] - a_[0] * b_[2], a_[0] * b_[1] - a_[1] * b_[0]];
+        const e1 = cr(u, n1), m1 = Math.hypot(...e1), E1 = e1.map((x) => x / m1), E2 = cr(u, E1);
+        const at = (f, th) => p0.map((x, k) => x + v[k] * f + r * (Math.cos(th) * E1[k] + Math.sin(th) * E2[k]));
+        [0, 1, 2, 3].forEach((q) => seg([at(0, q * Math.PI / 2), at(1, q * Math.PI / 2)], a * (q % 2 ? 0.6 : 1), 1));
+        rings.forEach((f) => seg(Array.from({ length: 13 }, (_, k) => at(f, (k / 12) * 2 * Math.PI)), a * 0.7, 0.8));
+      },
+      cyl(cx_, cz, r, y0, y1, n = 10, a = 1) {
+        seg(ring([cx_, cz], r, y0, 20), a, 1); seg(ring([cx_, cz], r, y1, 20), a, 1);
+        for (let k = 0; k < n; k++) { const th = (k / n) * 2 * Math.PI; seg([[cx_ + r * Math.cos(th), y0, cz + r * Math.sin(th)], [cx_ + r * Math.cos(th), y1, cz + r * Math.sin(th)]], a * 0.5, 0.8); }
+      },
+      sphere(c, r, a = 1) {
+        const n = 18;
+        seg(Array.from({ length: n + 1 }, (_, k) => [c[0] + r * Math.cos(k / n * 2 * Math.PI), c[1] + r * Math.sin(k / n * 2 * Math.PI), c[2]]), a, 1);
+        seg(Array.from({ length: n + 1 }, (_, k) => [c[0], c[1] + r * Math.sin(k / n * 2 * Math.PI), c[2] + r * Math.cos(k / n * 2 * Math.PI)]), a * 0.7, 1);
+        seg(Array.from({ length: n + 1 }, (_, k) => [c[0] + r * Math.cos(k / n * 2 * Math.PI), c[1], c[2] + r * Math.sin(k / n * 2 * Math.PI)]), a * 0.7, 1);
+      },
+      // two-blade propeller: tapered, slightly twisted blades; a faint blur disc while spinning
+      prop(c, y, R, ang, a = 1) {
+        if (spinning) seg(ring([c[0], c[1]], R, y, 40), 0.22 * a, 0.8);
+        [0, Math.PI].forEach((off) => {
+          const th = ang + off, ch = [0.18, 0.34, 0.38, 0.3, 0.16];
+          const lead = [], trail = [];
+          ch.forEach((w, k) => {
+            const r = 0.35 + (R - 0.35) * (k / (ch.length - 1)), cx_ = c[0] + r * Math.cos(th), cz = c[1] + r * Math.sin(th);
+            const tx = -Math.sin(th), tz = Math.cos(th), tw = 0.12 * (1 - k / ch.length);
+            lead.push([cx_ + tx * w, y + tw, cz + tz * w]); trail.push([cx_ - tx * w * 0.8, y - tw, cz - tz * w * 0.8]);
+          });
+          seg([...lead, ...trail.reverse()], a, 1.1, true);
+        });
+        seg(ring([c[0], c[1]], 0.22, y + 0.05, 10), a, 1);
+      },
+    };
+    // faint ground grid with the drone's shadow footprint below
+    const gy = HOLO.type === 'fw' ? -3.2 : -3.4;
+    for (let k = -4; k <= 4; k++) { seg([[k * 2.5, gy, -10], [k * 2.5, gy, 10]], 0.08, 0.8); seg([[-10, gy, k * 2.5], [10, gy, k * 2.5]], 0.08, 0.8); }
+    seg(ring([0, 0], 6.8, gy, 48), 0.18, 0.8);
+    (HOLO.type === 'fw' ? drawFW : drawQuad)(K, gy);
     finishHolo(g, W, H, t);
   }
-  // fixed-wing VTOL: fuselage, wing, V-tail, two booms with four lift rotors, pusher prop
-  function drawFW(seg, ring, t, o) {
-    const fus = (y, r) => [[0, y + r, 5], [r, y, 4], [r, y, -4], [0, y + r * 0.5, -6.5], [-r, y, -4], [-r, y, 4], [0, y + r, 5]];
-    seg(fus(0.2, 0.9), 1, 1.6); seg([[0, -0.6, 5], [0, -0.7, -4], [0, 0.1, -6.5]], 0.6, 1.2);
-    seg([[0, 1.1, 5], [0, 0.2, 6.6], [0, -0.6, 5]], 0.9, 1.3); // nose
-    seg([[-8.5, 0.6, 1.4], [8.5, 0.6, 1.4], [8.5, 0.6, -0.2], [-8.5, 0.6, -0.2]], 1, 1.6, true); // wing
-    seg([[0, 0.6, -6], [-2.2, 2.2, -7], [-2.2, 2.2, -7.8], [0, 0.6, -7.2]], 0.9, 1.3); seg([[0, 0.6, -6], [2.2, 2.2, -7], [2.2, 2.2, -7.8], [0, 0.6, -7.2]], 0.9, 1.3); // V-tail
-    [-3.6, 3.6].forEach((x) => seg([[x, 0.4, 4.2], [x, 0.4, -4.6]], 0.9, 1.6)); // booms
-    [[-3.6, 4.2], [-3.6, -4.6], [3.6, 4.2], [3.6, -4.6]].forEach(([x, z], k) => {
-      seg(ring([x, z], 1.9, 0.9, 28), 0.28, 1);
-      const sp = (o.idle || o.landed ? 0.6 : t * 26) * (k % 2 ? -1 : 1) + k * 0.8;
-      seg([[x + 1.8 * Math.cos(sp), 0.9, z + 1.8 * Math.sin(sp)], [x - 1.8 * Math.cos(sp), 0.9, z - 1.8 * Math.sin(sp)]], 1, 1.6);
+  // detailed quadcopter: lofted body, battery, GPS mast, carbon arms with hinges, motor bells, tapered props,
+  // skid landing gear, 2-axis camera gimbal under the nose
+  function drawQuad(K, gy) {
+    const { seg, ring, t, o, spinning } = K;
+    K.loft([[-2.6, 0.9, 0.45, 0.2], [-1.8, 1.45, 0.7, 0.25], [0, 1.6, 0.8, 0.3], [1.8, 1.4, 0.72, 0.28], [2.7, 0.85, 0.5, 0.2], [3.1, 0.35, 0.28, 0.15]], 14);
+    K.box(-0.9, 0.9, 1.05, 1.55, -1.9, 0.9, 0.75); // battery pack
+    for (let z = -1.5; z <= 0.6; z += 0.7) seg([[-0.9, 1.55, z], [0.9, 1.55, z]], 0.35, 0.8); // pack ribs
+    seg([[0, 1.55, -2.1], [0, 2.9, -2.1]], 0.9, 1); K.cyl(0, -2.1, 0.45, 2.9, 3.15, 8, 0.9); // GPS mast + puck
+    seg([[0.7, 0.9, -2.4], [1.1, 2.3, -3.0]], 0.6, 0.8); seg([[-0.7, 0.9, -2.4], [-1.1, 2.3, -3.0]], 0.6, 0.8); // radio antennas
+    seg([[-0.5, 0.45, 3.05], [0.5, 0.45, 3.05], [0.5, 0.05, 3.1], [-0.5, 0.05, 3.1]], 0.9, 0.9, true); // forward sensor window
+    const arms = [[4.9, 4.4], [-4.9, 4.4], [-4.9, -4.4], [4.9, -4.4]];
+    arms.forEach(([x, z], k) => {
+      const root = [Math.sign(x) * 1.3, 0.35, Math.sign(z) * 1.2], tip = [x, 0.55, z];
+      K.tube(root, tip, 0.2, 1, [0, 0.32, 0.36, 1]); // hinge at a third
+      K.cyl(x, z, 0.52, 0.55, 1.15, 10, 1); // motor stator can
+      seg(ring([x, z], 0.42, 1.3, 16), 0.9, 1); seg([[x, 1.15, z], [x, 1.45, z]], 0.9, 1); // bell + shaft
+      seg([[x, 0.55, z], [x, 0.1, z]], 0.5, 0.8); seg(ring([x, z], 0.16, 0.1, 8), 0.6, 0.8); // LED pod under the motor
+      const sp = (spinning ? t * 24 : 0.5) * (k % 2 ? -1 : 1) + k * 0.9;
+      K.prop([x, z], 1.45, 2.7, sp);
     });
-    const pp = o.idle || o.landed ? 0.4 : t * 30; seg([[1.2 * Math.cos(pp), 0.2 + 1.2 * Math.sin(pp), -6.6], [-1.2 * Math.cos(pp), 0.2 - 1.2 * Math.sin(pp), -6.6]], 1, 1.6); // pusher
-    seg(ring([0, 2.5], 0.6, -0.9, 12), 1, 1.2); // gimbal
+    // skid landing gear
+    [-1.7, 1.7].forEach((x) => {
+      seg([[x, -2.5, -2.3], [x, -2.5, 2.2], [x, -2.2, 2.7]], 0.85, 1.1);
+      seg([[Math.sign(x) * 0.9, -0.2, -1.2], [x, -2.5, -1.4]], 0.7, 1); seg([[Math.sign(x) * 0.9, -0.2, 1.2], [x, -2.5, 1.4]], 0.7, 1);
+    });
+    seg([[-1.7, -2.5, -1.4], [1.7, -2.5, -1.4]], 0.35, 0.8); seg([[-1.7, -2.5, 1.4], [1.7, -2.5, 1.4]], 0.35, 0.8);
+    // 2-axis gimbal + camera ball
+    seg([[0, -0.15, 1.9], [0, -0.55, 1.9]], 0.8, 1); seg([[-0.75, -0.55, 1.9], [0.75, -0.55, 1.9], [0.75, -1.15, 1.9]], 0.8, 1); seg([[-0.75, -0.55, 1.9], [-0.75, -1.15, 1.9]], 0.8, 1);
+    K.sphere([0, -1.15, 1.9], 0.62, 1); seg(ring([0, 2.5], 0.26, -1.15, 12).map(([x, y, z]) => [x, y + (z - 2.5), 2.5]), 1, 1); // lens
+    if (!o.landed) { const a = o.lock ? 0.5 : 0.18; [[-2.4, -1.4], [2.4, -1.4], [2.4, 3.6], [-2.4, 3.6]].forEach(([x, z]) => seg([[0, -1.3, 2.3], [x, gy, z + 2]], a, 0.8)); seg([[-2.4, gy, 0.6], [2.4, gy, 0.6], [2.4, gy, 5.6], [-2.4, gy, 5.6]], a, 0.8, true); }
+  }
+  // detailed fixed-wing VTOL: lofted fuselage, tapered wing with ribs, ailerons and winglets, twin booms with
+  // four lift motors, twin-fin tail with stabiliser, pusher motor, nose gimbal
+  function drawFW(K, gy) {
+    const { seg, ring, t, o, spinning } = K;
+    K.loft([[7.0, 0.12, 0.12, 0.3], [6.2, 0.6, 0.55, 0.35], [4.8, 0.9, 0.85, 0.45], [2.5, 1.0, 0.95, 0.5], [0, 0.95, 0.9, 0.45], [-2.5, 0.7, 0.7, 0.4], [-4.6, 0.42, 0.45, 0.4], [-5.6, 0.3, 0.3, 0.4]], 12);
+    seg([[-0.45, 1.25, 4.6], [0.45, 1.25, 4.6], [0.4, 1.3, 2.6], [-0.4, 1.3, 2.6]], 0.8, 0.9, true); // payload hatch
+    // wing: root chord 2.4, tip chord 1.2, slight sweep and dihedral
+    const W_ = (sx) => { const tipY = 1.65; return { le: [[0, 1.35, 1.7], [sx * 9.5, tipY, 0.9]], te: [[0, 1.35, -0.7], [sx * 9.5, tipY, -0.3]] }; };
+    [-1, 1].forEach((sx) => {
+      const w = W_(sx);
+      seg([w.le[0], w.le[1], w.te[1], w.te[0]], 1, 1.3);
+      for (let k = 1; k < 8; k++) { const f = k / 8; seg([[sx * 9.5 * f, 1.35 + 0.3 * f, 1.7 - 0.8 * f], [sx * 9.5 * f, 1.35 + 0.3 * f, -0.7 + 0.4 * f]], 0.35, 0.8); } // ribs
+      seg([[0, 1.45, 0.9], [sx * 9.5, 1.7, 0.45]], 0.45, 0.8); // spar
+      seg([[sx * 5.2, 1.55, -0.48], [sx * 9.2, 1.64, -0.08]], 0.75, 0.9); // aileron hinge
+      seg([[sx * 9.5, 1.65, 0.9], [sx * 9.9, 2.6, 0.3], [sx * 9.9, 2.6, -0.1], [sx * 9.5, 1.65, -0.3]], 0.85, 1); // winglet
+    });
+    // twin booms with lift motors fore and aft
+    [-3.4, 3.4].forEach((x, i) => {
+      K.tube([x, 1.3, 4.8], [x, 1.3, -6.2], 0.18, 1, [0, 0.2, 0.75, 1]);
+      [[x, 4.8], [x, -4.2]].forEach(([mx, mz], k) => {
+        K.cyl(mx, mz, 0.45, 1.3, 1.85, 8, 1); seg([[mx, 1.85, mz], [mx, 2.05, mz]], 0.9, 1);
+        K.prop([mx, mz], 2.05, 2.1, (spinning ? t * 24 : 0.4) * ((i + k) % 2 ? -1 : 1) + i + k);
+      });
+      seg([[x, 1.3, -5.2], [x, 3.4, -6.3], [x, 3.4, -6.9], [x, 1.3, -6.4]], 0.95, 1.1); // vertical fin
+      seg([[x, 2.0, -6.4], [x, 3.2, -6.95]], 0.4, 0.8); // rudder hinge
+    });
+    seg([[-3.4, 3.2, -6.2], [3.4, 3.2, -6.2], [3.4, 3.2, -6.9], [-3.4, 3.2, -6.9]], 0.95, 1.1, true); // stabiliser
+    seg([[-3.4, 3.2, -6.55], [3.4, 3.2, -6.55]], 0.4, 0.8); // elevator hinge
+    // pusher motor and prop at the tail
+    K.cyl(0, -5.9, 0.32, 0.25, 0.65, 8, 0.9);
+    const pp = spinning ? t * 30 : 0.4;
+    seg(Array.from({ length: 5 }, (_, k) => [1.5 * Math.cos(pp) * (k / 4 * 2 - 1), 0.45 + 1.5 * Math.sin(pp) * (k / 4 * 2 - 1), -6.2]), 1, 1.2);
+    if (spinning) seg(Array.from({ length: 41 }, (_, k) => [1.5 * Math.cos(k / 40 * 2 * Math.PI), 0.45 + 1.5 * Math.sin(k / 40 * 2 * Math.PI), -6.2]), 0.2, 0.8);
+    // nose gimbal + skids
+    K.sphere([0, -0.5, 5.4], 0.5, 1);
+    [-0.9, 0.9].forEach((x) => { seg([[x, -2.4, -1.5], [x, -2.4, 3.2]], 0.7, 1); seg([[x * 0.6, -0.3, 2.2], [x, -2.4, 2.2]], 0.6, 0.9); seg([[x * 0.6, -0.3, -0.8], [x, -2.4, -0.8]], 0.6, 0.9); });
   }
   function finishHolo(g, W, H, t) {
     g.shadowBlur = 0;
