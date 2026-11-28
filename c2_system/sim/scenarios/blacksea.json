@@ -4,7 +4,7 @@
   "day0": "2026-11-20",
   "utc_offset": "+02:00",
   "start": "21:30",
-  "end": "23:40",
+  "end": "23:50",
   "step_s": 30,
   "posts": {
     "comment": "Front line near the line, ~5 km spacing; rear line 5 km in, shifted half a step (zigzag). Simulated positions.",
@@ -274,5 +274,52 @@
       42.9
     ],
     "line_label": "Coastline (Natural Earth 10 m, real)"
+  },
+  "bft": {
+    "comment": "SIMULATED blue force tracking. Friendlies send signed, encrypted position reports with Galileo OSNMA-authenticated positions and their emitter states. Only a friendly's own declared emitter is ignored; anything else near it is still tracked.",
+    "friendlies": [
+      {
+        "id": "F1",
+        "label": "Border Police patrol F1",
+        "param_frac": [
+          0.45,
+          0.7
+        ],
+        "offset_km": 3.0,
+        "speed_kmh": 35,
+        "start": "21:30",
+        "cuas": {
+          "eirp_dbm": 30,
+          "on": "22:40",
+          "off": "22:43",
+          "note": "counter-UAS GNSS jammer, declared ON in its reports"
+        }
+      },
+      {
+        "id": "F2",
+        "label": "Frontex patrol F2",
+        "param_frac": [
+          0.1,
+          0.3
+        ],
+        "offset_km": 4.0,
+        "speed_kmh": 30,
+        "start": "21:30",
+        "silent_at": "23:04"
+      }
+    ],
+    "shadows": [
+      {
+        "id": "A3",
+        "label": "Vehicle with jammer shadowing patrol F1",
+        "follows": "F1",
+        "lag_s": 35,
+        "jammer_eirp_dbm": 30,
+        "window": {
+          "on": "23:24",
+          "off": "23:38"
+        }
+      }
+    ]
   }
 }

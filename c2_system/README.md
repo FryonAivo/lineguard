@@ -60,6 +60,10 @@ At CUE the tasking card picks the asset: at night or for a moving target a UAV, 
 - A comparison UAV is sent to the fixed CUE point. In this seed it never finds the vehicle (closest ~5 km), while the predictive UAV acquires it at ~22:17-22:20 with any DF option or two post lines. With one line and power only, prediction is too inaccurate and the UAV misses (closest ~1.4 km).
 - Default sensing mode is now the 8-patch DF ring. Caveat: the prediction uses the T1 track the vehicle actually drives on, which is the scenario's premise.
 
+## Blue force tracking (simulated)
+
+Friendly patrols (F1 Border Police, F2 Frontex) send signed, encrypted position reports with Galileo OSNMA-authenticated positions and the state of their own emitters. The fusion ignores only a friendly's own declared emitter: at 22:40 F1 switches on its counter-UAS jammer, the posts hear it, the fix matches F1 and that one alert is suppressed. Nothing else near a friendly is ignored: at 23:24 a vehicle with a jammer shadows F1 ~300 m behind; F1 declares no emitter and its own GNSS gets jammed, so the jammer is flagged as hostile next to F1 and the crew is alerted. F2 stops reporting at 23:03 and is flagged silent after 3 min. This avoids a beacon that blinds sensors around patrols, which a smuggler could exploit by driving behind one.
+
 ## Scenario beats
 
 1. Day −10: T1 change, new track 4.5 km north of the border east of Malko Tarnovo → corridor cells get prior 0.85.

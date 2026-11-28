@@ -534,10 +534,51 @@ def run(sc, layout, mode):
     drift_acc = [0.0] * len(posts)
     last_jam_ev = [t0 - timedelta(hours=1)] * len(posts)
 
+    # --- blue force tracking: friendly patrols report signed, encrypted positions authenticated with
+    # Galileo OSNMA, plus the state of their own emitters (e.g. a counter-UAS jammer). Simulated.
+    bft = sc.get("bft", {})
+    friendlies = []
+    for fdef in bft.get("friendlies", []):
+        fr_a, fr_b = fdef["param_frac"]
+        span = pc["t_to"] - pc["t_from"]
+        path = []
+        n_pts = 30
+        for k in range(n_pts + 1):
+            tt = pc["t_from"] + span * (fr_a + (fr_b - fr_a) * k / n_pts)
+            e = edge.at(tt)
+            if e is not None:
+                path.append(edge.inward(edge.pt(tt, e), fdef["offset_km"]))
+        plen = sum(dist_km(a_, b_) for a_, b_ in zip(path, path[1:]))
+        friendlies.append({**fdef, "path": path, "len": plen, "last_report": None, "silent_flagged": False})
+
+    def friendly_pos(fr, tt):
+        """Back-and-forth along the patrol road at constant speed."""
+        d = fr["speed_kmh"] * (tt - clock.at(fr["start"])).total_seconds() / 3600
+        d = d % (2 * fr["len"]) if fr["len"] else 0
+        if d > fr["len"]:
+            d = 2 * fr["len"] - d
+        return route_position(fr["path"], 3600.0, d)[0]  # 3600 km/h for 1 s == d km along the path
+
+    bft_state = {}  # episode flags so each BFT event is reported once per episode
+
     t = t0
     while t <= t_end:
         actors_now = []
         jam_src, spoof_src, rf_src = [], [], []
+        fr_now = []
+        for fr in friendlies:
+            fp_ = friendly_pos(fr, t)
+            cuas = active(fr.get("cuas"), t, clock)
+            silent = fr.get("silent_at") and t >= clock.at(fr["silent_at"])
+            fr_now.append({"fr": fr, "pos": fp_, "cuas": cuas, "silent": bool(silent)})
+            if cuas:
+                jam_src.append((fp_, fr["cuas"]["eirp_dbm"]))
+        for sh in bft.get("shadows", []):
+            if active(sh["window"], t, clock):
+                lead = next(x for x in fr_now if x["fr"]["id"] == sh["follows"])
+                sp_ = friendly_pos(lead["fr"], t - timedelta(seconds=sh["lag_s"]))
+                actors_now.append({"id": sh["id"], "lon": round(sp_[0], 5), "lat": round(sp_[1], 5), "jam": True, "spoof": False, "rf": False})
+                jam_src.append((sp_, sh["jammer_eirp_dbm"]))
         for a in sc["actors"]:
             pos, moving = route_position(a["route"], a["speed_kmh"], (t - clock.at(a["depart"])).total_seconds())
             visible = t >= clock.at(a["depart"]) - timedelta(minutes=2)
@@ -634,6 +675,54 @@ def run(sc, layout, mode):
                 loc["err_km"] = round(dist_km(truth, [loc["lon"], loc["lat"]]), 2)
                 loc["area_km2"] = round(math.pi * loc["a_km"] * loc["b_km"], 1)
 
+        # blue force tracking: match the fix against friendlies' authenticated positions and declared emitters
+        bft_out = None
+        fr_frame = []
+        for x in fr_now:
+            fr = x["fr"]
+            # the friendly's own GNSS: jammed by any emitter other than its own
+            others = [(p_, e_) for p_, e_ in jam_src if dist_km(p_, x["pos"]) > 0.05]
+            jmw = sum(dbm_to_mw(rx_dbm(e_, dist_km(p_, x["pos"]), pp)) for p_, e_ in others)
+            auth = "UNAUTH" if jmw and cn0_eff(mw_to_dbm(jmw), pp) < pp["lock_loss_cn0"] else "OSNMA OK"
+            if not x["silent"]:
+                fr["last_report"] = t
+                fr["last_pos"] = x["pos"]
+                fr["last_auth"] = auth
+            elif fr["last_report"] and (t - fr["last_report"]) >= timedelta(minutes=3) and not fr["silent_flagged"]:
+                fr["silent_flagged"] = True
+                ev(2, "bft", t, 0.6, "blue force tracking", {"type": "Point", "coordinates": [round(v, 5) for v in fr["last_pos"]]},
+                   {"kind": "friendly_silent", "friendly": fr["id"], "label": fr["label"],
+                    "note": f"{fr['label']} has not reported for 3 min; last position shown. Check comms or crew."})
+            fr_frame.append({"id": fr["id"], "label": fr["label"], "pos": [round(v, 5) for v in (fr.get("last_pos") or x["pos"])],
+                             "auth": fr.get("last_auth"), "silent": x["silent"], "cuas": x["cuas"] and not x["silent"],
+                             "since": fr["last_report"].strftime("%H:%M") if fr["last_report"] else None})
+        if loc:
+            match_r = max(1.0, loc["a_km"])
+            near = [x for x in fr_frame if not x["silent"] and dist_km(x["pos"], [loc["lon"], loc["lat"]]) <= match_r]
+            own = [x for x in near if x["cuas"] and x["auth"] == "OSNMA OK"]
+            if own:
+                bft_out = {"class": "friendly_emitter", "friendly": own[0]["id"]}
+                if bft_state.get("own") != own[0]["id"]:
+                    bft_state["own"] = own[0]["id"]
+                    ev(2, "bft", t, 0.9, "blue force tracking", {"type": "Point", "coordinates": own[0]["pos"]},
+                       {"kind": "friendly_emitter", "friendly": own[0]["id"], "label": own[0]["label"],
+                        "note": f"Jamming matches {own[0]['label']}'s declared counter-UAS jammer at its OSNMA-authenticated position. Alert suppressed for this emitter only."})
+                loc = dict(loc, friendly=own[0]["id"])
+                dets = []  # suppress fusion for the friendly's own emitter only
+            elif near:
+                bft_out = {"class": "unknown_near_friendly", "friendly": near[0]["id"]}
+                if bft_state.get("near") != near[0]["id"]:
+                    bft_state["near"] = near[0]["id"]
+                    ev(2, "bft", t, 0.85, "blue force tracking", {"type": "Point", "coordinates": [loc["lon"], loc["lat"]]},
+                       {"kind": "unknown_near_friendly", "friendly": near[0]["id"], "label": near[0]["label"],
+                        "note": f"Unknown jammer {dist_km(near[0]['pos'], [loc['lon'], loc['lat']]):.1f} km from {near[0]['label']}, which declares no active emitter"
+                                f"{' and whose own GNSS is being jammed' if near[0]['auth'] == 'UNAUTH' else ''}. Not suppressed: tracked as hostile, crew alerted."})
+            else:
+                bft_state.pop("own", None)
+        else:
+            bft_state.pop("own", None)
+            bft_state.pop("near", None)
+
         # fusion
         strong = [d for d in dets if d[2] >= 40]
         strength = max((d[2] for d in strong), default=0) / 255.0
@@ -675,7 +764,7 @@ def run(sc, layout, mode):
 
         now_min = (t - t0).total_seconds() / 60
         # measurement source: UAV visual track once locked, ground-post fix otherwise
-        source, meas = "posts", loc
+        source, meas = "posts", (None if loc and loc.get("friendly") else loc)
         uav_lock = False
         sensor, sensor_why = None, None
         if uav:
@@ -897,6 +986,8 @@ def run(sc, layout, mode):
             "track": track_out,
             "uav": uav_out,
             "uav_fixed_point": naive_out,
+            "friendlies": fr_frame,
+            "bft": bft_out,
         })
         t += step
 

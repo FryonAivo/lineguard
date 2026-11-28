@@ -209,6 +209,7 @@
   const cardsEl = document.getElementById('cards');
   const events = TL.events.map((e) => ({ ...e, ms: Date.parse(e.properties.time) }));
 
+  const d0 = (p) => p.details || {};
   function describe(p) {
     const d = p.details || {};
     switch (p.type) {
@@ -220,6 +221,7 @@
       case 'localisation': return `Rough fix from ${d.n_posts} posts, ${d.a_km} × ${d.b_km} km`;
       case 'tasking': return `Cue: tasking ${d.asset}`;
       case 'confirmation': return `T3 ${d.result.toLowerCase()}: ${d.finding}`;
+      case 'bft': return `Blue force: ${d.note}`;
       default: return p.type;
     }
   }
@@ -241,7 +243,7 @@
     feed.innerHTML = visible.slice().reverse().map((e, i) => {
       const p = e.properties;
       const day = p.tier === 1 ? p.time.slice(5, 10) : p.time.slice(11, 16);
-      const key = p.type === 'tasking' || p.type === 'confirmation' ? ' key' : '';
+      const key = p.type === 'tasking' || p.type === 'confirmation' || (p.type === 'bft' && d0(p).kind !== 'friendly_emitter') ? ' key' : '';
       return `<li class="tier${p.tier}${key}${flash && i < added ? ' new' : ''}" data-id="${p.id}" title="T${p.tier}, ${p.simulated ? 'simulated' : 'real'}"><span class="t">${day}</span><span>${describe(p)}</span></li>`;
     }).join('');
     feed.querySelectorAll('li').forEach((li) => li.addEventListener('click', () => {
@@ -269,6 +271,36 @@
   const predLayer = L.layerGroup().addTo(map);
   layerCtl.addOverlay(predLayer, 'Track and predicted path');
   layerCtl.addOverlay(droneLayer, 'T3 UAV');
+  const friendLayer = L.layerGroup().addTo(map);
+  layerCtl.addOverlay(friendLayer, 'Friendly forces (blue force tracking)');
+
+  // Blue force tracking: friendlies from their signed, OSNMA-authenticated position reports (simulated).
+  // Only a friendly's own declared emitter is ignored; anything else near it is still tracked.
+  function renderFriendlies(f) {
+    friendLayer.clearLayers();
+    (f.friendlies || []).forEach((x) => {
+      const ll = L.latLng(x.pos[1], x.pos[0]);
+      const col = x.silent ? C.muted : C.friend;
+      const tag = x.silent ? `SILENT since ${x.since}` : x.auth === 'UNAUTH' ? 'GNSS jammed: position unauthenticated' : x.cuas ? 'C-UAS on (declared)' : 'OSNMA OK';
+      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.ground(col, 'rgba(0,0,0,.55)')}<span>${x.id} · ${tag}</span></div>`, iconSize: [220, 14], iconAnchor: [8, 7] }) })
+        .bindTooltip(`${x.label}<br>${x.silent ? `No report since ${x.since}; last known position` : `Signed position report, ${x.auth}`}${x.cuas ? '<br>Declared emitter: counter-UAS jammer ON' : ''}<br>(simulated)`).addTo(friendLayer);
+      if (x.cuas && !x.silent) L.circle(ll, { radius: 400, color: C.friend, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(friendLayer);
+    });
+    const b = f.bft;
+    if (b && f.loc) {
+      const fl = L.latLng(f.loc.lat, f.loc.lon);
+      const fr = (f.friendlies || []).find((x) => x.id === b.friendly);
+      if (b.class === 'friendly_emitter') {
+        L.circleMarker(fl, { radius: 10, color: C.friend, weight: 2, fill: false }).bindTooltip(`Jamming matched to ${b.friendly}'s declared C-UAS: alert suppressed for this emitter only`).addTo(friendLayer);
+        L.marker(fl, { icon: L.divIcon({ className: '', html: `<div class="bftnote friend">FRIENDLY EMITTER · ${b.friendly} · suppressed</div>`, iconSize: [200, 14], iconAnchor: [-14, 20] }), interactive: false }).addTo(friendLayer);
+      } else if (b.class === 'unknown_near_friendly') {
+        L.marker(fl, { icon: L.divIcon({ className: '', html: SYM.hostile(C.hostile, 'rgba(0,0,0,.55)', 18), iconSize: [18, 18], iconAnchor: [9, 9] }) })
+          .bindTooltip(`Unknown jammer next to ${b.friendly}: not a declared friendly emitter, tracked as hostile`).addTo(friendLayer);
+        if (fr) L.polyline([fl, L.latLng(fr.pos[1], fr.pos[0])], { color: C.hostile, weight: 1.5, dashArray: '3 4', interactive: false }).addTo(friendLayer);
+        L.marker(fl, { icon: L.divIcon({ className: '', html: `<div class="bftnote hostile">UNKNOWN JAMMER NEAR ${b.friendly} · crew alerted</div>`, iconSize: [240, 14], iconAnchor: [-14, 20] }), interactive: false }).addTo(friendLayer);
+      }
+    }
+  }
 
   let cardKey = '';
   function renderCards(nowMs, f) {
@@ -629,6 +661,7 @@
 
     renderFeed(nowMs, flash);
     renderTrack(f);
+    renderFriendlies(f);
     renderCards(nowMs, f);
     updateKnownPaths(nowMs);
     scrub.value = i;
