@@ -334,3 +334,11 @@ body.placeholder .leaflet-bottom { bottom: var(--gap); }
 
 .sym .lbl.pm { color: var(--hostile); }
 .legend .grp span svg { vertical-align: middle; margin-right: 4px; }
+
+/* 3D view */
+#map3d { position: absolute; inset: 0; z-index: 750; }
+#map3d[hidden] { display: none; }
+.btn3d { font: 600 11px var(--mono); color: var(--ink); background: rgba(0,0,0,.7); border: 1px solid var(--hair-strong); width: 34px; height: 30px; cursor: pointer; }
+body.is3d .btn3d { color: #000; background: var(--friend); }
+.maplibregl-ctrl-top-right { top: calc(var(--head-h) + 150px); right: calc(var(--panel-w) + var(--gap)); }
+@media (max-width: 900px) { .maplibregl-ctrl-top-right { top: 150px; right: 0; } }

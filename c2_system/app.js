@@ -88,6 +88,16 @@
   // ---------------------------------------------------------------- map ---
   const map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([TL.meta.site.center[1], TL.meta.site.center[0]], 10);
   L.control.zoom({ position: 'topright' }).addTo(map);
+  const view3d = L.control({ position: 'topright' });
+  view3d.onAdd = () => { const b = L.DomUtil.create('button', 'btn3d'); b.textContent = '3D'; b.title = 'Toggle 3D terrain view'; L.DomEvent.disableClickPropagation(b); b.onclick = () => toggle3d(); return b; };
+  view3d.addTo(map);
+  // The 3D canvas lives inside the Leaflet container, above the panes and below the controls,
+  // so the same buttons work in both views; its events must not reach Leaflet.
+  const map3dEl = document.getElementById('map3d');
+  document.getElementById('map').appendChild(map3dEl);
+  L.DomEvent.disableClickPropagation(map3dEl);
+  L.DomEvent.disableScrollPropagation(map3dEl);
+  ['mousedown', 'touchstart', 'pointerdown', 'contextmenu'].forEach((ev) => map3dEl.addEventListener(ev, (e) => e.stopPropagation()));
   const bases = {
     'Topographic outline': topoBase(),
     'No base map': L.layerGroup(),
@@ -583,6 +593,95 @@
 
   // --------------------------------------------------------- render ---
   let lastCells = {};
+  // ------------------------------------------------------------- 3D view ---
+  // MapLibre with terrain (AWS Terrain Tiles, Terrarium encoding) and Esri imagery draped on it.
+  // Overlays mirror the 2D map and follow playback.
+  let m3 = null, m3ready = false, last3 = null;
+  const fc = (features) => ({ type: 'FeatureCollection', features });
+  const pt = (lon, lat, props) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: props || {} });
+  function init3d() {
+    const c = map.getCenter();
+    m3 = new maplibregl.Map({
+      container: 'map3d', center: focus3d(), zoom: Math.max(11, map.getZoom() + 1), pitch: 68, bearing: -20, maxPitch: 80,
+      maxBounds: [[map.options.maxBounds.getWest(), map.options.maxBounds.getSouth()], [map.options.maxBounds.getEast(), map.options.maxBounds.getNorth()]],
+      attributionControl: { compact: true },
+      style: {
+        version: 8,
+        glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+        sources: {
+          sat: { type: 'raster', tiles: [ESRI], tileSize: 256, maxzoom: 18, attribution: 'Esri World Imagery' },
+          dem: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terrain: Mapzen / AWS Terrain Tiles' },
+        },
+        layers: [
+          { id: 'bg', type: 'background', paint: { 'background-color': '#05080b' } },
+          { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-brightness-max': 0.75, 'raster-saturation': -0.35 } },
+        ],
+        terrain: { source: 'dem', exaggeration: 1.8 },
+        sky: { 'sky-color': '#05080b', 'horizon-color': '#1a2630', 'fog-color': '#05080b', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.4 },
+      },
+    });
+    m3.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+    m3.on('load', () => {
+      const add = (id, data) => m3.addSource(id, { type: 'geojson', data });
+      add('aoi', aoi); add('border', border); add('cells', fc([])); add('posts', fc([])); add('t1', t1);
+      add('path', fc([])); add('track', fc([])); add('fix', fc([])); add('uav', fc([])); add('friend', fc([]));
+      m3.addLayer({ id: 'aoi', type: 'line', source: 'aoi', paint: { 'line-color': '#c8d3dc', 'line-width': 1, 'line-dasharray': [2, 3], 'line-opacity': 0.6 } });
+      m3.addLayer({ id: 'cells', type: 'fill', source: 'cells', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['get', 'op'] } });
+      m3.addLayer({ id: 'border', type: 'line', source: 'border', paint: { 'line-color': '#ffffff', 'line-width': 2.5 } });
+      m3.addLayer({ id: 't1', type: 'line', source: 't1', paint: { 'line-color': C.t1, 'line-width': 2.5, 'line-dasharray': [3, 2] } });
+      m3.addLayer({ id: 'path', type: 'line', source: 'path', paint: { 'line-color': C.hostile, 'line-width': 3, 'line-dasharray': [3, 2] } });
+      m3.addLayer({ id: 'posts', type: 'circle', source: 'posts', paint: { 'circle-radius': 5, 'circle-color': ['get', 'col'], 'circle-stroke-color': C.friend, 'circle-stroke-width': 1.5, 'circle-pitch-alignment': 'viewport' } });
+      m3.addLayer({ id: 'fix', type: 'circle', source: 'fix', paint: { 'circle-radius': 7, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': C.unknown, 'circle-stroke-width': 2 } });
+      m3.addLayer({ id: 'friend', type: 'circle', source: 'friend', paint: { 'circle-radius': 6, 'circle-color': ['get', 'col'], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
+      m3.addLayer({ id: 'track', type: 'circle', source: 'track', paint: { 'circle-radius': 8, 'circle-color': C.hostile, 'circle-stroke-color': '#000', 'circle-stroke-width': 1.5 } });
+      m3.addLayer({ id: 'uav', type: 'circle', source: 'uav', paint: { 'circle-radius': 7, 'circle-color': C.friend, 'circle-stroke-color': '#000', 'circle-stroke-width': 1.5 } });
+      m3.addLayer({ id: 'labels', type: 'symbol', source: 'friend', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.3], 'text-anchor': 'top' }, paint: { 'text-color': C.friend, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
+      m3.addLayer({ id: 'labels-uav', type: 'symbol', source: 'uav', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.3], 'text-anchor': 'top' }, paint: { 'text-color': C.friend, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
+      m3.addLayer({ id: 'labels-trk', type: 'symbol', source: 'track', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.4], 'text-anchor': 'top' }, paint: { 'text-color': C.hostile, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
+      m3ready = true;
+      if (last3) update3d(last3);
+    });
+  }
+  const cellFeat = Object.fromEntries(grid.features.map((g) => [g.properties.id, g]));
+  function update3d(f) {
+    last3 = f;
+    if (!m3 || !m3ready || document.getElementById('map3d').hidden) return;
+    const POST3 = { ok: '#0b1015', jam: C.t2, nolock: C.hostile, spoof: C.spoof };
+    m3.getSource('posts').setData(fc(TL.posts.map((p, k) => {
+      const [ji, , spoof, osnma] = f.posts[k];
+      const st = spoof === 2 ? 'spoof' : osnma === 'NO_DATA' ? 'nolock' : ji >= 40 ? 'jam' : 'ok';
+      return pt(p.pos[0], p.pos[1], { col: POST3[st] });
+    })));
+    m3.getSource('cells').setData(fc(Object.entries(f.cells).filter(([, v]) => v[1] !== 'NONE').map(([id, v]) => ({ ...cellFeat[id], properties: { col: STATE_COLOR[v[1]] || C.unknown, op: v[1] === 'WATCH' ? 0.3 : 0.5 } })).filter((x) => x.geometry)));
+    const tr = f.track;
+    m3.getSource('path').setData(fc(tr ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: tr.path }, properties: {} }] : []));
+    m3.getSource('track').setData(fc(tr ? [pt(tr.pos[0], tr.pos[1], { label: tr.source === 'uav' ? 'TRACK (UAV)' : 'TRACK' })] : []));
+    m3.getSource('fix').setData(fc(f.loc ? [pt(f.loc.lon, f.loc.lat)] : []));
+    m3.getSource('uav').setData(fc(f.uav && f.uav.phase !== 'launching' ? [pt(f.uav.pos[0], f.uav.pos[1], { label: `UAV · ${(f.uav.sensor || '').toUpperCase()}` })] : []));
+    m3.getSource('friend').setData(fc((f.friendlies || []).map((x) => pt(x.pos[0], x.pos[1], { label: x.silent ? `${x.id} (silent)` : x.id, col: x.silent ? C.muted : C.friend }))));
+  }
+  // Look at the action: the tracked vehicle if there is one, else the latest fix, else the 2D view centre.
+  const focus3d = () => {
+    const f = last3;
+    if (f && f.track) return f.track.pos;
+    if (f && f.loc) return [f.loc.lon, f.loc.lat];
+    const c = map.getCenter(); return [c.lng, c.lat];
+  };
+  function toggle3d() {
+    const el = document.getElementById('map3d');
+    const on = el.hidden;
+    el.hidden = !on;
+    document.body.classList.toggle('is3d', on);
+    if (on) {
+      if (!m3) init3d();
+      else { m3.resize(); m3.jumpTo({ center: focus3d(), zoom: Math.max(11, map.getZoom() + 1) }); }
+      if (last3) update3d(last3);
+    } else if (m3) {
+      const c = m3.getCenter();
+      map.setView([c.lat, c.lng], Math.max(map.getMinZoom(), Math.round(m3.getZoom() + 0.5)), { animate: false });
+    }
+  }
+
   function render(i, flash) {
     const f = frames[i];
     const nowMs = Date.parse(f.t);
@@ -682,6 +781,7 @@
     renderFeed(nowMs, flash);
     renderTrack(f);
     renderFriendlies(f);
+    update3d(f);
     renderCards(nowMs, f);
     updateKnownPaths(nowMs);
     scrub.value = i;
