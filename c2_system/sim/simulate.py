@@ -214,10 +214,21 @@ def in_ellipse(p, loc):
 
 
 # ------------------------------------------------------------------- main ---
+LAYOUTS = {"single": "1 line along the border", "dual": "2 lines, rear line staggered"}
+
+
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "scenario_strandzha.json")
     with open(path) as f:
         sc = json.load(f)
+    summary = {}
+    for layout in LAYOUTS:
+        summary[layout] = run(sc, layout)
+    with open(os.path.join(OUT, "layouts.json"), "w") as fh:
+        json.dump({"layouts": [{"id": k, "label": v, **summary[k]} for k, v in LAYOUTS.items()]}, fh, indent=1)
+
+
+def run(sc, layout):
     rng = random.Random(sc["seed"])
     clock = Clock(sc)
     pp = sc["propagation"]
@@ -238,6 +249,17 @@ def main():
             posts.append({"id": f"P{i:02d}", "pos": [round(p[0], 5), round(p[1], 5)]})
             i += 1
         lon += pc["lon_step"]
+    rear = pc.get("rear_line")
+    if layout == "dual" and rear:
+        lon = pc["lon_from"] + (pc["lon_step"] / 2 if rear.get("stagger") else 0)
+        i = 1
+        while lon <= pc["lon_to"] + 1e-9:
+            bl = border_lat(lines, lon)
+            if bl is not None:
+                p = offset([lon, bl], 0, rear["offset_north_km"])
+                posts.append({"id": f"R{i:02d}", "pos": [round(p[0], 5), round(p[1], 5)]})
+                i += 1
+            lon += pc["lon_step"]
     post_idx = {p["id"]: k for k, p in enumerate(posts)}
 
     # --- grid with T1 prior
@@ -399,6 +421,10 @@ def main():
             heard = {tuple(d[0]) for d in dets}
             silent = [p["pos"] for p in posts if tuple(p["pos"]) not in heard and dist_km(p["pos"], guess) < 20]
             loc = localise([(d[0], d[1]) for d in top], pp, guess, silent)
+            if loc and jam_src:
+                truth = min(jam_src, key=lambda js: dist_km(js[0], [loc["lon"], loc["lat"]]))[0]
+                loc["err_km"] = round(dist_km(truth, [loc["lon"], loc["lat"]]), 2)
+                loc["area_km2"] = round(math.pi * loc["a_km"] * loc["b_km"], 1)
 
         # fusion
         strong = [d for d in dets if d[2] >= 40]
@@ -494,12 +520,27 @@ def main():
         t += step
 
     # --- write outputs
+    # --- comparison stats per actor episode (A1 main, A2 contrast)
+    stats = {}
+    for a in sc["actors"]:
+        on, off = clock.at(a["jammer"]["on"]), clock.at(a["jammer"]["off"])
+        ls = [f["loc"] for f in frames if f["loc"] and "err_km" in f["loc"]
+              and on <= datetime.fromisoformat(f["t"][:19]) < off]
+        errs = sorted(l["err_km"] for l in ls)
+        areas = sorted(l["area_km2"] for l in ls)
+        med = lambda xs: xs[len(xs) // 2] if xs else None
+        stats[a["id"]] = {"fixes": len(ls), "median_err_km": med(errs), "median_area_km2": med(areas)}
+    cue = [e for e in events if e["properties"]["type"] == "tasking"]
+    stats["first_cue"] = cue[0]["properties"]["time"][11:16] if cue else None
+    stats["n_taskings"] = len(cue)
+    stats["n_posts"] = len(posts)
+
     def dump(name, obj):
         with open(os.path.join(OUT, name), "w") as fh:
             json.dump(obj, fh, separators=(",", ":"))
 
     dump("border.geojson", border_fc)
-    dump("posts.geojson", {"type": "FeatureCollection", "features": [
+    dump(f"posts_{layout}.geojson", {"type": "FeatureCollection", "features": [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": p["pos"]},
          "properties": {"id": p["id"], "tier": 2, "type": "post", "simulated": True,
                         "source": "simulated GNSS-security post"}} for p in posts]})
@@ -510,20 +551,17 @@ def main():
          "properties": {"id": c["id"], "prior": round(c["prior"], 2)}} for c in cells]})
     dump("t1.geojson", {"type": "FeatureCollection", "features": t1_feats})
     events.sort(key=lambda e: e["properties"]["time"])
-    dump("timeline.json", {
+    dump(f"timeline_{layout}.json", {
         "meta": {"scenario": sc["name"], "seed": sc["seed"], "start": clock.iso(t0), "end": clock.iso(t_end),
-                 "step_s": sc["step_s"], "propagation": pp, "fusion": fu,
+                 "step_s": sc["step_s"], "propagation": pp, "fusion": fu, "layout": layout, "stats": stats,
                  "post_fields": ["jamInd", "cn0_dbhz", "spoofDetState", "osnma", "drift_m", "rf"],
                  "actors": [{"id": a["id"], "label": a["label"], "route": a["route"]} for a in sc["actors"]]},
         "posts": [{"id": p["id"], "pos": p["pos"]} for p in posts],
         "frames": frames,
         "events": events,
     })
-    n_cue = sum(1 for e in events if e["properties"]["type"] == "tasking")
-    print(f"posts={len(posts)} cells={len(cells)} frames={len(frames)} events={len(events)} taskings={n_cue}")
-    for e in events:
-        p = e["properties"]
-        print(p["time"][11:16], f"T{p['tier']}", p["type"], p["source"])
+    print(layout, json.dumps(stats))
+    return stats
 
 
 if __name__ == "__main__":

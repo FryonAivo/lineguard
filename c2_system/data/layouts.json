@@ -1,0 +1,38 @@
+{
+ "layouts": [
+  {
+   "id": "single",
+   "label": "1 line along the border",
+   "A1": {
+    "fixes": 65,
+    "median_err_km": 2.04,
+    "median_area_km2": 50.7
+   },
+   "A2": {
+    "fixes": 34,
+    "median_err_km": 2.21,
+    "median_area_km2": 39.0
+   },
+   "first_cue": "21:56",
+   "n_taskings": 1,
+   "n_posts": 16
+  },
+  {
+   "id": "dual",
+   "label": "2 lines, rear line staggered",
+   "A1": {
+    "fixes": 81,
+    "median_err_km": 1.43,
+    "median_area_km2": 17.8
+   },
+   "A2": {
+    "fixes": 38,
+    "median_err_km": 0.89,
+    "median_area_km2": 8.5
+   },
+   "first_cue": "22:02",
+   "n_taskings": 1,
+   "n_posts": 32
+  }
+ ]
+}

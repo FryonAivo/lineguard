@@ -28,6 +28,10 @@
       </div>
       <div class="small">strength = max jamInd / 255 · agreement = min(1, 0.5 + 0.25 × posts ≥ 40) · decay half-life 15 min</div>
     </section>
+    <section id="compare">
+      <h3>Post layout <span class="small">(simulated)</span></h3>
+      <div id="cmp"></div>
+    </section>
     <section id="tasking">
       <h3>T3 tasking</h3>
       <div id="cards"><div class="empty">No tasking yet.</div></div>
@@ -52,6 +56,10 @@
     <option value="30">30×</option>
     <option value="60" selected>60×</option>
     <option value="120">120×</option>
+  </select>
+  <select id="layout" title="Post layout">
+    <option value="single">Posts: 1 line</option>
+    <option value="dual">Posts: 2 lines (zigzag)</option>
   </select>
   <div class="jumps">
     <button data-jump="21:44">Main event</button>

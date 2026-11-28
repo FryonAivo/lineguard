@@ -67,3 +67,6 @@ button:hover { background: #2b3845; }
   main { grid-template-columns: 1fr; grid-template-rows: 55vh auto; }
   aside { border-left: 0; }
 }
+#cmp tr.cur td { background: #1d2a36; font-weight: 600; }
+#fix { margin-top: 4px; }
+#cmp th, #cmp td { white-space: normal; font-size: 11px; }

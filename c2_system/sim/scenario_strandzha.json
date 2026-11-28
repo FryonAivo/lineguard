@@ -6,35 +6,49 @@
   "start": "21:30",
   "end": "23:40",
   "step_s": 30,
-
   "posts": {
     "comment": "Simulated fixed GNSS-security posts on the Bulgarian side, sampled along the border every ~0.06 deg lon (~5 km), offset ~1.5 km north.",
-    "lon_from": 27.05, "lon_to": 27.98, "lon_step": 0.06, "offset_north_km": 1.5
+    "lon_from": 27.05,
+    "lon_to": 27.98,
+    "lon_step": 0.06,
+    "offset_north_km": 1.5,
+    "rear_line": {
+      "comment": "Second line for layout 'dual': same spacing, shifted half a step (zigzag), further inland.",
+      "offset_north_km": 5.0,
+      "stagger": true
+    }
   },
-
   "grid": {
     "comment": "~1 km cells (0.012 deg lon x 0.009 deg lat at 42N), Bulgarian side only, up to 12 km from the border.",
-    "lon_from": 27.0, "lon_to": 28.0, "dlon": 0.0121, "dlat": 0.009, "depth_km": 12,
+    "lon_from": 27.0,
+    "lon_to": 28.0,
+    "dlon": 0.0121,
+    "dlat": 0.009,
+    "depth_km": 12,
     "base_prior": 0.1
   },
-
   "propagation": {
     "comment": "Log-distance path loss at L1/E1 (1575.42 MHz). PL(d) = PL0 + 10 n log10(d / 1 m). PL0 = free-space loss at 1 m. n = 2.7 is an assumed value for forested hills. Shadowing sigma is assumed.",
-    "pl0_db": 36.4, "n": 2.7, "shadow_sigma_db": 3.0,
-    "gnss_signal_dbm": -128.0, "cn0_nominal_dbhz": 45.0,
-    "q_factor": 1.5, "chip_rate": 1.023e6,
-    "jam_floor_dbm": -110.0, "jam_sat_dbm": -80.0,
+    "pl0_db": 36.4,
+    "n": 2.7,
+    "shadow_sigma_db": 3.0,
+    "gnss_signal_dbm": -128.0,
+    "cn0_nominal_dbhz": 45.0,
+    "q_factor": 1.5,
+    "chip_rate": 1023000.0,
+    "jam_floor_dbm": -110.0,
+    "jam_sat_dbm": -80.0,
     "lock_loss_cn0": 28.0,
     "spoof_margin_db": 3.0
   },
-
   "fusion": {
     "comment": "score = T2 strength x agreement x (0.3 + 0.7 x T1 prior). WATCH >= 0.2, CUE >= 0.5. Score decays with a 15 min half-life.",
-    "watch": 0.2, "cue": 0.5, "half_life_min": 15,
+    "watch": 0.2,
+    "cue": 0.5,
+    "half_life_min": 15,
     "t3_time_to_eyes_min": 18,
     "t3_time_to_eyes_note": "ASSUMPTION for the demo, not a sourced figure (TODO)"
   },
-
   "t1_changes": [
     {
       "id": "t1-track-01",
@@ -42,36 +56,146 @@
       "label": "New vehicle track through forest, 4.5 km north of border",
       "method": "Sentinel-1 GRD log-ratio + Sentinel-2 NDVI difference",
       "placeholder": true,
-      "line": [[27.731, 41.968], [27.726, 41.982], [27.721, 41.995], [27.716, 42.008], [27.711, 42.022], [27.705, 42.036], [27.700, 42.046]],
+      "line": [
+        [
+          27.731,
+          41.968
+        ],
+        [
+          27.726,
+          41.982
+        ],
+        [
+          27.721,
+          41.995
+        ],
+        [
+          27.716,
+          42.008
+        ],
+        [
+          27.711,
+          42.022
+        ],
+        [
+          27.705,
+          42.036
+        ],
+        [
+          27.7,
+          42.046
+        ]
+      ],
       "buffer_km": 0.6,
       "prior": 0.85,
       "halo_km": 2.0,
       "halo_prior": 0.45
     }
   ],
-
   "actors": [
     {
       "id": "A1",
       "label": "Smuggling vehicle (main event)",
       "speed_kmh": 20,
       "depart": "21:40",
-      "route": [[27.748, 41.912], [27.740, 41.940], [27.731, 41.968], [27.726, 41.982], [27.721, 41.995], [27.716, 42.008], [27.711, 42.022], [27.705, 42.036], [27.700, 42.046]],
-      "jammer": {"eirp_dbm": 30, "on": "21:47", "off": "22:30", "note": "1 W EIRP, assumed"},
-      "spoofer": {"eirp_dbm": 10, "on": "21:57", "off": "22:01", "drift_m_per_s": 8},
-      "rf": {"label": "2.4 GHz drone control link (scout drone)", "on": "21:41", "off": "21:50", "range_km": 4.0}
+      "route": [
+        [
+          27.748,
+          41.912
+        ],
+        [
+          27.74,
+          41.94
+        ],
+        [
+          27.731,
+          41.968
+        ],
+        [
+          27.726,
+          41.982
+        ],
+        [
+          27.721,
+          41.995
+        ],
+        [
+          27.716,
+          42.008
+        ],
+        [
+          27.711,
+          42.022
+        ],
+        [
+          27.705,
+          42.036
+        ],
+        [
+          27.7,
+          42.046
+        ]
+      ],
+      "jammer": {
+        "eirp_dbm": 30,
+        "on": "21:47",
+        "off": "22:30",
+        "note": "1 W EIRP, assumed"
+      },
+      "spoofer": {
+        "eirp_dbm": 10,
+        "on": "21:57",
+        "off": "22:01",
+        "drift_m_per_s": 8
+      },
+      "rf": {
+        "label": "2.4 GHz drone control link (scout drone)",
+        "on": "21:41",
+        "off": "21:50",
+        "range_km": 4.0
+      }
     },
     {
       "id": "A2",
       "label": "Car with jammer on border road (contrast event)",
       "speed_kmh": 45,
       "depart": "23:00",
-      "route": [[27.205, 42.130], [27.255, 42.118], [27.300, 42.100], [27.350, 42.075], [27.395, 42.045]],
-      "jammer": {"eirp_dbm": 30, "on": "23:01", "off": "23:20", "note": "same jammer type as A1"}
+      "route": [
+        [
+          27.205,
+          42.13
+        ],
+        [
+          27.255,
+          42.118
+        ],
+        [
+          27.3,
+          42.1
+        ],
+        [
+          27.35,
+          42.075
+        ],
+        [
+          27.395,
+          42.045
+        ]
+      ],
+      "jammer": {
+        "eirp_dbm": 30,
+        "on": "23:01",
+        "off": "23:20",
+        "note": "same jammer type as A1"
+      }
     }
   ],
-
   "false_positives": [
-    {"post": "P05", "at": "22:50", "jam_ind": 70, "frames": 2}
+    {
+      "post": "P05",
+      "at": "22:50",
+      "jam_ind": 70,
+      "frames": 2
+    }
   ]
 }

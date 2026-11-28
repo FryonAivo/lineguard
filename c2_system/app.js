@@ -1,10 +1,20 @@
 /* Lineguard C2 mock-up: plays back data/timeline.json produced by sim/simulate.py */
 (async function () {
   const load = (p) => fetch(p).then((r) => r.json());
-  const [border, posts, grid, t1, TL] = await Promise.all([
-    load('data/border.geojson'), load('data/posts.geojson'), load('data/grid.geojson'),
-    load('data/t1.geojson'), load('data/timeline.json'),
+  const LAYOUT = new URLSearchParams(location.search).get('layout') === 'dual' ? 'dual' : 'single';
+  const [border, posts, grid, t1, TL, LAY] = await Promise.all([
+    load('data/border.geojson'), load(`data/posts_${LAYOUT}.geojson`), load('data/grid.geojson'),
+    load('data/t1.geojson'), load(`data/timeline_${LAYOUT}.json`), load('data/layouts.json'),
   ]);
+
+  // layout switch + comparison table
+  const laySel = document.getElementById('layout');
+  laySel.value = LAYOUT;
+  laySel.onchange = () => { const u = new URL(location.href); u.searchParams.set('layout', laySel.value); location.href = u.toString(); };
+  const fmt = (v, u) => (v == null ? '–' : `${v} ${u}`);
+  document.getElementById('cmp').innerHTML = `<table><thead><tr><th>Layout</th><th>Posts</th><th>Median error</th><th>Median area</th><th>First CUE</th></tr></thead><tbody>${
+    LAY.layouts.map((l) => `<tr class="${l.id === LAYOUT ? 'cur' : ''}"><td>${l.label}</td><td>${l.n_posts}</td><td>${fmt(l.A1.median_err_km, 'km')}</td><td>${fmt(l.A1.median_area_km2, 'km²')}</td><td>${l.first_cue ?? '–'}</td></tr>`).join('')
+  }</tbody></table><div class="small">Main event (A1), all fixes while the jammer is on. Error = distance from estimate to the simulated true position. Area = uncertainty ellipse. Contrast event (A2): ${LAY.layouts.map((l) => `${l.id} ${fmt(l.A2.median_err_km, 'km')} / ${fmt(l.A2.median_area_km2, 'km²')}`).join(', ')}.</div><div id="fix" class="small"></div>`;
 
   const STATE_COLOR = { WATCH: '#ffc83d', CUE: '#ff5a4f', CONFIRMED: '#c77dff', CLEARED: '#3ccf7a' };
   const frames = TL.frames;
@@ -47,6 +57,7 @@
     const [x, y] = f.geometry.coordinates;
     const m = L.circleMarker([y, x], { radius: 7, color: '#0b1015', weight: 2, fillColor: '#3ccf7a', fillOpacity: 1 });
     m.bindTooltip('', { className: 'post-tip' });
+    if (f.properties.id.startsWith('R')) m.setStyle({ radius: 6 });
     m.rf = L.circleMarker([y, x], { radius: 13, color: '#ffb020', weight: 2, fill: false, dashArray: '3 3' });
     return m;
   });
@@ -247,6 +258,9 @@
         .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts · uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
       L.circleMarker(src, { radius: 2, color: '#ffffff', fillOpacity: 1 }).addTo(rayLayer);
     }
+    document.getElementById('fix').innerHTML = f.loc
+      ? `<b>This fix:</b> ${f.loc.n_posts} posts · error ${f.loc.err_km ?? '–'} km · area ${f.loc.area_km2 ?? '–'} km²`
+      : '<b>This fix:</b> none (fewer than 2 posts hear a jammer)';
 
     // localisation
     if (f.loc) {

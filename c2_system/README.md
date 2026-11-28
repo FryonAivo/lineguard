@@ -31,6 +31,10 @@ python3 c2_system/sim/simulate.py
 - Fusion: `score = strength × agreement × (0.3 + 0.7 × prior)`; WATCH ≥ 0.2, CUE ≥ 0.5; 15 min half-life. CUE creates one T3 tasking; the result (CONFIRMED) adds +0.1 to the cell prior.
 - T3 time-to-eyes (18 min) is a demo assumption, not a sourced figure.
 
+## Post layouts
+
+The simulator runs the scenario twice: `single` (one line ~1.5 km from the border, ~5 km spacing, 16 posts) and `dual` (plus a rear line 5 km in, shifted half a step into a zigzag, 32 posts). Switch with the "Posts" selector in the footer or `?layout=dual`. `data/layouts.json` holds the comparison (median localisation error and uncertainty area). In this seed the main event goes from ~2.0 km / 51 km² to ~1.4 km / 18 km². Simulated, same propagation model in simulator and localiser, so both numbers are optimistic.
+
 ## Scenario beats
 
 1. Day −10: T1 change, new track 4.5 km north of the border east of Malko Tarnovo → corridor cells get prior 0.85.
