@@ -221,7 +221,7 @@
   const fmtHM = (ms) => locD(ms).toISOString().slice(11, 16);
   // Clock, date box and timeline playhead always show the same instant (in the recording's local time).
   function setClock(ms) {
-    if (typeof archiveRec !== 'undefined' && archiveRec) ms = archMs(archiveRec);
+    if (typeof archiveRec !== 'undefined' && archiveRec) ms = archPlay ? archPlay.ms : archMs(archiveRec);
     document.getElementById('clock').textContent = `${fmtDay(ms)} · ${fmtHM(ms)}`;
     const gt = document.getElementById('gotime'); if (gt && document.activeElement !== gt) gt.value = locD(ms).toISOString().slice(0, 16);
   }
@@ -584,6 +584,7 @@
     setTimeout(() => el.remove(), 6600);
   }
   function jumpTo(a) {
+    leaveArchive();
     const i = Math.max(0, Math.min(frames.length - 1, Math.floor((a.ms - t0) / stepMs)));
     simMs = t0 + i * stepMs; show(i, false);
     map.setView([a.at[1], a.at[0]], Math.max(map.getZoom(), 12));
@@ -1328,7 +1329,58 @@
   }
   function setPlaying(p) {
     playing = p; playBtn.textContent = p ? '❚❚' : '▶'; playBtn.setAttribute('aria-label', p ? 'Pause' : 'Play'); lastTs = null;
-    if (p) { leaveArchive(); startLive(); requestAnimationFrame(tick); }
+    if (!p) return;
+    if (archiveRec && archPlay) { if (archPlay.ms >= archPlay.start + archPlay.dur) archPlay.ms = archPlay.start; requestAnimationFrame(archTick); return; } // play the archived recording, not live
+    startLive(); requestAnimationFrame(tick);
+  }
+  // ----- archived recordings: replay a stored incident from its track and readings
+  const archLayer = L.layerGroup();
+  const LIVE_ONLY = () => [rayLayer, predLayer, droneLayer, friendLayer, locLayer, taskLayer, rfLayer];
+  let parkedLive = [], archPlay = null;
+  function archEnter(f) {
+    if (!parkedLive.length) { parkedLive = LIVE_ONLY().filter((l) => map.hasLayer(l)); parkedLive.forEach((l) => map.removeLayer(l)); }
+    archLayer.addTo(map);
+    const coords = f.geometry.type === 'LineString' ? f.geometry.coordinates : f.geometry.coordinates[0];
+    const pts = coords.map(([x, y]) => L.latLng(y, x));
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i - 1].distanceTo(pts[i]));
+    archPlay = { f, pts, cum, start: archMs(f), dur: (f.properties.duration_min || 20) * 6e4, ms: archMs(f) };
+    renderArch();
+  }
+  function archExit() {
+    archPlay = null; archLayer.clearLayers(); map.removeLayer(archLayer);
+    parkedLive.forEach((l) => l.addTo(map)); parkedLive = [];
+  }
+  function archPos(frac) {
+    const { pts, cum } = archPlay, L_ = cum[cum.length - 1] * Math.max(0, Math.min(1, frac));
+    let i = 1; while (i < cum.length - 1 && cum[i] < L_) i++;
+    const seg = cum[i] - cum[i - 1] || 1, t = (L_ - cum[i - 1]) / seg;
+    return { ll: L.latLng(pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * t, pts[i - 1].lng + (pts[i].lng - pts[i - 1].lng) * t), i };
+  }
+  function renderArch() {
+    if (!archPlay) return;
+    archLayer.clearLayers();
+    const p = archPlay.f.properties, frac = (archPlay.ms - archPlay.start) / archPlay.dur, { ll, i } = archPos(frac);
+    const trail = archPlay.pts.slice(0, i).concat([ll]);
+    L.polyline(trail, { color: OUT_COL[p.outcome] || C.hostile, weight: 3, opacity: 0.9 }).addTo(archLayer);
+    // posts that heard it: intensity from distance, scaled to the stored peak jamInd
+    const peak = p.peak_jamInd || 120;
+    TL.posts.forEach((q, k) => {
+      const d = ll.distanceTo(L.latLng(q.pos[1], q.pos[0])) / 1000; if (d > 7) return;
+      const ji = Math.round(peak * Math.max(0, 1 - d / 7) ** 1.5); if (ji < 8) return;
+      const f01 = Math.min(1, ji / 255);
+      L.polyline([L.latLng(q.pos[1], q.pos[0]), ll], { color: rayColor(ji), weight: 1.5 + 6 * f01, opacity: 0.4 + 0.5 * f01 }).addTo(archLayer);
+    });
+    L.marker(ll, { icon: symIcon(SYM.hvehicle(C.hostile, 'rgba(0,0,0,.7)'), 18, 22, 'ARCHIVED') }).bindTooltip(`${p.name}: reconstructed from the stored track and readings`).addTo(archLayer);
+    setClock(archPlay.ms); drawTL();
+  }
+  let archLast = null;
+  function archTick(ts) {
+    if (!playing || !archPlay) { archLast = null; return; }
+    if (archLast != null) archPlay.ms += (ts - archLast) * Number(speedSel.value);
+    archLast = ts;
+    if (archPlay.ms >= archPlay.start + archPlay.dur) { archPlay.ms = archPlay.start + archPlay.dur; renderArch(); archLast = null; setPlaying(false); return; }
+    renderArch();
+    requestAnimationFrame(archTick);
   }
   const seek = (ms, play) => {
     leaveArchive();
@@ -1338,7 +1390,7 @@
   };
   playBtn.onclick = () => setPlaying(!playing);
   scrub.oninput = () => { seek(t0 + Number(scrub.value) * stepMs); };
-  badge.onclick = () => { startLive(); seek(liveMs, true); };
+  badge.onclick = () => { leaveArchive(); startLive(); seek(liveMs, true); };
   goTime.onchange = () => {
     if (!goTime.value) return;
     const ms = Date.parse(`${goTime.value}:00Z`) - REC_OFF; // typed in the recording's local time
@@ -1347,7 +1399,7 @@
   // recordings: tonight (live) + archived incidents from the history database
   const arch = kpFeats.filter((f) => f.properties.kind === 'jamming' && !f.properties.valid_from).sort((a, b) => b.properties.date.localeCompare(a.properties.date));
   archSel.innerHTML = `<option value="">Recordings…</option><option value="live">${DAY0_LABEL} · current recording (live)</option>${arch.map((f, k) => `<option value="${k}">${f.properties.date.slice(0, 10)} · ${f.properties.outcome}${f.properties.peak_jamInd ? ` · jamInd ${f.properties.peak_jamInd}` : ''}</option>`).join('')}`;
-  function leaveArchive() { if (archiveRec) { archiveRec = null; setClock(simMs); if (win && (simMs < win.a || simMs > win.b)) resetWin(); archSel.value = ''; KP.focus = null; kpLayer.setStyle(kpStyle); document.body.classList.remove('archive'); } }
+  function leaveArchive() { if (archiveRec) { archExit(); archiveRec = null; setClock(simMs); if (win && (simMs < win.a || simMs > win.b)) resetWin(); archSel.value = ''; KP.focus = null; kpLayer.setStyle(kpStyle); document.body.classList.remove('archive'); } }
   archSel.onchange = () => {
     if (archSel.value === 'live') { archSel.value = ''; badge.onclick(); return; }
     if (archSel.value === '') return;
@@ -1361,6 +1413,7 @@
     kpLayer.setStyle(kpStyle);
     let hit = null; kpLayer.eachLayer((l) => { if (l.feature === f) hit = l; });
     if (hit) { map.fitBounds(hit.getBounds().pad(0.6), PAD()); hit.openPopup(); }
+    archEnter(f);
     // move the timeline to the incident so the bar, clock and date box agree
     const ams = archMs(f), span = Math.min(Math.max(win ? win.b - win.a : H24, 6 * 36e5), H24);
     win = { a: ams - span / 2, b: ams + span / 2 };
@@ -1428,7 +1481,11 @@
     // live edge and playhead
     const xL = xOf(liveMs, W);
     if (xL >= 0 && xL <= W) { g.fillStyle = '#ff4d40'; g.fillRect(Math.round(xL) - 1, 2, 2, yb + hb + 1); }
-    const xp = archiveRec ? xOf(archTimes.find((a) => a.f === archiveRec)?.ms ?? simMs, W) : xOf(simMs, W);
+    const xp = archiveRec ? xOf(archPlay ? archPlay.ms : archMs(archiveRec), W) : xOf(simMs, W);
+    if (archPlay) { // the archived recording's span
+      const xa = xOf(archPlay.start, W), xb = xOf(archPlay.start + archPlay.dur, W);
+      g.fillStyle = 'rgba(128,224,255,.35)'; g.fillRect(Math.max(0, xa), yb, Math.max(2, Math.min(W, xb) - Math.max(0, xa)), hb);
+    }
     if (xp >= 0 && xp <= W) { g.fillStyle = '#fff'; g.fillRect(Math.round(xp) - 1, 0, 2, yb + hb + 4); g.beginPath(); g.moveTo(xp - 4, 0); g.lineTo(xp + 4, 0); g.lineTo(xp, 5); g.fill(); }
     // window caption
     tlhint.dataset.win = `${fmtDay(win.a)} ${fmtHM(win.a)} – ${fmtDay(win.b) === fmtDay(win.a) ? '' : fmtDay(win.b) + ' '}${fmtHM(win.b)}`;
@@ -1436,6 +1493,7 @@
   let hintTimer;
   const hint = (t) => { tlhint.textContent = t; tlhint.classList.add('on'); clearTimeout(hintTimer); hintTimer = setTimeout(() => tlhint.classList.remove('on'), 2600); };
   function seekAny(ms, centre) {
+    if (archPlay && ms >= archPlay.start && ms <= archPlay.start + archPlay.dur) { archPlay.ms = ms; renderArch(); return; }
     const near = archTimes.find((a) => Math.abs(a.ms - ms) < Math.max(6 * 36e5, (win.b - win.a) * 0.01));
     if (ms >= t0 && ms <= liveMs) { seek(ms, false); if (ms < win.a || ms > win.b) { const sp = win.b - win.a; win = { a: ms - sp / 2, b: ms + sp / 2 }; } }
     else if (near) { archSel.value = String(near.k); archSel.onchange(); }
