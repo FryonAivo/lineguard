@@ -76,6 +76,40 @@ VIA_KM = 1.5  # how far off the drawn corridor a detected track may be and still
 S2_COST = 0.4  # relative cost per km on a Sentinel-2 detected (illegal) track: preferred over any official road
 
 
+KNOWN_COST = 0.3  # documented illegal crossing channels (incident history): the smuggler's first choice
+
+
+def add_known_channels(G, fid, profile, corridor):
+    """The documented illegal crossing channels (past incident tracks in data/<fid>/known_paths.geojson,
+    simulated history) join the network as the cheapest ways, densified every ~100 m and linked to
+    nearby ways within 600 m. Returns the channels as point lists."""
+    p = os.path.join(HERE, "..", "data", fid, "known_paths.geojson")
+    if profile != "smuggler" or not os.path.exists(p):
+        return []
+    nodes, out = list(G), []
+    for f in json.load(open(p))["features"]:
+        pr = f["properties"]
+        if pr.get("kind") != "jamming" or pr.get("valid_from") or f["geometry"]["type"] != "LineString":
+            continue
+        line = [tuple(c) for c in f["geometry"]["coordinates"]]
+        pts = []
+        for a, b in zip(line, line[1:]):
+            n = max(1, int(km(a, b) / 0.1))
+            pts += [(round(a[0] + (b[0] - a[0]) * k / n, 6), round(a[1] + (b[1] - a[1]) * k / n, 6)) for k in range(n)]
+        pts.append((round(line[-1][0], 6), round(line[-1][1], 6)))
+        for a, b in zip(pts, pts[1:]):
+            d = km(a, b) * KNOWN_COST
+            G.setdefault(a, []).append((b, d)); G.setdefault(b, []).append((a, d))
+        for e in pts[::3] + [pts[-1]]:
+            near = sorted((q for q in nodes if abs(q[0] - e[0]) < 0.008 and abs(q[1] - e[1]) < 0.006), key=lambda q: km(q, e))[:2]
+            for q in near:
+                if km(q, e) <= 0.6:
+                    w = km(q, e) * 2.0
+                    G[e].append((q, w)); G[q].append((e, w))
+        out.append((pr.get("id"), pts))
+    return out
+
+
 def add_s2_tracks(G, fid, profile, corridor):
     """Real Sentinel-2 'linear clearing (possible new track)' detections (data/<fid>/t1_real.geojson) join the
     network as tracks: the polygon's long axis becomes a way, linked to the nearest ways within 400 m.
@@ -179,7 +213,7 @@ def simplify(pts, tol_km=0.012):
     return [a, b]
 
 
-def route_actor(fid, a):
+def route_actor(fid, a, t1=None):
     drawn = a.get("route_drawn") or a["route"]
     pts = [tuple(p) for p in drawn]
     w, e = min(p[0] for p in pts) - 0.05, max(p[0] for p in pts) + 0.05
@@ -189,6 +223,7 @@ def route_actor(fid, a):
     G = graph(osm, profile, pts if profile == "smuggler" else None)  # an ordinary car just takes the roads
     if not G:
         return None
+    channels = add_known_channels(G, fid, profile, pts)
     ns2 = add_s2_tracks(G, fid, profile, pts)
     if ns2:
         print(f"  {fid} {a['id']}: {ns2} Sentinel-2 track detections added to the network")
@@ -222,7 +257,31 @@ def route_actor(fid, a):
     # VIA_KM off the drawn line, nearest 2), in order along the corridor, and uses official roads
     # only to get between them and to the end.
     seq = [chain[0]]
-    if profile == "smuggler" and ns2:
+    chosen = None
+    if profile == "smuggler" and channels:
+        # the documented channel closest to the drawn corridor, driven end to end (outside -> inside)
+        def mean_off(line):
+            return sum(min(seg_km(q, p0, p1) for p0, p1 in zip(pts, pts[1:])) for q in line[::5]) / len(line[::5])
+        if t1:  # the main actor: the documented channel through the T1-detected change (the scenario's story)
+            def t1_off(line):
+                return min(km(q, c) for q in line for c in t1)
+            # among channels through the detected change, the one that keeps closest to the drawn corridor
+            near = [c for c in channels if t1_off(c[1]) <= 1.0] or channels
+            if a.get("channel"):  # pinned in the scenario (chosen so the demo still reaches CUE)
+                near = [c for c in channels if c[0] == a["channel"]] or near
+            cid, line = min(near, key=lambda c: mean_off(c[1]) + t1_off(c[1]))
+            ok = t1_off(line) <= 2.0
+        else:
+            cid, line = min(channels, key=lambda c: mean_off(c[1]))
+            ok = mean_off(line) <= 4.0
+        if ok:
+            a0, a1 = line[0], line[-1]
+            if km(a1, pts[0]) < km(a0, pts[0]):
+                a0, a1 = a1, a0
+            seq += [a0, a1]
+            chosen = (cid, line)
+            print(f"  {fid} {a['id']}: follows documented illegal channel {cid}")
+    if profile == "smuggler" and ns2 and not chosen:
         def along(q):
             best, at, acc = 1e9, 0.0, 0.0
             for p0, p1 in zip(pts, pts[1:]):
@@ -247,7 +306,7 @@ def route_actor(fid, a):
         clean += p if not clean else p[1:]
     if not clean:
         clean = dijkstra(G, chain[0], chain[-1])
-    elif len(seq) > 2:
+    elif len(seq) > 2 and not chosen:
         print(f"  {fid} {a['id']}: drives {(len(seq) - 2) // 2} Sentinel-2 detected track(s) on the way")
     chainset = set(chain)
     # start and finish on the network: drop off-road lead-in/lead-out (the drawn end points are notional)
@@ -277,26 +336,30 @@ def route_actor(fid, a):
     breaches = [off]
     route = lead + [list(p) for p in simplify(clean)]
     L = sum(km(p, q) for p, q in zip(route, route[1:]))
-    return route, breaches, L, profile
+    return route, breaches, L, profile, chosen
 
 
 def main(fields):
     for fid in fields:
         path = os.path.join(HERE, "scenarios", f"{fid}.json")
         sc = json.load(open(path))
-        for a in sc["actors"]:
-            r = route_actor(fid, a)
+        main_channel = None
+        t1 = next((t.get("line_drawn") or t.get("line") for t in sc.get("t1_changes", []) if t.get("line")), None)
+        for ai, a in enumerate(sc["actors"]):
+            r = route_actor(fid, a, t1 if ai == 0 else None)
             if not r:
                 print(fid, a["id"], "kept as drawn (no road network nearby)")
                 continue
-            route, breaches, L, profile = r
+            route, breaches, L, profile, chosen = r
+            if ai == 0:
+                main_channel = chosen
             a.setdefault("route_drawn", a["route"])
             old = sum(km(p, q) for p, q in zip(a["route_drawn"], a["route_drawn"][1:]))
             a["route"] = [[round(x, 5), round(y, 5)] for x, y in route]
             a.setdefault("speed_drawn_kmh", a["speed_kmh"])
             if profile == "smuggler":  # keep the scripted timing: same trip duration as the drawn route
                 a["speed_kmh"] = round(a["speed_drawn_kmh"] * L / old, 1)
-            a["route_note"] = (f"Routed over OpenStreetMap ways{' and Sentinel-2 detected tracks' if profile == 'smuggler' else ''} ({profile} profile: "
+            a["route_note"] = (f"Follows a documented illegal crossing channel (incident history, simulated), then " if r[4] else "") + (f"Routed over OpenStreetMap ways{' and Sentinel-2 detected tracks' if profile == 'smuggler' else ''} ({profile} profile: "
                                f"{'prefers forest tracks and minor roads' if profile == 'smuggler' else 'prefers proper roads'}); "
                                f"{breaches[0]:.1f} km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors.")
             print(f"{fid} {a['id']}: {len(route)} pts, {L:.1f} km (drawn {old:.1f} km), off-road {breaches[0]:.1f} km")
@@ -308,11 +371,22 @@ def main(fields):
                 continue
             t.setdefault("line_drawn", line)
             ld = t["line_drawn"]
-            i0 = min(range(len(a1["route"])), key=lambda k: km(a1["route"][k], ld[0]))
-            i1 = min(range(len(a1["route"])), key=lambda k: km(a1["route"][k], ld[-1]))
-            if abs(i1 - i0) >= 1:
-                lo, hi = sorted((i0, i1))
-                t["line"] = a1["route"][lo:hi + 1]
+            # the change T1 detected is the documented channel the main actor drives (else the drawn stretch)
+            if main_channel:
+                ch = main_channel[1]
+                near = [k for k, q in enumerate(a1["route"]) if min(km(q, c) for c in ch) <= 0.15]
+            else:
+                near = [k for k, q in enumerate(a1["route"]) if min(km(q, c) for c in ld) <= 1.2]
+            runs, cur = [], []
+            for k in near:  # the longest contiguous stretch of the route beside the detected change
+                if cur and k != cur[-1] + 1:
+                    runs.append(cur); cur = []
+                cur.append(k)
+            if cur:
+                runs.append(cur)
+            best = max(runs, key=len) if runs else []
+            if len(best) >= 2:
+                t["line"] = a1["route"][best[0]:best[-1] + 1]
         json.dump(sc, open(path, "w"), indent=2, ensure_ascii=False)
 
 

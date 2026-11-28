@@ -543,6 +543,13 @@ def run(sc, layout, mode):
         for el in json.load(open(fn)).get("elements", []):
             g = [to_xy([q["lon"], q["lat"]]) for q in el.get("geometry", [])]
             road_segs += list(zip(g, g[1:]))
+    kp = os.path.join(OUT, site["id"], "known_paths.geojson")
+    if os.path.exists(kp):  # documented illegal crossing channels (incident history) are ways too
+        for f in json.load(open(kp))["features"]:
+            pr = f["properties"]
+            if pr.get("kind") == "jamming" and not pr.get("valid_from") and f["geometry"]["type"] == "LineString":
+                g = [to_xy(c) for c in f["geometry"]["coordinates"]]
+                road_segs += list(zip(g, g[1:]))
     t1r = os.path.join(OUT, site["id"], "t1_real.geojson")
     if os.path.exists(t1r):
         for f in json.load(open(t1r))["features"]:
