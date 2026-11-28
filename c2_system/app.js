@@ -263,7 +263,7 @@
     const p = f.properties;
     if (p.kind === 'migration') return { color: '#ffffff', weight: 1, dashArray: '4 5', opacity: 0.45 * KP.opacity, fillColor: '#ffffff', fillOpacity: 0.09 * KP.opacity };
     const age = Math.max(0, (kpDay0 - Date.parse(p.date)) / 864e5);
-    const fade = p.valid_from ? 1 : 1 - 0.6 * Math.min(1, age / 365);
+    const fade = p.valid_from ? 1 : (1 - 0.6 * Math.min(1, age / 365)) * (KP.live ? 0.3 : 1); // past tracks recede while a live event runs
     return { color: OUT_COL[p.outcome] || C.muted, weight: p.valid_from ? 3 : 2, opacity: fade * KP.opacity, dashArray: p.outcome === 'cleared' ? '3 4' : null };
   };
   const kpPopup = (p) => {
@@ -681,6 +681,7 @@
         : u.phase === 'launching' ? 'Launching'
         : u.phase.startsWith('searching') ? 'Searching corridor'
         : u.intercept_eta ? `Intercept in ${mmss(Date.parse(u.intercept_eta) - nowMs)}` : 'Searching';
+      if (u.gnss === 'DENIED') stEl.textContent += ' · GNSS denied';
     }
 
     renderFeed2(u);
@@ -703,7 +704,6 @@
       const col = C.friend;
       L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
       L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.sensor ? `<br>Sensor: ${u.sensor_why}` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
-      if (u.gnss === 'DENIED') L.marker(pos, { icon: L.divIcon({ className: '', html: '<div class="gnssflag">GNSS denied, visual-inertial nav</div>', iconSize: [170, 14], iconAnchor: [10, -10] }), interactive: false }).addTo(droneLayer);
     }
   }
 
@@ -762,10 +762,10 @@
     });
     L.polygon([...left, ...right.reverse()], { stroke: false, fillColor: C.hostile, fillOpacity: 0.10, interactive: false }).addTo(predLayer);
     L.polyline(path, { color: C.hostile, weight: 2, dashArray: '6 6' }).bindTooltip(`Predicted path (${tr.pred[0].how === 'track' ? 'follows the T1 track' : 'straight line'}), ${tr.speed_kmh} km/h, heading ${tr.heading_deg}°`).addTo(predLayer);
-    tr.pred.forEach((q) => {
+    if (tr.source !== 'uav') tr.pred.forEach((q, qi) => {
       const ll = L.latLng(q.pos[1], q.pos[0]);
       L.circle(ll, { radius: q.r_km * 1000, color: C.hostile, weight: 1, fill: false, opacity: 0.5, interactive: false }).addTo(predLayer);
-      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="sym">${SYM.pred(C.hostile)}<span class="lbl pm">+${q.t_min}′</span></div>`, iconSize: [10, 10], iconAnchor: [5, 5] }) })
+      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="sym">${SYM.pred(C.hostile)}${qi === tr.pred.length - 1 ? `<span class="lbl pm">+${q.t_min}′</span>` : ''}</div>`, iconSize: [10, 10], iconAnchor: [5, 5] }) })
         .bindTooltip(`Predicted position +${q.t_min} min, ±${q.r_km} km (2σ)`).addTo(predLayer);
     });
     const uavSrc = tr.source === 'uav';
@@ -1098,6 +1098,7 @@
     }
   }
 
+  const peakScore = [];
   function render(i, flash) {
     const f = frames[i];
     const nowMs = Date.parse(f.t);
@@ -1108,7 +1109,11 @@
     Object.values(f.cells).forEach(([sc, st]) => { if (RANK[st] > RANK[top]) top = st; if (sc > topScore) topScore = sc; });
     ladder.dataset.s = top;
     ladderSpans.forEach((el, k) => { el.classList.toggle('on', k <= RANK[top]); el.classList.toggle('cur', k === RANK[top]); });
-    document.getElementById('statusline').textContent = `Highest cell score ${topScore.toFixed(2)}${top === 'NONE' ? '' : top === 'CONFIRMED' ? ', confirmed by T3' : `, ${top === 'CUE' ? 'cue at 0.5' : 'watch at 0.2'}`}`;
+    if (peakScore.length <= i) for (let k = peakScore.length; k <= i; k++) peakScore[k] = Math.max(peakScore[k - 1] || 0, ...Object.values(frames[k].cells).map((c) => c[0]), 0);
+    document.getElementById('statusline').textContent = top === 'CONFIRMED' ? `Cued at score ${peakScore[i].toFixed(2)}, confirmed by T3`
+      : `Highest cell score ${topScore.toFixed(2)}${top === 'NONE' ? '' : `, ${top === 'CUE' ? 'cue at 0.5' : 'watch at 0.2'}`}`;
+    const live = top !== 'NONE';
+    if (KP.live !== live) { KP.live = live; kpLayer.setStyle(kpStyle); }
 
     // posts
     rfLayer.clearLayers();
