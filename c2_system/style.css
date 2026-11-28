@@ -453,3 +453,12 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 .legend, .imagery { text-shadow: 0 0 3px rgba(0,0,0,.9); }
 
 .imagery { overflow-y: auto; box-sizing: border-box; }
+
+/* Layers header stays pinned at the top of the panel while its content scrolls */
+.imagery { padding-top: 0 !important; }
+.imagery > details > summary { position: sticky; top: 0; z-index: 3; padding-top: 11px; padding-bottom: 9px; margin-bottom: 0 !important; background: rgba(8, 11, 14, .88); border-bottom: 1px solid var(--hair); }
+
+/* playback bar centred on screen, clear of the side panel on both sides */
+@media (min-width: 901px) {
+  footer { left: 50%; right: auto; transform: translateX(-50%); width: min(960px, calc(100vw - 2 * (var(--panel-w) + var(--gap) * 2))); }
+}
