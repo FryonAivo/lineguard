@@ -1,31 +1,27 @@
 {
-  "name": "Strandzha night crossing",
-  "seed": 42,
+  "name": "Evros \u00b7 Greece\u2013Turkey night crossing",
+  "seed": 47,
   "day0": "2026-11-20",
   "utc_offset": "+02:00",
   "start": "21:30",
   "end": "23:40",
   "step_s": 30,
   "posts": {
-    "comment": "Simulated fixed GNSS-security posts on the Bulgarian side, sampled along the border every ~0.06 deg lon (~5 km), offset ~1.5 km north.",
-    "lon_from": 27.05,
-    "lon_to": 27.98,
-    "lon_step": 0.06,
-    "offset_north_km": 1.5,
+    "comment": "Front line near the line, ~5 km spacing; rear line 5 km in, shifted half a step (zigzag). Simulated positions.",
+    "t_from": 40.9,
+    "t_to": 41.66,
+    "t_step": 0.045,
+    "offset_km": 1.5,
     "rear_line": {
-      "comment": "Second line for layout 'dual': same spacing, shifted half a step (zigzag), further inland.",
-      "offset_north_km": 5.0,
+      "offset_km": 5.0,
       "stagger": true
     }
   },
   "grid": {
-    "comment": "~1 km cells (0.012 deg lon x 0.009 deg lat at 42N), Bulgarian side only, up to 12 km from the border.",
-    "lon_from": 27.0,
-    "lon_to": 28.0,
-    "dlon": 0.0121,
-    "dlat": 0.009,
+    "comment": "~1 km cells from the line inward to depth_km.",
     "depth_km": 12,
-    "base_prior": 0.1
+    "base_prior": 0.1,
+    "margin_param": 0.03
   },
   "propagation": {
     "comment": "Log-distance path loss at L1/E1 (1575.42 MHz). PL(d) = PL0 + 10 n log10(d / 1 m). PL0 = free-space loss at 1 m. n = 2.7 is an assumed value for forested hills. Shadowing sigma is assumed.",
@@ -49,39 +45,39 @@
   },
   "t1_changes": [
     {
-      "id": "t1-track-01",
+      "id": "t1-evros-01",
       "date": "2026-11-10",
-      "label": "New vehicle track through forest, 4.5 km north of border",
+      "label": "New vehicle track through vegetation behind the line",
       "method": "Sentinel-1 GRD log-ratio + Sentinel-2 NDVI difference",
       "placeholder": true,
       "line": [
         [
-          27.731,
-          41.968
+          26.53795,
+          41.35
         ],
         [
-          27.726,
-          41.982
+          26.52,
+          41.354
         ],
         [
-          27.721,
-          41.995
+          26.50205,
+          41.358
         ],
         [
-          27.716,
-          42.008
+          26.4841,
+          41.362
         ],
         [
-          27.711,
-          42.022
+          26.46615,
+          41.366
         ],
         [
-          27.705,
-          42.036
+          26.4482,
+          41.37
         ],
         [
-          27.7,
-          42.046
+          26.43025,
+          41.374
         ]
       ],
       "buffer_km": 0.6,
@@ -98,40 +94,40 @@
       "depart": "21:40",
       "route": [
         [
-          27.748,
-          41.912
+          26.63368,
+          41.33
         ],
         [
-          27.74,
-          41.94
+          26.58581,
+          41.34
         ],
         [
-          27.731,
-          41.968
+          26.53795,
+          41.35
         ],
         [
-          27.726,
-          41.982
+          26.52,
+          41.354
         ],
         [
-          27.721,
-          41.995
+          26.50205,
+          41.358
         ],
         [
-          27.716,
-          42.008
+          26.4841,
+          41.362
         ],
         [
-          27.711,
-          42.022
+          26.46615,
+          41.366
         ],
         [
-          27.705,
-          42.036
+          26.4482,
+          41.37
         ],
         [
-          27.7,
-          42.046
+          26.43025,
+          41.374
         ]
       ],
       "jammer": {
@@ -160,24 +156,24 @@
       "depart": "23:00",
       "route": [
         [
-          27.205,
-          42.13
+          26.30656,
+          41.0
         ],
         [
-          27.255,
-          42.118
+          26.31449,
+          41.04
         ],
         [
-          27.3,
-          42.1
+          26.28824,
+          41.08
         ],
         [
-          27.35,
-          42.075
+          26.29214,
+          41.12
         ],
         [
-          27.395,
-          42.045
+          26.29516,
+          41.16
         ]
       ],
       "jammer": {
@@ -220,10 +216,10 @@
     "daylight_end_h": 17,
     "drone": {
       "label": "Border Police UAV (simulated)",
-      "base_name": "Malko Tarnovo (assumed base)",
+      "base_name": "Orestiada (assumed base)",
       "base": [
-        27.528,
-        41.979
+        26.53,
+        41.5
       ],
       "launch_min": 5,
       "cruise_kmh": 90,
@@ -243,5 +239,17 @@
       "resolution_m": 0.3,
       "note": "Daylight only; tasking-to-image latency is hours (TODO: check Copernicus Contributing Missions / commercial tasking latency)"
     }
+  },
+  "site": {
+    "id": "evros",
+    "name": "Evros \u00b7 Greece\u2013Turkey",
+    "line_file": "lines/evros.geojson",
+    "axis": "lat",
+    "inward": "west",
+    "center": [
+      26.4,
+      41.3
+    ],
+    "line_label": "GR\u2013TR border (Natural Earth 10 m, real)"
   }
 }

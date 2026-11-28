@@ -42,21 +42,43 @@ def offset(p, dx_km, dy_km):
 
 
 # ---------------------------------------------------------------- border ----
-def load_border():
-    with open(os.path.join(HERE, "border_ne10m.geojson")) as f:
+def load_border(site):
+    with open(os.path.join(HERE, site["line_file"])) as f:
         fc = json.load(f)
     return fc, fc["features"][0]["geometry"]["coordinates"]
 
 
-def border_lat(lines, lon):
-    """Northernmost border latitude at a given longitude (the BG side is north)."""
-    best = None
-    for line in lines:
-        for (x1, y1), (x2, y2) in zip(line, line[1:]):
-            if min(x1, x2) <= lon <= max(x1, x2) and x1 != x2:
-                y = y1 + (y2 - y1) * (lon - x1) / (x2 - x1)
-                best = y if best is None else max(best, y)
-    return best
+class Edge:
+    """The protected line (border or coast) seen from the EU side.
+
+    axis "lon": the line runs roughly east-west, parameter = longitude, the inward side is north or south.
+    axis "lat": the line runs roughly north-south, parameter = latitude, the inward side is west or east.
+    at(t) returns the line coordinate furthest to the inward side at parameter t (posts are always inward of every crossing).
+    """
+    def __init__(self, lines, site):
+        self.lines = lines
+        self.pi = 0 if site["axis"] == "lon" else 1
+        self.oi = 1 - self.pi
+        self.s = 1 if site["inward"] in ("north", "east") else -1
+
+    def at(self, t):
+        best = None
+        for line in self.lines:
+            for a, b in zip(line, line[1:]):
+                if min(a[self.pi], b[self.pi]) <= t <= max(a[self.pi], b[self.pi]) and a[self.pi] != b[self.pi]:
+                    o = a[self.oi] + (b[self.oi] - a[self.oi]) * (t - a[self.pi]) / (b[self.pi] - a[self.pi])
+                    best = o if best is None else (max(best, o) if self.s > 0 else min(best, o))
+        return best
+
+    def pt(self, t, o):
+        return [t, o] if self.pi == 0 else [o, t]
+
+    def inward(self, p, km):
+        return offset(p, 0, self.s * km) if self.pi == 0 else offset(p, self.s * km, 0)
+
+    def other_step(self, lat, km=1.0):
+        """Degrees of the 'other' coordinate for km."""
+        return km / KM_PER_DEG_LAT if self.oi == 1 else km / km_per_deg_lon(lat)
 
 
 def point_seg_dist_km(p, a, b):
@@ -230,7 +252,7 @@ def in_ellipse(p, loc):
 
 
 # ---------------------------------------------------------------- tracking ---
-LON0, LAT0 = 27.7, 42.0
+LON0, LAT0 = 27.7, 42.0  # local km frame origin, reset per site in run()
 
 
 def to_xy(p):
@@ -375,11 +397,13 @@ MODES = {"power": "power only", "servo": "+ servo DF antenna", "ring": "+ 8-patc
 
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "scenario_strandzha.json")
-    with open(path) as f:
-        sc = json.load(f)
-    # Fixed configuration: two staggered post lines, servo-swept directional antenna on every post.
-    run(sc, "dual", "servo")
+    import glob
+    paths = sys.argv[1:] or sorted(glob.glob(os.path.join(HERE, "scenarios", "*.json")))
+    for path in paths:
+        with open(path) as f:
+            sc = json.load(f)
+        # Fixed configuration: two staggered post lines, servo-swept directional antenna on every post.
+        run(sc, "dual", "servo")
 
 
 def run(sc, layout, mode):
@@ -390,60 +414,68 @@ def run(sc, layout, mode):
     clock = Clock(sc)
     pp = sc["propagation"]
     fu = sc["fusion"]
-    os.makedirs(OUT, exist_ok=True)
+    site = sc["site"]
+    out = os.path.join(OUT, site["id"])
+    os.makedirs(out, exist_ok=True)
+    global LON0, LAT0
+    LON0, LAT0 = site["center"]
 
-    border_fc, lines = load_border()
+    border_fc, lines = load_border(site)
+    edge = Edge(lines, site)
 
-    # --- posts
+    # --- posts: front line near the edge, rear line further in, shifted half a step (zigzag)
     posts = []
     pc = sc["posts"]
-    lon = pc["lon_from"]
-    i = 1
-    while lon <= pc["lon_to"] + 1e-9:
-        bl = border_lat(lines, lon)
-        if bl is not None:
-            p = offset([lon, bl], 0, pc["offset_north_km"])
-            posts.append({"id": f"P{i:02d}", "pos": [round(p[0], 5), round(p[1], 5)]})
-            i += 1
-        lon += pc["lon_step"]
+    lines_cfg = [("P", pc["offset_km"], 0.0)]
     rear = pc.get("rear_line")
     if layout == "dual" and rear:
-        lon = pc["lon_from"] + (pc["lon_step"] / 2 if rear.get("stagger") else 0)
+        lines_cfg.append(("R", rear["offset_km"], pc["t_step"] / 2 if rear.get("stagger") else 0.0))
+    for prefix, off_km, shift in lines_cfg:
+        tt = pc["t_from"] + shift
         i = 1
-        while lon <= pc["lon_to"] + 1e-9:
-            bl = border_lat(lines, lon)
-            if bl is not None:
-                p = offset([lon, bl], 0, rear["offset_north_km"])
-                posts.append({"id": f"R{i:02d}", "pos": [round(p[0], 5), round(p[1], 5)]})
+        while tt <= pc["t_to"] + 1e-9:
+            e = edge.at(tt)
+            if e is not None:
+                p = edge.inward(edge.pt(tt, e), off_km)
+                posts.append({"id": f"{prefix}{i:02d}", "pos": [round(p[0], 5), round(p[1], 5)]})
                 i += 1
-            lon += pc["lon_step"]
+            tt += pc["t_step"]
     post_idx = {p["id"]: k for k, p in enumerate(posts)}
 
-    # --- grid with T1 prior
+    # --- grid with T1 prior: ~1 km cells from the edge inward to depth_km
     gc = sc["grid"]
+    d_par = 1.0 / KM_PER_DEG_LAT if edge.pi == 1 else 1.0 / km_per_deg_lon(LAT0)
+    d_oth = edge.other_step(LAT0)
     cells = []
-    x = gc["lon_from"]
     ci = 0
-    while x < gc["lon_to"]:
-        cxm = x + gc["dlon"] / 2
-        bl = border_lat(lines, cxm)
-        if bl is not None:
-            y = bl - gc["dlat"] / 2  # first row straddles the border
-            top = bl + gc["depth_km"] / KM_PER_DEG_LAT
-            while y < top:
-                c = [cxm, y + gc["dlat"] / 2]
-                if c[1] >= bl:
-                    prior = gc["base_prior"]
-                    for ch in sc["t1_changes"]:
-                        d = dist_to_line_km(c, ch["line"])
-                        if d <= ch["buffer_km"]:
-                            prior = max(prior, ch["prior"])
-                        elif d <= ch["halo_km"]:
-                            prior = max(prior, ch["halo_prior"])
-                    cells.append({"id": f"c{ci}", "c": c, "bbox": [x, y, x + gc["dlon"], y + gc["dlat"]], "prior": prior})
-                    ci += 1
-                y += gc["dlat"]
-        x += gc["dlon"]
+    tt = pc["t_from"] - gc.get("margin_param", 0)
+    t_end_g = pc["t_to"] + gc.get("margin_param", 0)
+    aoi_near, aoi_far = [], []
+    while tt < t_end_g:
+        tm = tt + d_par / 2
+        e = edge.at(tm)
+        if e is not None:
+            aoi_near.append(edge.pt(tm, e))
+            aoi_far.append(edge.pt(tm, e + edge.s * d_oth * gc["depth_km"]))
+            for k in range(int(gc["depth_km"]) + 1):
+                oc = e + edge.s * k * d_oth
+                c = edge.pt(tm, oc)
+                lo_o, hi_o = oc - d_oth / 2, oc + d_oth / 2
+                if edge.pi == 0:
+                    bbox = [tt, lo_o, tt + d_par, hi_o]
+                else:
+                    bbox = [lo_o, tt, hi_o, tt + d_par]
+                prior = gc["base_prior"]
+                for ch in sc["t1_changes"]:
+                    d = dist_to_line_km(c, ch["line"])
+                    if d <= ch["buffer_km"]:
+                        prior = max(prior, ch["prior"])
+                    elif d <= ch["halo_km"]:
+                        prior = max(prior, ch["halo_prior"])
+                cells.append({"id": f"c{ci}", "c": c, "bbox": bbox, "prior": prior})
+                ci += 1
+        tt += d_par
+    aoi_ring = [[round(x, 5), round(y, 5)] for x, y in aoi_near + aoi_far[::-1] + aoi_near[:1]]
 
     # --- T1 layer (placeholder geometry until the real CDSE export is in)
     t1_feats = []
@@ -669,11 +701,15 @@ def run(sc, layout, mode):
                          "source": source if meas else "coasting"}
 
         new_cue = [c for c in changed_to_cue if c["id"] not in tasked_cells]
-        open_tk = [tk for tk in taskings if not tk.get("done")]
+        # a task stays open while its UAV is still on the target: new cue cells along the same pursuit join it
+        open_tk = [tk for tk in taskings if not tk.get("done") or (uav and uav["task"] == tk["card"]["id"])]
         if new_cue and open_tk:
             for c in new_cue:
                 tasked_cells.add(c["id"])
                 open_tk[0]["cells"].append(c["id"])
+                if open_tk[0].get("done"):  # UAV already confirmed the target: confirm the new cells too
+                    locked[c["id"]] = "CONFIRMED"
+                    state[c["id"]] = "CONFIRMED"
             new_cue = []
         if new_cue and loc:
             for c in new_cue:
@@ -865,10 +901,12 @@ def run(sc, layout, mode):
         stats["fixed_point_min_miss_km"] = round(naive["min_miss"], 2) if naive["min_miss"] < 1e8 else None
 
     def dump(name, obj):
-        with open(os.path.join(OUT, name), "w") as fh:
+        with open(os.path.join(out, name), "w") as fh:
             json.dump(obj, fh, separators=(",", ":"))
 
     dump("border.geojson", border_fc)
+    dump("aoi.geojson", {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {
+        "name": site["name"], "simulated": False}, "geometry": {"type": "Polygon", "coordinates": [aoi_ring]}}]})
     dump("posts.geojson", {"type": "FeatureCollection", "features": [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": p["pos"]},
          "properties": {"id": p["id"], "tier": 2, "type": "post", "simulated": True,
@@ -881,7 +919,7 @@ def run(sc, layout, mode):
     dump("t1.geojson", {"type": "FeatureCollection", "features": t1_feats})
     events.sort(key=lambda e: e["properties"]["time"])
     dump("timeline.json", {
-        "meta": {"scenario": sc["name"], "seed": sc["seed"], "start": clock.iso(t0), "end": clock.iso(t_end),
+        "meta": {"scenario": sc["name"], "site": site, "seed": sc["seed"], "start": clock.iso(t0), "end": clock.iso(t_end),
                  "step_s": sc["step_s"], "propagation": pp, "fusion": fu, "layout": layout, "mode": mode, "direction_finding": df, "stats": stats,
                  "post_fields": ["jamInd", "cn0_dbhz", "spoofDetState", "osnma", "drift_m", "rf", "bearing_deg", "bearing_sigma_deg"],
                  "actors": [{"id": a["id"], "label": a["label"], "route": a["route"]} for a in sc["actors"]]},
@@ -889,7 +927,7 @@ def run(sc, layout, mode):
         "frames": frames,
         "events": events,
     })
-    print(layout, mode, json.dumps(stats))
+    print(site["id"], json.dumps(stats))
     return stats
 
 

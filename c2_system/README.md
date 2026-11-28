@@ -21,6 +21,19 @@ python3 c2_system/sim/simulate.py
 | T2 posts, readings, localisation | Simulated |
 | T3 tasking and result | Simulated; the "T3 view" is Esri basemap imagery, not a capture |
 
+## Fields of operations
+
+Each field has its own network and scenario (`sim/scenarios/<id>.json`, real line in `sim/lines/<id>.geojson`, output in `data/<id>/`). Pick one in the header or with `?field=<id>`.
+
+| Field | Protected line (real, Natural Earth 10 m) | EU side | UAV base (assumed) |
+| --- | --- | --- | --- |
+| strandzha | BG–TR border | north | Malko Tarnovo |
+| blacksea | Coastline, Nesebar to Varna | west (land) | Nesebar |
+| evros | GR–TR border | west | Orestiada |
+| podlasie | PL–BY border | west | Sokółka |
+
+Every site uses the same scenario pattern (simulated): T1 placeholder track behind the line, a jammer vehicle (a boat that lands, on the coast) crossing onto that track at night, a single-post false positive, and a contrast jammer in a low-prior area that only reaches Watch.
+
 ## Sensor configuration (fixed)
 
 Two lines of posts: one ~1.5 km from the border, a second 5 km in, shifted half a spacing (zigzag), 32 posts. Every post has a directional L1/E1 antenna on a servo that sweeps 360° in ~4 s; the bearing to the strongest interferer is fused with the received-power readings. Bearing error 1σ = hypot(3°, 30° / (2·√SNR)) (assumed).

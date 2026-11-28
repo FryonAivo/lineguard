@@ -1,14 +1,35 @@
 /* Lineguard C2 mock-up: plays back data/timeline.json produced by sim/simulate.py */
 (async function () {
   const load = (p) => fetch(p).then((r) => r.json());
+  const css = getComputedStyle(document.documentElement);
+  const C = Object.fromEntries(['friend', 'hostile', 'unknown', 'neutral', 't1', 't2', 't3', 'spoof', 'ink', 'muted']
+    .map((k) => [k, css.getPropertyValue(`--${k}`).trim()]));
+  // Padding that keeps fitted views clear of the floating header, panel stack and timeline.
+  const wide = () => window.innerWidth > 900;
+  const PAD = () => (wide() ? { paddingTopLeft: [324, 64], paddingBottomRight: [384, 92] } : { padding: [10, 10] });
+
+  // 2525-style symbols as inline SVG. Rectangle = friendly ground, dome = friendly air, diamond = hostile.
+  const SYM = {
+    ground: (stroke, fill, w = 16, h = 11) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect x="1" y="1" width="${w - 2}" height="${h - 2}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/></svg>`,
+    air: (stroke, fill) => `<svg width="20" height="14" viewBox="0 0 20 14"><path d="M1 13 V8 A9 7 0 0 1 19 8 V13 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/></svg>`,
+    hostile: (stroke, fill, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16"><path d="M8 1 L15 8 L8 15 L1 8 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/></svg>`,
+  };
+  // Black-and-white topographic base: dark hillshade with inverted OpenTopoMap linework screened over it.
+  const topoBase = () => {
+    const shade = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri World Hillshade', maxZoom: 18, maxNativeZoom: 16, className: 'base-shade' });
+    const lines = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap, SRTM, © OpenTopoMap', maxZoom: 18, maxNativeZoom: 17, className: 'base-lines' });
+    return L.layerGroup([shade, lines]);
+  };
+  const symIcon = (svg, w, h, label, below) => L.divIcon({ className: '', html: `<div class="sym">${svg}${label ? `<span class="lbl${below ? ' below' : ''}">${label}</span>` : ''}</div>`, iconSize: [w, h], iconAnchor: [w / 2, h / 2] });
 
   // ------------------------------------------------- fields of operation ---
-  // One deployment is live; the others are contract placeholders (planning view only).
+  // Each field has its own sensor network and scenario under data/<id>/. A field with live: false
+  // shows a planning view only (kept for future contracts).
   const FIELDS = [
     { id: 'strandzha', name: 'Strandzha · Bulgaria–Turkey', live: true },
-    { id: 'blacksea', name: 'Black Sea coast · Burgas–Varna', live: false, bounds: [[42.40, 27.40], [43.25, 28.25]] },
-    { id: 'evros', name: 'Evros · Greece–Turkey', live: false, bounds: [[40.75, 25.95], [41.75, 26.75]] },
-    { id: 'podlasie', name: 'Podlasie · Poland–Belarus', live: false, bounds: [[52.35, 23.35], [53.95, 24.25]] },
+    { id: 'blacksea', name: 'Black Sea coast · Burgas–Varna', live: true },
+    { id: 'evros', name: 'Evros · Greece–Turkey', live: true },
+    { id: 'podlasie', name: 'Podlasie · Poland–Belarus', live: true },
   ];
   const FIELD = FIELDS.find((x) => x.id === new URLSearchParams(location.search).get('field')) || FIELDS[0];
   const fieldSel = document.getElementById('field');
@@ -16,33 +37,34 @@
   fieldSel.value = FIELD.id;
   fieldSel.onchange = () => { const u = new URL(location.href); u.searchParams.set('field', fieldSel.value); location.href = u.toString(); };
   const lockTo = (m, b) => {
-    m.fitBounds(b, { padding: [10, 10], animate: false });
+    m.fitBounds(b, { ...PAD(), animate: false });
     m.setMaxBounds(b.pad(0.15));
     m.options.maxBoundsViscosity = 1.0;
     m.setMinZoom(m.getZoom());
   };
   if (!FIELD.live) {
     document.body.classList.add('placeholder');
-    const m = L.map('map', { zoomControl: true }).setView(L.latLngBounds(FIELD.bounds).getCenter(), 9);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri World Imagery', maxZoom: 18 }).addTo(m);
+    const m = L.map('map', { zoomControl: false }).setView(L.latLngBounds(FIELD.bounds).getCenter(), 9);
+    L.control.zoom({ position: 'topright' }).addTo(m);
+    topoBase().addTo(m);
     L.geoJSON(await load('data/borders_all.geojson'), { interactive: false, style: { color: '#ffffff', weight: 1.5, opacity: 0.6 } }).addTo(m);
     const b = L.latLngBounds(FIELD.bounds);
-    L.rectangle(b, { color: '#c8d3dc', weight: 1, dashArray: '4 6', fill: false, interactive: false }).addTo(m);
+    L.rectangle(b, { color: '#ffffff', weight: 1, dashArray: '2 6', opacity: 0.7, fill: false, interactive: false }).addTo(m);
     lockTo(m, b);
-    document.querySelector('aside').innerHTML = `<section><h2>${FIELD.name}</h2><p>No live deployment in this field of operations.</p><p class="muted">Contract placeholder: the area is shown for planning only. Posts, T1 analysis and tasking appear here once a deployment is live.</p></section>`;
+    document.querySelector('aside').innerHTML = `<section class="panel"><h2>${FIELD.name}</h2><p>No live deployment in this field of operations.</p><p class="muted">Contract placeholder: the area is shown for planning only. Posts, T1 analysis and tasking appear here once a deployment is live.</p></section>`;
     document.querySelector('footer').hidden = true;
     return;
   }
   // Fixed sensor configuration: two staggered post lines, servo-swept directional antenna on every post.
   const MODE = 'servo';
   const [border, posts, grid, t1, TL] = await Promise.all([
-    load('data/border.geojson'), load('data/posts.geojson'), load('data/grid.geojson'),
-    load('data/t1.geojson'), load('data/timeline.json'),
+    load(`data/${FIELD.id}/border.geojson`), load(`data/${FIELD.id}/posts.geojson`), load(`data/${FIELD.id}/grid.geojson`),
+    load(`data/${FIELD.id}/t1.geojson`), load(`data/${FIELD.id}/timeline.json`),
   ]);
-  const [bordersAll, aoi] = await Promise.all([load('data/borders_all.geojson'), load('data/aoi.geojson')]);
+  const [bordersAll, aoi] = await Promise.all([load('data/borders_all.geojson'), load(`data/${FIELD.id}/aoi.geojson`)]);
   const DF = TL.meta.direction_finding;
 
-  const STATE_COLOR = { WATCH: '#f2c14e', CUE: '#f0564a', CONFIRMED: '#b48cff', CLEARED: '#49c47e' };
+  const STATE_COLOR = { WATCH: C.unknown, CUE: C.hostile, CONFIRMED: C.t3, CLEARED: C.neutral };
   const frames = TL.frames;
   const t0 = Date.parse(frames[0].t);
   const stepMs = TL.meta.step_s * 1000;
@@ -50,23 +72,22 @@
   const frameAt = (hm) => Math.max(0, frames.findIndex((f) => hhmm(f.t) >= hm));
 
   // ---------------------------------------------------------------- map ---
-  const map = L.map('map', { preferCanvas: true, zoomControl: true }).setView([42.0, 27.5], 10);
+  const map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([TL.meta.site.center[1], TL.meta.site.center[0]], 10);
+  L.control.zoom({ position: 'topright' }).addTo(map);
   const bases = {
-    'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri World Imagery', maxZoom: 18 }),
-    'Sentinel-2 10 m (EOX cloudless)': L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg', { attribution: 'Sentinel-2 cloudless 2021 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2021)', maxZoom: 19, maxNativeZoom: 15 }),
-    'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }),
-    'Topo': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap, SRTM, © OpenTopoMap', maxZoom: 17 }),
+    'Topographic outline': topoBase(),
+    'No base map': L.layerGroup(),
   };
-  bases['Satellite (Esri)'].addTo(map);
+  bases['Topographic outline'].addTo(map);
 
   const allBordersLayer = L.geoJSON(bordersAll, { interactive: false, style: { color: '#ffffff', weight: 1, opacity: 0.35 } });
-  const aoiLayer = L.geoJSON(aoi, { interactive: false, style: { color: '#c8d3dc', weight: 1, dashArray: '4 6', opacity: 0.6, fill: false } });
+  const aoiLayer = L.geoJSON(aoi, { interactive: false, style: { color: '#ffffff', weight: 1, dashArray: '2 6', opacity: 0.55, fill: false } });
   const borderLayer = L.layerGroup([
-    L.geoJSON(border, { style: { color: '#ffffff', weight: 2.5, opacity: 0.9 } }).bindTooltip('BG–TR border, operating segment (Natural Earth 10 m, real)'),
+    L.geoJSON(border, { style: { color: '#ffffff', weight: 2.5, opacity: 0.9 } }).bindTooltip(`${TL.meta.site.line_label}, operating segment`),
   ]);
 
   const priorLayer = L.geoJSON(grid, {
-    style: (f) => ({ stroke: false, fillColor: '#5aa9e6', fillOpacity: Math.max(0, (f.properties.prior - 0.1)) * 0.45 }),
+    style: (f) => ({ stroke: false, fillColor: C.t1, fillOpacity: Math.max(0, (f.properties.prior - 0.1)) * 0.45 }),
   });
 
   const cellById = {};
@@ -78,38 +99,38 @@
   const t1Layer = L.layerGroup();
   t1.features.forEach((f) => {
     const ll = f.geometry.coordinates.map(([x, y]) => [y, x]);
-        L.polyline(ll, { color: '#5aa9e6', weight: 3, dashArray: '6 4' }).addTo(t1Layer)
-      .bindTooltip(`<b>T1 change ${f.properties.time.slice(0, 10)} (Day −10)</b><br>${f.properties.details.label}<br>${f.properties.source}<br><span style="color:#4fb3ff">PLACEHOLDER geometry: real CDSE export pending</span>`);
+        L.polyline(ll, { color: C.t1, weight: 2.5, dashArray: '6 4' }).addTo(t1Layer)
+      .bindTooltip(`<b>T1 change ${f.properties.time.slice(0, 10)} (Day −10)</b><br>${f.properties.details.label}<br>${f.properties.source}<br><span style="color:var(--t1)">PLACEHOLDER geometry: real CDSE export pending</span>`);
   });
 
+  const POST_FILL = { ok: 'rgba(0,0,0,.65)', jam: C.t2, nolock: C.hostile, spoof: C.spoof };
+  const postIcon = (st, big) => symIcon(SYM.ground(C.friend, POST_FILL[st], big ? 20 : 16, big ? 14 : 11), big ? 20 : 16, big ? 14 : 11);
   const postMarkers = posts.features.map((f) => {
     const [x, y] = f.geometry.coordinates;
-    const m = L.circleMarker([y, x], { radius: 7, color: '#0b1015', weight: 2, fillColor: '#49c47e', fillOpacity: 1 });
-    m.bindTooltip('', { className: 'post-tip' });
-    if (f.properties.id.startsWith('R')) m.setStyle({ radius: 6 });
-    m.rf = L.circleMarker([y, x], { radius: 13, color: '#f0a23a', weight: 1.5, fill: false, dashArray: '3 3' });
+    const m = L.marker([y, x], { icon: postIcon('ok', false), keyboard: false });
+    m.bindTooltip('', { className: 'post-tip', direction: 'top', offset: [0, -8] });
+    m.state = 'ok';
+    m.rf = L.circleMarker([y, x], { radius: 14, color: C.t2, weight: 1.2, fill: false, dashArray: '2 3' });
     return m;
   });
   const postLayer = L.layerGroup(postMarkers);
   const rfLayer = L.layerGroup();
 
   const locLayer = L.layerGroup();
-  const locPoly = L.polygon([], { color: '#f0a23a', weight: 2, dashArray: '5 4', fillOpacity: 0.08 });
-  const locDot = L.circleMarker([0, 0], { radius: 4, color: '#f0a23a', fillOpacity: 1 });
+  const locPoly = L.polygon([], { color: C.t2, weight: 1.5, dashArray: '5 4', fillOpacity: 0.08 });
+  const locDot = L.circleMarker([0, 0], { radius: 3, color: C.t2, fillOpacity: 1 });
   locPoly.bindTooltip('');
 
   const rayLayer = L.layerGroup();
   const dest = (ll, brg, km) => { const t = brg * Math.PI / 180; return L.latLng(ll.lat + km * Math.cos(t) / 111.32, ll.lng + km * Math.sin(t) / (111.32 * Math.cos(ll.lat * Math.PI / 180))); };
-  const rayColor = (ji) => { const f = Math.min(1, ji / 255); return `rgb(255,${Math.round(220 - 170 * f)},${Math.round(60 - 40 * f)})`; };
+  const rayColor = (ji) => { const f = Math.min(1, ji / 255); return `rgb(255,${Math.round(214 - 120 * f)},${Math.round(110 - 60 * f)})`; };
   const taskLayer = L.layerGroup();
 
   [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
   const layerCtl = L.control.layers(bases, {
     'Other borders': allBordersLayer,
     'Operating area': aoiLayer,
-    'BG–TR border': borderLayer,
-    'T1 changes': t1Layer,
-    'T1 prior': priorLayer,
+    [TL.meta.site.id === 'blacksea' ? 'Coastline' : 'Border']: borderLayer,
     'Fusion cells': cellLayer,
     'T2 posts': postLayer,
     'T2 RF activity': rfLayer,
@@ -117,14 +138,15 @@
     'Uncertainty ellipse': locLayer,
     'T3 tasking area': taskLayer,
   }, { collapsed: true }).addTo(map);
+  const IMG = imagerySources(map, { t1, t1Layer, priorLayer, day0: Date.parse(frames[0].t) });
 
   const legend = L.control({ position: 'bottomleft' });
   legend.onAdd = () => {
     const d = L.DomUtil.create('div', 'legend');
     d.innerHTML = `
-      <div class="grp"><span><i class="c" style="background:#49c47e"></i>Post OK</span><span><i class="c" style="background:#f0a23a"></i>Jammed</span><span><i class="c" style="background:#f0564a"></i>No lock</span><span><i class="c" style="background:#ff5fcf"></i>Spoofed</span></div>
-      <div class="grp"><span><i style="background:#f2c14e"></i>Watch</span><span><i style="background:#f0564a"></i>Cue</span><span><i style="background:#b48cff"></i>Confirmed</span><span><i style="background:#5aa9e6;opacity:.6"></i>T1 prior</span></div>
-      <div><i class="c" style="border:2px solid #fff;background:none"></i>Estimated jammer, ${MODE === 'power' ? 'lines from the posts that hear it' : 'measured bearings ±1σ'}</div>`;
+      <div class="grp"><span>${SYM.ground(C.friend, POST_FILL.ok, 14, 10)}Post OK</span><span>${SYM.ground(C.friend, POST_FILL.jam, 14, 10)}Jammed</span><span>${SYM.ground(C.friend, POST_FILL.nolock, 14, 10)}No lock</span><span>${SYM.ground(C.friend, POST_FILL.spoof, 14, 10)}Spoofed</span></div>
+      <div class="grp"><span><i style="background:${C.unknown}"></i>Watch</span><span><i style="background:${C.hostile}"></i>Cue</span><span><i style="background:${C.t3}"></i>Confirmed</span><span><i style="background:${C.t1};opacity:.6"></i>T1 prior</span></div>
+      <div class="grp"><span>${SYM.hostile('#fff', 'none', 12)}Estimated jammer, ${MODE === 'power' ? 'lines from the posts that hear it' : 'bearings ±1σ'}</span><span>${SYM.hostile(C.hostile, C.hostile, 12)}Tracked vehicle</span></div>`;
     return d;
   };
   legend.addTo(map);
@@ -200,8 +222,8 @@
   };
   const lerp = (a, b, f) => L.latLng(a.lat + (b.lat - a.lat) * f, a.lng + (b.lng - a.lng) * f);
   const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
-  const uavIcon = (cls) => L.divIcon({ className: '', html: `<div class="uav ${cls}">UAV</div>`, iconSize: [40, 18], iconAnchor: [20, 9] });
-  const baseIcon = L.divIcon({ className: '', html: '<div class="base">BASE</div>', iconSize: [44, 18], iconAnchor: [22, 9] });
+  const uavIcon = (cls) => symIcon(SYM.air(C.friend, cls === 'ok' ? C.friend : 'rgba(0,0,0,.65)'), 20, 14, 'UAV');
+  const baseIcon = symIcon(SYM.ground(C.friend, 'rgba(0,0,0,.65)', 18, 12), 18, 12, 'BASE', true);
 
   const predLayer = L.layerGroup().addTo(map);
   layerCtl.addOverlay(predLayer, 'Track and predicted path');
@@ -223,7 +245,7 @@
       document.getElementById('tasking').hidden = !tasks.length;
       if (!tasks.length) cardsEl.innerHTML = '';
       else cardsEl.innerHTML = state.map(({ d, conf }) => {
-        L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: conf ? '#3ccf7a' : '#ff5a4f', weight: 2, fillOpacity: 0.05 }).bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
+        L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: conf ? C.t3 : C.hostile, weight: 1.5, fillOpacity: 0.05 }).bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
         const [clon, clat] = conf ? conf.geometry.coordinates : d.aoi_center;
         const thumb = conf ? `<div class="thumb ${d.chosen === 'drone' ? 'dronecam' : ''}"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="cross"></span><span class="lbl">Example image (Esri basemap), not a capture</span></div>` : '';
         return `<div class="card${conf ? ' done' : ''}">
@@ -265,13 +287,13 @@
       if (u.intercept && !u.acquired) {
         const ip = L.latLng(u.intercept[1], u.intercept[0]);
         L.polyline([pos, ip], { color: '#ffffff', weight: 2, dashArray: '2 7', opacity: 0.9 }).addTo(droneLayer);
-        L.marker(ip, { icon: L.divIcon({ className: '', html: `<div class="ipt">✕ Intercept ${u.intercept_eta ? hhmm(u.intercept_eta) : ''}</div>`, iconSize: [110, 16], iconAnchor: [8, 8] }) })
+        L.marker(ip, { icon: L.divIcon({ className: '', html: `<div class="ipt">+ Intercept ${u.intercept_eta ? hhmm(u.intercept_eta) : ''}</div>`, iconSize: [110, 16], iconAnchor: [4, 7] }) })
           .bindTooltip(`Intercept point on the predicted path<br>±${u.intercept_r_km} km (2σ), retargeted ${u.retargets}×`).addTo(droneLayer);
       }
-      const col = u.acquired ? '#49c47e' : '#f0a23a';
+      const col = C.friend;
       L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
       L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
-      if (u.gnss === 'DENIED') L.marker(pos, { icon: L.divIcon({ className: '', html: '<div class="gnssflag">GNSS denied · visual-inertial nav</div>', iconSize: [170, 14], iconAnchor: [-24, 7] }), interactive: false }).addTo(droneLayer);
+      if (u.gnss === 'DENIED') L.marker(pos, { icon: L.divIcon({ className: '', html: '<div class="gnssflag">GNSS denied, visual-inertial nav</div>', iconSize: [170, 14], iconAnchor: [10, -10] }), interactive: false }).addTo(droneLayer);
     }
   }
 
@@ -291,16 +313,16 @@
       left.push(L.latLng(p.lat + dx * r, p.lng - dy * r / Math.cos(p.lat * Math.PI / 180)));
       right.push(L.latLng(p.lat - dx * r, p.lng + dy * r / Math.cos(p.lat * Math.PI / 180)));
     });
-    L.polygon([...left, ...right.reverse()], { stroke: false, fillColor: '#ff5fcf', fillOpacity: 0.12, interactive: false }).addTo(predLayer);
-    L.polyline(path, { color: '#ff5fcf', weight: 3, dashArray: '8 6' }).bindTooltip(`Predicted path (${tr.pred[0].how === 'track' ? 'follows the T1 track' : 'straight line'}), ${tr.speed_kmh} km/h, heading ${tr.heading_deg}°`).addTo(predLayer);
+    L.polygon([...left, ...right.reverse()], { stroke: false, fillColor: C.hostile, fillOpacity: 0.10, interactive: false }).addTo(predLayer);
+    L.polyline(path, { color: C.hostile, weight: 2, dashArray: '6 6' }).bindTooltip(`Predicted path (${tr.pred[0].how === 'track' ? 'follows the T1 track' : 'straight line'}), ${tr.speed_kmh} km/h, heading ${tr.heading_deg}°`).addTo(predLayer);
     tr.pred.forEach((q) => {
       const ll = L.latLng(q.pos[1], q.pos[0]);
-      L.circle(ll, { radius: q.r_km * 1000, color: '#ff5fcf', weight: 1, fill: false, opacity: 0.6, interactive: false }).addTo(predLayer);
+      L.circle(ll, { radius: q.r_km * 1000, color: C.hostile, weight: 1, fill: false, opacity: 0.5, interactive: false }).addTo(predLayer);
       L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="pmark">+${q.t_min}′</div>`, iconSize: [30, 14], iconAnchor: [15, 7] }) })
         .bindTooltip(`Predicted position +${q.t_min} min, ±${q.r_km} km (2σ)`).addTo(predLayer);
     });
     const uavSrc = tr.source === 'uav';
-    L.circleMarker(path[0], { radius: uavSrc ? 8 : 6, color: uavSrc ? '#49c47e' : '#ff5fcf', weight: 3, fillColor: '#111', fillOpacity: 1 })
+    L.marker(path[0], { icon: symIcon(SYM.hostile(C.hostile, uavSrc ? C.hostile : 'rgba(0,0,0,.7)', 18), 18, 18, uavSrc ? '' : 'TRK') })
       .bindTooltip(`Tracked vehicle, source: ${uavSrc ? 'UAV auto-track' : tr.source === 'posts' ? 'ground posts' : 'none (coasting)'}<br>Kalman filter, ${tr.fixes} fixes, ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
   }
 
@@ -309,13 +331,12 @@
   function satPass(d) {
     clearInterval(satTimer); satLayer.clearLayers();
     // show the drop over the 10 m Sentinel-2 view so the resolution jump is visible
-    Object.values(bases).forEach((l) => map.removeLayer(l));
-    bases['Sentinel-2 10 m (EOX cloudless)'].addTo(map);
+    IMG.show('s2', 1);
     const c = L.latLng(d.aoi_center[1], d.aoi_center[0]);
     const from = L.latLng(c.lat + 0.6, c.lng + 0.12), to = L.latLng(c.lat - 0.6, c.lng - 0.12); // descending sun-synchronous-like track
-    map.fitBounds(L.latLngBounds([L.latLng(c.lat + 0.25, c.lng - 0.3), L.latLng(c.lat - 0.25, c.lng + 0.3)]), { animate: false });
-    L.polyline([from, to], { color: '#c77dff', weight: 1.5, dashArray: '4 6' }).bindTooltip('Satellite ground track (illustrative)').addTo(satLayer);
-    const sat = L.marker(from, { icon: L.divIcon({ className: '', html: '<div class="sat">SAT</div>', iconSize: [40, 18], iconAnchor: [20, 9] }) }).addTo(satLayer);
+    map.fitBounds(L.latLngBounds([L.latLng(c.lat + 0.25, c.lng - 0.3), L.latLng(c.lat - 0.25, c.lng + 0.3)]), { ...PAD(), animate: false });
+    L.polyline([from, to], { color: C.t3, weight: 1.5, dashArray: '4 6' }).bindTooltip('Satellite ground track (illustrative)').addTo(satLayer);
+    const sat = L.marker(from, { icon: L.divIcon({ className: '', html: `<div class="sym">${SYM.air(C.t3, C.t3)}<span class="lbl">SAT</span></div>`, iconSize: [20, 14], iconAnchor: [10, 7] }) }).addTo(satLayer);
     const t0 = performance.now(), dur = 3000;
     satTimer = setInterval(() => {
       const f = Math.min(1, (performance.now() - t0) / dur);
@@ -323,7 +344,7 @@
       if (f >= 0.5 && !satLayer.tile) {
         const b = L.latLngBounds([L.latLng(c.lat - 0.011, c.lng - 0.015), L.latLng(c.lat + 0.011, c.lng + 0.015)]);
         satLayer.tile = b;
-        L.rectangle(b, { color: '#c77dff', weight: 2, fill: false }).bindTooltip('VHR tile: EXAMPLE (Esri World Imagery), not a tasked capture').addTo(satLayer);
+        L.rectangle(b, { color: C.t3, weight: 2, fill: false }).bindTooltip('VHR tile: EXAMPLE (Esri World Imagery), not a tasked capture').addTo(satLayer);
       }
       if (f >= 1) {
         clearInterval(satTimer); satLayer.removeLayer(sat); satLayer.tile = null;
@@ -357,7 +378,7 @@
       mB.setView(c, 16);
       [mA, mB].forEach((m) => {
         if (m.aoiPoly) m.removeLayer(m.aoiPoly);
-        m.aoiPoly = L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: '#c77dff', weight: 2, fill: false }).addTo(m);
+        m.aoiPoly = L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: C.t3, weight: 2, fill: false }).addTo(m);
       });
     }, 50);
   }
@@ -383,15 +404,16 @@
     f.posts.forEach((r, k) => {
       const [ji, cn0, spoof, osnma, drift, rf] = r;
       const m = postMarkers[k];
-      let col = '#49c47e';
-      if (ji >= 40) col = '#f0a23a';
-      if (osnma === 'NO_DATA') col = '#f0564a';
-      if (spoof === 2) col = '#ff5fcf';
-      m.setStyle({ fillColor: col, radius: ji >= 40 ? 9 : 7 });
-      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:#ffb020">SIMULATED</span><br>jamInd ${ji}/255 · C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma} · spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m · RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}`);
+      let st = 'ok';
+      if (ji >= 40) st = 'jam';
+      if (osnma === 'NO_DATA') st = 'nolock';
+      if (spoof === 2) st = 'spoof';
+      const key = st + (ji >= 40 ? '+' : '');
+      if (m.state !== key) { m.state = key; m.setIcon(postIcon(st, ji >= 40)); }
+      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255, C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}`);
       if (rf) m.rf.addTo(rfLayer);
       const tds = rows[k].children;
-      tds[0].innerHTML = `${TL.posts[k].id}${spoof === 2 ? '<span class="flag">spoofed</span>' : ''}${rf ? '<span class="flag" style="color:var(--t2)">RF</span>' : ''}`;
+      tds[0].innerHTML = `${TL.posts[k].id}${spoof === 2 ? '<span class="flag">SPOOF</span>' : ''}${rf ? '<span class="flag" style="color:var(--t2)">RF</span>' : ''}`;
       tds[1].innerHTML = `<span class="bar" style="width:${Math.round(ji / 255 * 40)}px"></span>${ji}`;
       tds[2].textContent = cn0.toFixed(1);
       tds[3].innerHTML = `<span class="osnma-${osnma}">${osnma === 'NO_DATA' ? 'no data' : osnma}</span>`;
@@ -410,12 +432,12 @@
       const c = f.cells[id];
       if (!c || c[1] === 'NONE') {
         const s = c ? c[0] : 0;
-        l.setStyle({ fillColor: '#f2c14e', fillOpacity: s * 0.5, weight: 0 });
+        l.setStyle({ fillColor: C.unknown, fillOpacity: s * 0.5, weight: 0 });
       } else {
         l.setStyle({ fillColor: STATE_COLOR[c[1]], fillOpacity: c[1] === 'WATCH' ? 0.35 : 0.55, weight: 1, color: STATE_COLOR[c[1]] });
       }
       const pr = l.feature.properties.prior;
-      l.bindTooltip(`cell ${id} · prior ${pr}<br>score ${c ? c[0] : 0} · ${c ? c[1] : 'NONE'}`);
+      l.bindTooltip(`Cell ${id}, prior ${pr}<br>score ${c ? c[0] : 0}, ${c ? c[1] : 'NONE'}`);
     });
     lastCells = f.cells;
 
@@ -440,9 +462,8 @@
           L.polyline([from, src], style).bindTooltip(`${TL.posts[k].id} → estimated source<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
         }
       });
-      L.circleMarker(src, { radius: 7, color: '#ffffff', weight: 2.5, opacity: dim, fill: false }).addTo(rayLayer)
-        .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts · uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
-      L.circleMarker(src, { radius: 2, color: '#ffffff', fillOpacity: 1 }).addTo(rayLayer);
+      L.marker(src, { icon: symIcon(SYM.hostile('#ffffff', 'none', 16), 16, 16), opacity: Math.max(dim, 0.4) }).addTo(rayLayer)
+        .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts, uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
     }
     const srcTxt = { uav: 'Position source: UAV auto-track (thermal, ~25 m, assumed). Ground posts are secondary.', posts: 'Position source: ground posts.', coasting: 'Position source: none right now, track coasting on prediction.' }[SRC];
     document.getElementById('fix').innerHTML = `<b class="src src-${SRC}">${srcTxt}</b> ` + (f.loc
@@ -452,7 +473,7 @@
     // localisation
     if (f.loc) {
       locPoly.setLatLngs(f.loc_poly.map(([x, y]) => [y, x]));
-      locPoly.setTooltipContent(`Rough localisation (simulated)<br>${f.loc.n_posts} posts · ${f.loc.a_km}×${f.loc.b_km} km (2σ)<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
+      locPoly.setTooltipContent(`Rough localisation (simulated)<br>${f.loc.n_posts} posts, ${f.loc.a_km}×${f.loc.b_km} km (2σ)<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
       locDot.setLatLng([f.loc.lat, f.loc.lon]);
       if (!locLayer.hasLayer(locPoly)) { locPoly.addTo(locLayer); locDot.addTo(locLayer); }
     } else {
@@ -471,6 +492,14 @@
   const playBtn = document.getElementById('play');
   const speedSel = document.getElementById('speed');
   scrub.max = frames.length - 1;
+  const tEnd = Date.parse(frames[frames.length - 1].t);
+  document.getElementById('ticks').innerHTML = events
+    .filter((e) => e.properties.tier > 1 && e.ms >= t0 && ['tasking', 'confirmation', 'jamming'].includes(e.properties.type))
+    .map((e) => `<i class="${e.properties.type}" style="left:calc(${((e.ms - t0) / (tEnd - t0) * 100).toFixed(2)}% - ${((e.ms - t0) / (tEnd - t0) * 3 - 1.5).toFixed(1)}px)"></i>`).join('');
+  const cursorEl = document.getElementById('cursor');
+  const fmtLL = (v, p, n) => `${Math.abs(v).toFixed(4)}°${v >= 0 ? p : n}`;
+  map.on('mousemove', (e) => { cursorEl.textContent = `${fmtLL(e.latlng.lat, 'N', 'S')}  ${fmtLL(e.latlng.lng, 'E', 'W')}`; });
+  map.on('mouseout', () => { cursorEl.textContent = ''; });
   let simMs = t0, playing = false, lastTs = null, cur = -1;
 
   function show(i, flash) { if (i !== cur) { cur = i; render(i, flash); } }
@@ -492,10 +521,103 @@
   document.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
     const i = frameAt(b.dataset.jump); simMs = t0 + i * stepMs; show(i, false);
     const a = TL.meta.actors[b.dataset.jump < '22:30' ? 0 : 1];
-    map.fitBounds(L.polyline(a.route.map(([x, y]) => [y, x])).getBounds().pad(0.8));
+    map.fitBounds(L.polyline(a.route.map(([x, y]) => [y, x])).getBounds().pad(0.5), PAD());
     setPlaying(true);
   }));
   document.addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); setPlaying(!playing); } });
 
   show(0, false);
+
+  // ------------------------------------------------- imagery sources ---
+  // Lattice-style source manager: each imagery or derived layer over the topo base, with its date,
+  // resolution and provenance, a toggle and an opacity slider.
+  function imagerySources(map, { t1, t1Layer, priorLayer, day0 }) {
+    if (!map.getPane('imagery')) map.createPane('imagery').style.zIndex = 250; // above base tiles, below vectors
+    const S2_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg';
+    const ESRI_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+    const t1p = t1.features[0].properties;
+    const day = (iso) => iso.slice(0, 10);
+    const ageTxt = (ms) => { const d = Math.round((day0 - ms) / 864e5); return d < 1 ? 'same day' : d < 60 ? `${d} days before Day 0` : d < 730 ? `${Math.round(d / 30)} months before Day 0` : `${Math.round(d / 365)} years before Day 0`; };
+    const SRC = [
+      {
+        id: 's2', name: 'Sentinel-2 cloudless mosaic', tag: 'real', on: true, opacity: 0.7, short: '10 m, 2021 composite',
+        layer: L.tileLayer(S2_URL, { pane: 'imagery', className: 'img-s2', maxZoom: 19, maxNativeZoom: 15, attribution: 'Sentinel-2 cloudless 2021 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2021)' }),
+        rows: [['Date', `2021 composite, ${ageTxt(Date.parse('2021-07-01'))}`], ['Resolution', '10 m'], ['Source', 'Copernicus Sentinel-2, EOX mosaic'], ['Quality', 'Cloud-free composite of many passes, so no single acquisition date. Same 10 m class as T1.']],
+      },
+      {
+        id: 'esri', name: 'High-res basemap imagery', tag: 'stand-in', on: false, opacity: 1, short: '<span data-live="short">0.3 to 1 m, date varies by area</span>',
+        layer: L.tileLayer(ESRI_URL, { pane: 'imagery', className: 'img-esri', maxZoom: 19, maxNativeZoom: 18, attribution: 'Esri World Imagery (stand-in for T3)' }),
+        rows: [['Date', '<span data-live="date">Varies by area. Turn on to look it up here.</span>'], ['Resolution', '<span data-live="res">About 0.3 to 1 m, varies by area</span>'], ['Source', '<span data-live="src">Esri World Imagery (commercial providers)</span>'], ['Quality', 'Stands in for a T3 UAV or VHR capture. Not tasked, not of this event.']],
+      },
+      {
+        id: 't1', name: 'T1 change detection', tag: t1p.details.placeholder ? 'placeholder' : 'real', on: true, opacity: 1, vector: true, short: `${day(t1p.time)}, ${ageTxt(Date.parse(t1p.time))}`,
+        layer: t1Layer, set: (o) => t1Layer.eachLayer((l) => l.setStyle({ opacity: o })),
+        rows: [['Date', `${day(t1p.time)}, ${ageTxt(Date.parse(t1p.time))}`], ['Resolution', '10 m inputs'], ['Source', t1p.source], ['Quality', `Confidence ${t1p.confidence}. ${t1p.details.placeholder ? 'Geometry is a placeholder until the CDSE export is in.' : ''}`]],
+      },
+      {
+        id: 'prior', name: 'T1 corridor prior', tag: 'derived', on: true, opacity: 1, vector: true, short: '1 km cells, from T1 changes',
+        layer: priorLayer, set: (o) => priorLayer.eachLayer((l) => { l.options.fo0 ??= l.options.fillOpacity; l.setStyle({ fillOpacity: l.options.fo0 * o }); }),
+        rows: [['Date', `From the ${day(t1p.time)} change product`], ['Resolution', '1 km grid cells'], ['Source', 'Computed from T1 changes'], ['Quality', 'Raises the score of cells on known tracks.']],
+      },
+    ];
+    const tagCls = { real: 'real', 'stand-in': 'stand', placeholder: 'stand', derived: 'derived' };
+    const box = L.DomUtil.create('div', 'imagery');
+    document.body.appendChild(box);
+    L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+    box.innerHTML = `<details open><summary>Imagery <span class="count"></span></summary><ul>${SRC.map((x) => `
+      <li data-id="${x.id}">
+        <div class="ihead"><label><input type="checkbox" ${x.on ? 'checked' : ''}> ${x.name}</label><span class="itag ${tagCls[x.tag]}">${x.tag}</span></div>
+        <p class="imeta">${x.short}</p>
+        <label class="iop"><span>Opacity</span><input type="range" min="0" max="100" value="${Math.round(x.opacity * 100)}" aria-label="${x.name} opacity"><output>${Math.round(x.opacity * 100)}%</output></label>
+        <details class="imore"><summary>Details</summary><dl>${x.rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>
+      </li>`).join('')}</ul></details>`;
+    const count = box.querySelector('.count');
+    const apply = (x) => {
+      if (x.on) { if (!map.hasLayer(x.layer)) x.layer.addTo(map); } else map.removeLayer(x.layer);
+      if (x.vector) x.set(x.opacity); else x.layer.setOpacity(x.opacity);
+      const li = box.querySelector(`li[data-id="${x.id}"]`);
+      li.classList.toggle('off', !x.on);
+      li.querySelector('input[type=checkbox]').checked = x.on;
+      const r = li.querySelector('input[type=range]'); r.value = Math.round(x.opacity * 100); li.querySelector('output').textContent = `${r.value}%`;
+      count.textContent = `${SRC.filter((y) => y.on).length} of ${SRC.length} on`;
+      if (x.id === 'esri' && x.on) lookupEsri();
+    };
+    SRC.forEach((x) => {
+      const li = box.querySelector(`li[data-id="${x.id}"]`);
+      li.querySelector('input[type=checkbox]').onchange = (e) => { x.on = e.target.checked; apply(x); };
+      li.querySelector('input[type=range]').oninput = (e) => { x.opacity = e.target.value / 100; apply(x); };
+      apply(x);
+    });
+
+    // Capture date and resolution of the high-res imagery at the map centre, from Esri's public imagery metadata service.
+    // Untested from the build machine: if the lookup fails the panel keeps the generic text.
+    const live = (k, v) => { const el = box.querySelector(`li[data-id="esri"] [data-live="${k}"]`); if (el && v) el.textContent = v; };
+    let esriTimer;
+    async function lookupEsri() {
+      const x = SRC.find((y) => y.id === 'esri'); if (!x.on) return;
+      const c = map.getCenter(), b = map.getBounds(), sz = map.getSize();
+      const q = new URLSearchParams({ geometry: `${c.lng},${c.lat}`, geometryType: 'esriGeometryPoint', sr: '4326', layers: 'top', tolerance: '0',
+        mapExtent: `${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`, imageDisplay: `${sz.x},${sz.y},96`, returnGeometry: 'false', f: 'json' });
+      live('date', 'Looking up the capture date at the map centre…');
+      try {
+        const r = await fetch(`https://metadata.maptiles.arcgis.com/arcgis/rest/services/World_Imagery_Metadata/MapServer/identify?${q}`);
+        const a = (await r.json()).results?.[0]?.attributes;
+        if (!a) throw new Error('no result');
+        const pick = (re) => { const k = Object.keys(a).find((n) => re.test(n)); return k ? a[k] : null; };
+        let d = pick(/^SRC_DATE2$/i) ?? pick(/SRC_DATE/i);
+        if (typeof d === 'number') d = new Date(d).toISOString().slice(0, 10);
+        else if (/^\d{8}$/.test(String(d))) d = `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6, 8)}`;
+        const res = pick(/SRC_RES/i), acc = pick(/SRC_ACC/i);
+        live('date', d ? `${d} at map centre, ${ageTxt(Date.parse(d))}` : 'Not reported for this area');
+        live('res', res ? `${res} m at map centre${acc ? `, positional accuracy ±${acc} m` : ''}` : 'Not reported for this area');
+        live('short', `${res ? `${res} m` : 'Resolution not reported'}, ${d || 'date not reported'} here`);
+        live('src', pick(/NICE_DESC|SRC_DESC|NICE_NAME/i) || 'Esri World Imagery');
+      } catch (e) {
+        live('date', 'Varies by area. Lookup unavailable.');
+      }
+    }
+    map.on('moveend', () => { clearTimeout(esriTimer); esriTimer = setTimeout(lookupEsri, 400); });
+
+    return { show: (id, o) => { const x = SRC.find((y) => y.id === id); x.on = true; if (o != null) x.opacity = o; apply(x); } };
+  }
 })();

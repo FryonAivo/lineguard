@@ -1,0 +1,255 @@
+{
+  "name": "Black Sea coast \u00b7 Burgas\u2013Varna night landing",
+  "seed": 50,
+  "day0": "2026-11-20",
+  "utc_offset": "+02:00",
+  "start": "21:30",
+  "end": "23:40",
+  "step_s": 30,
+  "posts": {
+    "comment": "Front line near the line, ~5 km spacing; rear line 5 km in, shifted half a step (zigzag). Simulated positions.",
+    "t_from": 42.66,
+    "t_to": 43.14,
+    "t_step": 0.045,
+    "offset_km": 0.5,
+    "rear_line": {
+      "offset_km": 5.0,
+      "stagger": true
+    }
+  },
+  "grid": {
+    "comment": "~1 km cells from the line inward to depth_km.",
+    "depth_km": 10,
+    "base_prior": 0.1,
+    "margin_param": 0.03
+  },
+  "propagation": {
+    "comment": "Log-distance path loss at L1/E1 (1575.42 MHz). PL(d) = PL0 + 10 n log10(d / 1 m). PL0 = free-space loss at 1 m. n = 2.7 is an assumed value for forested hills. Shadowing sigma is assumed.",
+    "pl0_db": 36.4,
+    "n": 2.7,
+    "shadow_sigma_db": 3.0,
+    "gnss_signal_dbm": -128.0,
+    "cn0_nominal_dbhz": 45.0,
+    "q_factor": 1.5,
+    "chip_rate": 1023000.0,
+    "jam_floor_dbm": -110.0,
+    "jam_sat_dbm": -80.0,
+    "lock_loss_cn0": 28.0,
+    "spoof_margin_db": 3.0
+  },
+  "fusion": {
+    "comment": "score = T2 strength x agreement x (0.3 + 0.7 x T1 prior). WATCH >= 0.2, CUE >= 0.5. Score decays with a 15 min half-life.",
+    "watch": 0.2,
+    "cue": 0.5,
+    "half_life_min": 15
+  },
+  "t1_changes": [
+    {
+      "id": "t1-blacksea-01",
+      "date": "2026-11-10",
+      "label": "New vehicle track through vegetation behind the line",
+      "method": "Sentinel-1 GRD log-ratio + Sentinel-2 NDVI difference",
+      "placeholder": true,
+      "line": [
+        [
+          27.89715,
+          42.75
+        ],
+        [
+          27.88492,
+          42.754
+        ],
+        [
+          27.86657,
+          42.758
+        ],
+        [
+          27.84822,
+          42.762
+        ],
+        [
+          27.82987,
+          42.766
+        ],
+        [
+          27.81152,
+          42.77
+        ],
+        [
+          27.79317,
+          42.774
+        ]
+      ],
+      "buffer_km": 0.6,
+      "prior": 0.85,
+      "halo_km": 2.0,
+      "halo_prior": 0.45
+    }
+  ],
+  "actors": [
+    {
+      "id": "A1",
+      "label": "Smuggling boat, then vehicle (main event)",
+      "speed_kmh": 30,
+      "depart": "21:40",
+      "route": [
+        [
+          28.14181,
+          42.73
+        ],
+        [
+          28.01948,
+          42.74
+        ],
+        [
+          27.89715,
+          42.75
+        ],
+        [
+          27.88492,
+          42.754
+        ],
+        [
+          27.86657,
+          42.758
+        ],
+        [
+          27.84822,
+          42.762
+        ],
+        [
+          27.82987,
+          42.766
+        ],
+        [
+          27.81152,
+          42.77
+        ],
+        [
+          27.79317,
+          42.774
+        ]
+      ],
+      "jammer": {
+        "eirp_dbm": 30,
+        "on": "22:00",
+        "off": "22:50",
+        "note": "1 W EIRP, assumed"
+      },
+      "spoofer": {
+        "eirp_dbm": 10,
+        "on": "22:10",
+        "off": "22:14",
+        "drift_m_per_s": 8
+      },
+      "rf": {
+        "label": "2.4 GHz drone control link (scout drone)",
+        "on": "21:41",
+        "off": "21:50",
+        "range_km": 4.0
+      }
+    },
+    {
+      "id": "A2",
+      "label": "Car with jammer on border road (contrast event)",
+      "speed_kmh": 45,
+      "depart": "23:00",
+      "route": [
+        [
+          27.8599,
+          43.02
+        ],
+        [
+          27.87192,
+          43.05
+        ],
+        [
+          27.891,
+          43.08
+        ],
+        [
+          27.89951,
+          43.11
+        ],
+        [
+          27.91217,
+          43.14
+        ]
+      ],
+      "jammer": {
+        "eirp_dbm": 30,
+        "on": "23:01",
+        "off": "23:20",
+        "note": "same jammer type as A1"
+      }
+    }
+  ],
+  "false_positives": [
+    {
+      "post": "P05",
+      "at": "22:50",
+      "jam_ind": 70,
+      "frames": 2
+    }
+  ],
+  "direction_finding": {
+    "comment": "ASSUMPTIONS for the demo, not sourced specs. 1-sigma bearing error = hypot(system_error_deg, beamwidth_deg / (2*sqrt(SNR))), SNR against the detection floor.",
+    "servo": {
+      "label": "Directional L1/E1 antenna (~30 deg beam, small helix or patch array) on a servo, 360 deg sweep in ~4 s, bearing = peak power",
+      "beamwidth_deg": 30,
+      "sweep_s": 4,
+      "system_error_deg": 3,
+      "moving_parts": true
+    },
+    "ring": {
+      "label": "Fixed ring of 8 patch antennas (45 deg sectors, ~70 deg beams), electronically switched, bearing by amplitude comparison of adjacent sectors",
+      "beamwidth_deg": 70,
+      "elements": 8,
+      "update_s": 0.1,
+      "system_error_deg": 5,
+      "moving_parts": false
+    }
+  },
+  "t3_assets": {
+    "comment": "ASSUMPTIONS for the demo, not sourced: base location, launch time, cruise speed and satellite latency.",
+    "daylight_start_h": 7,
+    "daylight_end_h": 17,
+    "drone": {
+      "label": "Border Police UAV (simulated)",
+      "base_name": "Nesebar (assumed base)",
+      "base": [
+        27.73,
+        42.66
+      ],
+      "launch_min": 5,
+      "cruise_kmh": 90,
+      "camera_footprint_m": 300,
+      "note": "Assumed small VTOL/fixed-wing UAV with EO/IR camera and onboard thermal detection + auto-tracking (no manual flying needed; manual takeover optional). Assumptions: base location, 5 min launch, 90 km/h cruise, ~1 km night detection radius, 25 m (1 sigma) target geolocation, 1 min for the operator to confirm. Near the jammer the UAV loses GNSS and holds position/track by visual-inertial navigation.",
+      "detect_radius_km": 1.0,
+      "geolocation_sigma_m": 25,
+      "lock_loss": {
+        "from": "22:25",
+        "to": "22:27",
+        "reason": "vehicle under tree canopy (scripted to show fallback to ground posts)"
+      },
+      "operator_confirm_min": 1
+    },
+    "satellite": {
+      "label": "VHR optical satellite tasking (Pleiades Neo class, simulated)",
+      "resolution_m": 0.3,
+      "note": "Daylight only; tasking-to-image latency is hours (TODO: check Copernicus Contributing Missions / commercial tasking latency)"
+    }
+  },
+  "site": {
+    "id": "blacksea",
+    "name": "Black Sea coast \u00b7 Burgas\u2013Varna",
+    "line_file": "lines/blacksea.geojson",
+    "axis": "lat",
+    "inward": "west",
+    "center": [
+      27.85,
+      42.9
+    ],
+    "line_label": "Coastline (Natural Earth 10 m, real)"
+  }
+}
