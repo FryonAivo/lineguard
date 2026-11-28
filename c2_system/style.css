@@ -390,3 +390,38 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 .toast button { background: none; border: 0; color: var(--muted); cursor: pointer; }
 .toast.out { opacity: 0; transform: translateY(-6px); }
 #alerts li.st-uncorroborated { opacity: .6; }
+
+/* layers control merged into the Layers panel */
+.leaflet-control-layers { display: none !important; }
+.imagery .ovl { padding: 4px 14px 10px; border-top: 1px solid var(--hair); margin-top: 6px; }
+.imagery .ovl .grp { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 8px 0 4px; }
+.imagery .ovlist { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 10px; }
+.imagery .ovlist li { font-size: 12px; color: var(--muted); break-inside: avoid; padding: 1px 0; }
+.imagery .ovlist label { cursor: pointer; }
+/* collapsible legend */
+.legend details > summary { cursor: pointer; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); list-style: none; }
+.legend details > summary::before { content: '▸ '; }
+.legend details[open] > summary::before { content: '▾ '; }
+.legend details[open] > summary { margin-bottom: 4px; }
+.legend { padding: 6px 10px; }
+/* boot screen */
+#boot { position: fixed; inset: 0; z-index: 9999; background: #030506; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; transition: opacity .55s ease; }
+#boot.out { opacity: 0; pointer-events: none; }
+#boot .b-grid { position: absolute; inset: -50%; background-image: linear-gradient(rgba(128,224,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(128,224,255,.06) 1px, transparent 1px); background-size: 40px 40px; transform: perspective(600px) rotateX(55deg); animation: bgrid 6s linear infinite; }
+@keyframes bgrid { to { background-position: 0 40px, 40px 0; } }
+#boot .b-sweep { position: absolute; left: 0; right: 0; height: 120px; background: linear-gradient(transparent, rgba(128,224,255,.12), transparent); animation: bsweep 2.2s ease-in-out infinite; }
+@keyframes bsweep { from { top: -120px; } to { top: 100%; } }
+#boot .b-inner { position: relative; width: min(420px, 86vw); }
+#boot .b-mark { font: 700 34px/1 'Chakra Petch', var(--sans); letter-spacing: .18em; color: var(--ink); animation: bflick 1.2s steps(2) 1; }
+@keyframes bflick { 0% { opacity: 0; } 30% { opacity: 1; } 45% { opacity: .3; } 60%, 100% { opacity: 1; } }
+#boot .b-sub { font: 11px var(--mono); letter-spacing: .2em; color: var(--muted); margin: 8px 0 18px; }
+#boot .b-bar { height: 2px; background: rgba(255,255,255,.08); margin-bottom: 14px; }
+#boot .b-bar span { display: block; height: 100%; width: 0; background: var(--friend); box-shadow: 0 0 8px var(--friend); transition: width .35s ease; }
+#boot .b-steps { list-style: none; margin: 0; padding: 0; font: 11.5px/1.9 var(--mono); }
+#boot .b-steps li { display: flex; justify-content: space-between; color: var(--faint); }
+#boot .b-steps li .v::after { content: ' …'; }
+#boot .b-steps li.ok { color: var(--muted); }
+#boot .b-steps li.ok .v { color: var(--friend); }
+#boot .b-steps li.ok .v::after { content: ''; }
+#boot .b-skip { margin-top: 18px; font: 10px var(--mono); color: var(--faint); letter-spacing: .1em; }
+@media (prefers-reduced-motion: reduce) { #boot .b-grid, #boot .b-sweep, #boot .b-mark { animation: none; } }

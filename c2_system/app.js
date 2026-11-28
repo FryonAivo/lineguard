@@ -1,5 +1,25 @@
 /* Lineguard C2 mock-up: plays back data/timeline.json produced by sim/simulate.py */
 (async function () {
+  // --- boot screen: steps tick off as the real data arrives; skippable; leaves when map + data are ready
+  const BOOT_T0 = performance.now();
+  const bootEl = document.getElementById('boot');
+  let bootN = 0;
+  const bootStep = (k, v) => {
+    const li = bootEl && bootEl.querySelector(`li[data-k="${k}"]`); if (!li || li.classList.contains('ok')) return;
+    li.classList.add('ok'); li.querySelector('.v').textContent = v;
+    bootN += 1; bootEl.querySelector('.b-bar span').style.width = `${Math.round((bootN / 6) * 100)}%`;
+  };
+  const bootDone = () => {
+    if (!bootEl || bootEl.classList.contains('out')) return;
+    const wait = Math.max(0, 1400 - (performance.now() - BOOT_T0));
+    setTimeout(() => { bootEl.classList.add('out'); setTimeout(() => bootEl.remove(), 600); }, wait);
+  };
+  if (bootEl) {
+    const skip = () => { bootEl.classList.add('out'); setTimeout(() => bootEl.remove(), 300); };
+    bootEl.addEventListener('click', skip);
+    window.addEventListener('keydown', skip, { once: true });
+    setTimeout(bootDone, 8000); // never block the app
+  }
   const load = (p) => fetch(p).then((r) => r.json());
   const css = getComputedStyle(document.documentElement);
   const C = Object.fromEntries(['friend', 'hostile', 'unknown', 'neutral', 't1', 't2', 't3', 'spoof', 'ink', 'muted']
@@ -65,14 +85,21 @@
     lockTo(m, b);
     document.querySelector('aside').innerHTML = `<section class="panel"><h2>${FIELD.name}</h2><p>No live deployment in this field of operations.</p><p class="muted">Contract placeholder: the area is shown for planning only. Posts, T1 analysis and tasking appear here once a deployment is live.</p></section>`;
     document.querySelector('footer').hidden = true;
+    bootStep('field', FIELD.name.toUpperCase()); ['t1', 't2', 'fusion', 't3', 'map'].forEach((k) => bootStep(k, 'NOT DEPLOYED'));
+    bootDone();
     return;
   }
+  bootStep('field', FIELD.name.toUpperCase());
   // Fixed sensor configuration: two staggered post lines, servo-swept directional antenna on every post.
   const MODE = 'servo';
   const [border, posts, grid, t1, TL] = await Promise.all([
     load(`data/${FIELD.id}/border.geojson`), load(`data/${FIELD.id}/posts.geojson`), load(`data/${FIELD.id}/grid.geojson`),
     load(`data/${FIELD.id}/t1.geojson`), load(`data/${FIELD.id}/timeline.json`),
   ]);
+  bootStep('t1', `${t1.features.length} CHANGE${t1.features.length === 1 ? '' : 'S'} · ${t1.features.some((f) => f.properties.details?.placeholder) ? 'PLACEHOLDER' : 'OK'}`);
+  bootStep('t2', `${posts.features.length} POSTS ONLINE`);
+  bootStep('fusion', `${grid.features.length} CELLS READY`);
+  bootStep('t3', 'UAV STANDBY');
   const [bordersAll, aoi] = await Promise.all([load('data/borders_all.geojson'), load(`data/${FIELD.id}/aoi.geojson`)]);
   const DF = TL.meta.direction_finding;
   const aoiRing = aoi.features[0].geometry.coordinates[0];
@@ -230,17 +257,45 @@
     'Uncertainty ellipse': locLayer,
     'T3 tasking area': taskLayer,
   }, { collapsed: true }).addTo(map);
+  // The Leaflet layers control is hidden; its base maps and overlays live in the left Layers panel instead.
+  function mountOverlayPanel() {
+    const box = document.querySelector('.imagery');
+    if (!box || box.querySelector('.ovl')) return;
+    const sec = document.createElement('div');
+    sec.className = 'ovl';
+    box.querySelector('details').appendChild(sec);
+    const draw = () => {
+      const L_ = layerCtl._layers;
+      const bases_ = L_.filter((x) => !x.overlay), ovs = L_.filter((x) => x.overlay);
+      sec.innerHTML = `<div class="grp">Map overlays</div><ul class="ovlist">${ovs.map((x, i) => `<li><label><input type="checkbox" data-o="${i}" ${map.hasLayer(x.layer) ? 'checked' : ''}> ${x.name}</label></li>`).join('')}</ul>
+        <div class="grp">Base map</div><ul class="ovlist">${bases_.map((x, i) => `<li><label><input type="radio" name="basemap" data-b="${i}" ${map.hasLayer(x.layer) ? 'checked' : ''}> ${x.name}</label></li>`).join('')}</ul>`;
+      sec.querySelectorAll('[data-o]').forEach((inp) => inp.onchange = () => {
+        const x = ovs[Number(inp.dataset.o)];
+        if (inp.checked) { map.addLayer(x.layer); map.fire('overlayadd', { layer: x.layer, name: x.name }); } else { map.removeLayer(x.layer); map.fire('overlayremove', { layer: x.layer, name: x.name }); }
+      });
+      sec.querySelectorAll('[data-b]').forEach((inp) => inp.onchange = () => {
+        const x = bases_[Number(inp.dataset.b)];
+        bases_.forEach((y) => { if (y !== x && map.hasLayer(y.layer)) map.removeLayer(y.layer); });
+        map.addLayer(x.layer); map.fire('baselayerchange', { layer: x.layer, name: x.name });
+      });
+    };
+    draw();
+    layerCtl._mountedRedraw = draw;
+  }
   const IMG = imagerySources(map, { t1, t1Layer, priorLayer, day0: Date.parse(frames[0].t), kp: { layer: kpLayer, feats: kpFeats, routeNote: knownPaths.meta?.route_note, state: KP, update: () => updateKnownPaths(undefined, true), setOpacity: (o) => { KP.opacity = o; kpLayer.setStyle(kpStyle); } } });
 
   const legend = L.control({ position: 'bottomleft' });
   legend.onAdd = () => {
     const d = L.DomUtil.create('div', 'legend');
-    d.innerHTML = `
+    L.DomEvent.disableClickPropagation(d);
+    let open = true; try { open = localStorage.getItem('lg-legend') !== 'closed'; } catch (e) { /* storage blocked */ }
+    d.innerHTML = `<details ${open ? 'open' : ''}><summary>Legend</summary>
       <div class="grp"><span>${SYM.post(C.friend, POST_FILL.ok)}Post OK</span><span>${SYM.post(C.friend, POST_FILL.jam)}Jammed</span><span>${SYM.post(C.friend, POST_FILL.nolock)}No lock</span><span>${SYM.post(C.friend, POST_FILL.spoof)}Spoofed</span></div>
       <div class="grp"><span>${SYM.patrol(C.friend, 'none')}Friendly patrol</span><span>${SYM.patrol(C.muted, 'none', true)}Silent friendly</span><span>${SYM.femitter(C.friend)}Friendly emitter, suppressed</span></div>
       <div class="grp"><span>${SYM.uav(C.friend, 'none')}UAV</span><span>${SYM.base(C.friend, 'none')}UAV base</span><span>${SYM.intercept('#fff')}Intercept</span><span>${SYM.sat(C.friend)}VHR satellite</span></div>
       <div class="grp"><span><i style="background:${C.unknown}"></i>Watch</span><span><i style="background:${C.hostile}40;border:1px dashed ${C.hostile}"></i>Cue</span><span><i style="background:${C.hostile}"></i>Confirmed</span><span><i style="background:${C.t1};opacity:.6"></i>T1 prior</span></div>
-      <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Unknown jammer (post fix)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span></div>`;
+      <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Unknown jammer (post fix)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span></div>` + '</details>';
+    d.querySelector('details').addEventListener('toggle', (e) => { try { localStorage.setItem('lg-legend', e.target.open ? 'open' : 'closed'); } catch (err) { /* ignore */ } });
     return d;
   };
   legend.addTo(map);
@@ -1105,8 +1160,14 @@
   }));
   document.addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); setPlaying(!playing); } });
 
+  mountOverlayPanel();
   show(0, false);
   updateScale();
+  {
+    let n = 0; const fin = () => { if (n++) return; bootStep('map', 'READY'); bootDone(); };
+    map.eachLayer((l) => { if (l instanceof L.TileLayer) l.once('load', fin); });
+    setTimeout(fin, 3500);
+  }
 
   // ------------------------------------------------- imagery sources ---
   // Lattice-style source manager: each imagery or derived layer over the topo base, with its date,
