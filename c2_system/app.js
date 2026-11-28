@@ -8,6 +8,7 @@
     load('data/border.geojson'), load(`data/posts_${LAYOUT}.geojson`), load('data/grid.geojson'),
     load('data/t1.geojson'), load(`data/timeline_${LAYOUT}_${MODE}.json`), load('data/layouts.json'),
   ]);
+  const [bordersAll, aoi] = await Promise.all([load('data/borders_all.geojson'), load('data/aoi.geojson')]);
 
   // layout switch + comparison table
   const laySel = document.getElementById('layout');
@@ -37,8 +38,12 @@
   };
   bases['Satellite (Esri)'].addTo(map);
 
-  const borderLayer = L.geoJSON(border, { style: { color: '#e8e8e8', weight: 2, dashArray: '6 4' } })
-    .bindTooltip('BG–TR border (Natural Earth 10 m, real)');
+  const allBordersLayer = L.geoJSON(bordersAll, { interactive: false, style: { color: '#ffffff', weight: 1.5, opacity: 0.85 } });
+  const aoiLayer = L.geoJSON(aoi, { interactive: false, style: { color: '#4fe3ff', weight: 2, dashArray: '8 5', fillColor: '#4fe3ff', fillOpacity: 0.04 } });
+  const borderLayer = L.layerGroup([
+    L.geoJSON(border, { interactive: false, style: { color: '#4fe3ff', weight: 9, opacity: 0.25 } }),
+    L.geoJSON(border, { style: { color: '#4fe3ff', weight: 3, opacity: 1 } }).bindTooltip('BG–TR border, operating segment (Natural Earth 10 m, real)'),
+  ]);
 
   const priorLayer = L.geoJSON(grid, {
     style: (f) => ({ stroke: false, fillColor: '#4fb3ff', fillOpacity: Math.max(0, (f.properties.prior - 0.1)) * 0.55 }),
@@ -85,9 +90,11 @@
   });
   const actorMarkers = {};
 
-  [cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
+  [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
   L.control.layers(bases, {
-    'Border (real)': borderLayer,
+    'All country borders': allBordersLayer,
+    'Operating area': aoiLayer,
+    'BG–TR border, operating segment': borderLayer,
     'T1 changes (placeholder)': t1Layer,
     'T1 prior (heat)': priorLayer,
     'Fusion cells': cellLayer,
@@ -103,6 +110,8 @@
   legend.onAdd = () => {
     const d = L.DomUtil.create('div', 'legend');
     d.innerHTML = `
+      <div><i style="height:3px;background:#4fe3ff"></i>BG–TR border, operating segment · <i style="height:2px;background:#fff;opacity:.6"></i>other borders</div>
+      <div><i style="border:2px dashed #4fe3ff"></i>Operating area (BG side, 0–12 km)</div>
       <div><i style="background:#4fb3ff;opacity:.6"></i>T1 prior / change</div>
       <div><i style="background:#ffc83d"></i>WATCH cell</div>
       <div><i style="background:#ff5a4f"></i>CUE cell</div>
@@ -114,7 +123,7 @@
     return d;
   };
   legend.addTo(map);
-  map.fitBounds(borderLayer.getBounds(), { padding: [10, 10] });
+  map.fitBounds(aoiLayer.getBounds(), { padding: [10, 10] });
 
   // ------------------------------------------------------------ panels ---
   const tbody = document.querySelector('#posts tbody');
