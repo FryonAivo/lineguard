@@ -529,8 +529,9 @@
   // damped are marked "filtered", ones matched to a friendly emitter "friendly"; neither makes noise.
   const kmBetween = (a, b) => Math.hypot((b[0] - a[0]) * 111.32 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 111.32);
   const ept = (e) => { const c = geomCenter(e.geometry); return [c[1], c[0]]; };
-  const ALERTS = [];
-  (() => {
+  // build the alert list for one field's event stream (this field, or another field running in the background)
+  function buildAlerts(events, field) {
+    const ALERTS = [];
     const evs = events.slice().sort((a, b) => a.ms - b.ms);
     for (const e of evs) {
       const p = e.properties, d = p.details || {}, at = ept(e);
@@ -571,7 +572,21 @@
       const fixed = locs.some((l) => l.ms >= x.ms - 60e3 && l.ms <= x.last + 3 * 60e3 && kmBetween(ept(l), x.at) <= 15);
       if (!fixed && x.posts.length < 2) { x.status = 'uncorroborated'; x.sev = 'low'; x.note = 'Single post, no fix from other posts: logged, no alarm.'; }
     });
-  })();
+    if (field) ALERTS.forEach((a) => { a.field = field; a.id = `${field.id}-${a.id}`; });
+    return ALERTS;
+  }
+  const ALERTS = buildAlerts(events, null);
+  // The other fields of operations keep running in the background: their alerts arrive here too, tagged
+  // with the field, and a click switches to that field at that moment.
+  const loadOtherAlerts = () => FIELDS.filter((x) => x.id !== FIELD.id && x.live).forEach((fd, k) => setTimeout(() => {
+    load(`data/${fd.id}/timeline.json`).then((tl) => {
+      const evs = tl.events.map((e) => ({ ...e, ms: Date.parse(e.properties.time) }));
+      ALERTS.push(...buildAlerts(evs, fd));
+      ALERTS.sort((a, b) => a.ms - b.ms);
+      alertKey = '';
+      if (typeof liveMs !== 'undefined') renderAlerts(liveMs);
+    }).catch(() => {});
+  }, 1500 + k * 700));
   // scenario-local clock (the scenario's UTC offset, not the viewer's time zone)
   const OFF_MIN = (() => { const m = /([+-])(\d\d):(\d\d)$/.exec(TL.meta.start); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0; })();
   const tLocal = (ms) => new Date(ms + OFF_MIN * 60e3).toISOString().slice(11, 16);
@@ -598,7 +613,7 @@
       });
     } catch (e) { /* audio blocked: silent */ }
   }
-  const alertLine = (a) => `${a.title}${a.posts.length ? ` · ${a.posts.slice(0, 3).join(', ')}${a.posts.length > 3 ? ` +${a.posts.length - 3}` : ''}` : ''}`;
+  const alertLine = (a) => `${a.field ? `<span class="afield">${a.field.name.split(' · ')[0].toUpperCase()}</span> ` : ''}${a.title}${a.posts.length ? ` · ${a.posts.slice(0, 3).join(', ')}${a.posts.length > 3 ? ` +${a.posts.length - 3}` : ''}` : ''}`;
   function toast(a) {
     const box = document.getElementById('toasts');
     const el = document.createElement('div');
@@ -614,6 +629,11 @@
     setTimeout(() => el.remove(), 6600);
   }
   function jumpTo(a) {
+    if (a.field) { // alert from another field: open that field at the alert's time, keeping the live edge
+      try { sessionStorage.setItem('lg-skipboot', '1'); } catch (e) { /* ignore */ }
+      const u = new URL(location.href); u.searchParams.set('field', a.field.id); u.searchParams.set('t', String(a.ms)); u.searchParams.set('live', String(Math.round(liveMs)));
+      location.href = u.toString(); return;
+    }
     leaveArchive();
     const i = Math.max(0, Math.min(frames.length - 1, Math.floor((a.ms - t0) / stepMs)));
     simMs = t0 + i * stepMs; show(i, false);
@@ -2075,6 +2095,15 @@
     tl.forEach((l) => { if (!l.isLoading || !l.isLoading()) { if (l._tiles && Object.keys(l._tiles).length) return tick(); } l.once('load', tick); });
     if (!tl.length) fin();
     setTimeout(fin, 15000);
+  }
+  loadOtherAlerts();
+  { // opened from another field's alert: continue the live feed and show the alert's moment
+    const q = new URLSearchParams(location.search), T = Number(q.get('t')), LV = Number(q.get('live'));
+    if (T) {
+      startLive(); liveMs = Math.min(tEnd, Math.max(liveMs, LV || T, T)); lastAlertMs = liveMs;
+      seek(Math.max(t0, Math.min(T, liveMs)), false);
+      const u = new URL(location.href); u.searchParams.delete('t'); u.searchParams.delete('live'); history.replaceState(null, '', u);
+    }
   }
 
   // ------------------------------------------------- imagery sources ---

@@ -648,3 +648,6 @@ body.noaside .leaflet-right { right: calc(var(--gap) + 34px) !important; }
 .skyleg { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; font-size: 10.5px; color: var(--muted); }
 .skyleg i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .skyleg i.trk { background: #e8e8e8; } .skyleg i.lost { border: 1.4px solid #ff5a4f; } .skyleg i.bad { border: 1px dashed #777; }
+
+/* alerts from other fields of operations */
+.afield { font-size: 9.5px; letter-spacing: .08em; padding: 0 4px; margin-right: 2px; border: 1px solid currentColor; opacity: .8; }
