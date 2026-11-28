@@ -1314,10 +1314,14 @@
   }
 
   // track + prediction: estimated position, predicted path with widening 2σ corridor, +5/+10/+15 min marks
-  function renderTrack(f) {
-    predLayer.clearLayers();
+  let trkMk = null, trkKey = '';
+  function renderTrack(f, slow = true) {
     const tr = f.track;
-    if (!tr) return;
+    if (!tr) { predLayer.clearLayers(); trkMk = null; return; }
+    const uavSrc0 = tr.source === 'uav', atSea0 = TL.meta.site.id === 'blacksea' && !inAoi(tr.pos);
+    const key = `${uavSrc0}|${atSea0}|${tr.source}`;
+    if (!slow && trkMk && key === trkKey) { trkMk.setLatLng([tr.pos[1], tr.pos[0]]); return; }
+    predLayer.clearLayers();
     const path = tr.path.map(([x, y]) => L.latLng(y, x));
     const rAt = (i) => { const p = [{ t: 0, r: tr.sigma_km * 2 }, ...tr.pred.map((q) => ({ t: q.t_min, r: q.r_km }))]; for (let k = 1; k < p.length; k++) if (i <= p[k].t) { const a = p[k - 1], b = p[k]; return a.r + (b.r - a.r) * (i - a.t) / (b.t - a.t); } return p[p.length - 1].r; };
     const left = [], right = [];
@@ -1341,7 +1345,8 @@
     const atSea = TL.meta.site.id === 'blacksea' && !inAoi(tr.pos);
     const tfill = uavSrc ? C.hostile : 'rgba(0,0,0,.7)';
     const tsym = atSea ? SYM.hboat(C.hostile, tfill) : SYM.hvehicle(C.hostile, tfill);
-    L.marker(path[0], { icon: symIcon(tsym, 18, atSea ? 18 : 22, atSea ? 'BOAT' : (uavSrc ? '' : 'TRK')) })
+    trkKey = key;
+    trkMk = L.marker([tr.pos[1], tr.pos[0]], { icon: symIcon(tsym, 18, atSea ? 18 : 22, atSea ? 'BOAT' : (uavSrc ? '' : 'TRK')) })
       .bindTooltip(`Tracked vehicle, source: ${uavSrc ? 'UAV auto-track' : tr.source === 'posts' ? 'ground posts' : 'none (coasting)'}<br>Kalman filter, ${tr.fixes} fixes, ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
   }
 
@@ -1478,7 +1483,22 @@
       cam.jumpTo(o);
     } catch (e) { cam.jumpTo({ center: look, bearing: camHdg * 180 / Math.PI, pitch: 65, zoom: 15 }); }
     const sees = fp.mode === 'orbit';
-    camMk.setLngLat(tgt); camMk.getElement().style.display = f.track ? '' : 'none';
+    // the thermal signature shows only when the camera could really see the vehicle: within the
+    // detector's range, a clear line over the Copernicus DEM terrain, and not hidden under canopy
+    let visible = false;
+    if (f.track && fp.mode !== 'on pad' && fp.mode !== 'landed' && u.sensor !== 'lidar') {
+      const pl = d.drone.payload || {}, rng = ((pl.thermal && pl.thermal.detect_km) || 1.5) * 1000;
+      const dist = cam.getCenter ? new maplibregl.LngLat(fp.pos[0], fp.pos[1]).distanceTo(new maplibregl.LngLat(tgt[0], tgt[1])) : Infinity;
+      if (dist <= rng) {
+        const h0 = g0 + Math.max(15, alt), h1 = ground({ lng: tgt[0], lat: tgt[1] }) + 2;
+        visible = true;
+        for (let k = 1; k < 24 && visible; k++) {
+          const q = k / 24, lng = fp.pos[0] + (tgt[0] - fp.pos[0]) * q, lat = fp.pos[1] + (tgt[1] - fp.pos[1]) * q;
+          if (ground({ lng, lat }) > h0 + (h1 - h0) * q) visible = false;
+        }
+      }
+    }
+    camMk.setLngLat(tgt); camMk.getElement().style.display = visible ? '' : 'none';
     const night = u.sensor !== 'eo';
     const wrap = document.getElementById('senswrap');
     wrap.className = `cam3d ${night ? 'thermal' : 'eo'}${sees ? ' lock' : ''}`;
@@ -1727,7 +1747,9 @@
     if (!m3 || !m3ready || document.getElementById('map3d').hidden) return;
     if (what === 'all') mirror3d('s');
     if (what !== 'motion') mirror3d('c');
-    mirror3d('v');
+    // re-mirroring the 2D vector layers re-tiles four GeoJSON sources: at most ~10 times a second
+    const nowP = performance.now();
+    if (what !== 'motion' || nowP - (update3d.vTs || 0) > 100) { update3d.vTs = nowP; mirror3d('v'); }
     const ms = f.ms ?? Date.parse(f.t);
     const fs = f.uav && droneTask && map.hasLayer(droneLayer) ? flightState(f.uav, ms) : null;
     // square footprint of side m metres around a point, for the extrusions
@@ -1980,14 +2002,20 @@
   let motionTs = 0;
   function smoothTo(ms, ts) {
     // throttle: ~30 fps in 2D, ~15 fps in 3D (the 3D mirror is heavier)
-    const gap = 33; // ~30 updates/s; the map itself still renders camera moves at full frame rate
+    const gap = document.body.classList.contains('is3d') ? 66 : 33; // the map itself still renders camera moves at full frame rate
     if (ts - motionTs < gap) return;
     motionTs = ts;
     const x = (ms - t0) / stepMs, i = Math.max(0, Math.min(frames.length - 1, Math.floor(x)));
     if (i !== cur) return; // the full render for this step runs first
     renderMotion(lerpFrame(i, x - i), true);
   }
+  let slowTs = 0;
   function renderMotion(f, partial) {
+    // rays, localisation and the prediction cone are rebuilt as new layers, so while playing they refresh
+    // at ~4 Hz; the vehicle, UAV and friendlies still move at the full motion rate
+    const now = performance.now(), slow = !partial || now - slowTs > 250;
+    if (slow) slowTs = now;
+    if (slow) {
     // signal lines from each hearing post to the estimated source
     rayLayer.clearLayers();
     const SRC = f.track ? f.track.source : 'posts';
@@ -2021,11 +2049,12 @@
     } else {
       locLayer.clearLayers();
     }
+    }
 
-
-    renderTrack(f);
-    renderFriendlies(f);
-    if (partial) renderDrone(f.uav, f.ms);
+    renderTrack(f, slow);
+    // friendlies and the UAV layer are rebuilt from scratch: patrols at ~4 Hz, the UAV at ~10 Hz is plenty
+    if (slow) renderFriendlies(f);
+    if (partial && (slow || now - (renderMotion.dTs || 0) > 100)) { renderMotion.dTs = now; renderDrone(f.uav, f.ms); }
     if (partial && sensOpen && sensSel === 'cam3d') { sensFrame = f; updateCam(f); }
     if (partial) update3d(f, 'motion');
   }
@@ -2075,8 +2104,7 @@
     if (liveTs != null && liveMs < tEnd) liveMs = Math.min(tEnd, liveMs + (ts - liveTs));
     if (win && atLive() && prev <= win.b && liveMs > win.b - (win.b - win.a) * 0.05) { const d = liveMs - prev; win = { a: win.a + d, b: win.b + d }; }
     liveTs = ts;
-    updateDvr();
-    renderAlerts(liveMs);
+    if (ts - (liveTick.ui || 0) > 250) { liveTick.ui = ts; updateDvr(); renderAlerts(liveMs); }
     requestAnimationFrame(liveTick);
   }
   const startLive = () => { if (!liveOn) { liveOn = true; requestAnimationFrame(liveTick); } };
