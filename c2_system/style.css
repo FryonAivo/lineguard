@@ -509,3 +509,5 @@ footer .dvr > * { backdrop-filter: blur(6px); }
 #boot .b-steps li { color: #555; }
 #boot .b-steps li.ok { color: #9a9a9a; }
 #boot .b-steps li.ok .v { color: #fff; }
+#boot #b-globe { opacity: .55; }
+#boot .b-inner { background: radial-gradient(closest-side, rgba(0,0,0,.85), rgba(0,0,0,0)); }
