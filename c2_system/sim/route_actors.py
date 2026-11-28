@@ -220,7 +220,23 @@ def route_actor(fid, a):
         clean.pop()
     if clean[0] in chainset: clean.pop(0)
     if clean[-1] in chainset: clean.pop()
-    off = sum(km(p, q) for p, q in zip(clean, clean[1:]) if p in chainset or q in chainset)
+    # an off-road run between two points on the network: cut it to the straight line when that is shorter
+    out, k, cut = [clean[0]], 1, 0.0
+    while k < len(clean):
+        if clean[k] in chainset:
+            j = k
+            while j < len(clean) and clean[j] in chainset:
+                j += 1
+            if j < len(clean):
+                run = [out[-1]] + clean[k:j + 1]
+                if km(run[0], run[-1]) < 0.8 * sum(km(p, q) for p, q in zip(run, run[1:])):
+                    cut += km(run[0], run[-1]); out.append(clean[j]); k = j + 1
+                    continue
+            out += clean[k:j]; k = j
+        else:
+            out.append(clean[k]); k += 1
+    clean = out
+    off = cut + sum(km(p, q) for p, q in zip(clean, clean[1:]) if p in chainset or q in chainset)
     breaches = [off]
     route = lead + [list(p) for p in simplify(clean)]
     L = sum(km(p, q) for p, q in zip(route, route[1:]))

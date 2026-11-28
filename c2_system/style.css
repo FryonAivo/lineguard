@@ -684,7 +684,6 @@ body:not(.is3d) .btnfollow { display: none; }
 }
 
 /* APP-6 symbols: no extra outline, a soft shadow so they read on imagery; legend keeps them small */
-.sym.app6 svg { filter: drop-shadow(0 0 2px rgba(0,0,0,.85)); }
 .legend svg { max-height: 18px; width: auto; }
 .bft svg { filter: drop-shadow(0 0 2px rgba(0,0,0,.85)); }
 

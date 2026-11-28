@@ -171,32 +171,10 @@
     const lines = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap, SRTM, © OpenTopoMap', maxZoom: 18, maxNativeZoom: 17, className: 'base-lines' });
     return L.layerGroup([shade, lines]);
   };
-  // NATO APP-6 / MIL-STD-2525 symbols (milsymbol, bundled in vendor/): blue rectangle = friendly ground,
-  // dome = friendly air, red diamond = hostile, yellow quatrefoil = unknown; the icon inside gives the type.
-  // Post state shows as the frame fill (amber jammed, red no lock, violet spoofed). Falls back to the
-  // simple shapes above if the library is missing. Sizes scale by APP6_K so the symbols stay readable.
-  // ?icons=geo or ?icons=line switch to the two alternative sets for comparison
-  const ICONS = new URLSearchParams(location.search).get('icons') || 'line'; // default: line icons
-  const APP6 = !!window.ms && ICONS === 'app6', APP6_K = APP6 ? 1.5 : ICONS === 'line' || ICONS === 'geo' ? 1.3 : 1;
-  const SQUARE = ICONS === 'line' || ICONS === 'geo'; // these sets are drawn in square boxes
-  if (ICONS === 'geo') {
-    // option 2: plain geometry. Circle = our sensor, square = our unit, triangle = air, diamond = hostile, hexagon = unknown;
-    // state is the fill colour, a one- or two-letter code says the type
-    const g = (shape, code, fill, stroke, w, h, dash) => {
-      const S = { circle: '<circle cx="12" cy="12" r="10"/>', square: '<rect x="2.5" y="2.5" width="19" height="19" rx="2"/>', tri: '<path d="M12 2 L22 21 H2 Z"/>',
-        diamond: '<path d="M12 1.5 L22.5 12 L12 22.5 L1.5 12 Z"/>', hex: '<path d="M7 2.5 H17 L22 12 L17 21.5 H7 L2 12 Z"/>' }[shape];
-      return `<svg width="${Math.max(w, h) * 1.3}" height="${Math.max(w, h) * 1.3}" viewBox="0 0 24 24"><g fill="${fill}" stroke="${stroke}" stroke-width="1.6"${dash ? ' stroke-dasharray="3 2"' : ''}>${S}</g><text x="12" y="${shape === 'tri' ? 17.5 : 15.6}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-weight="700" font-size="${code.length > 1 ? 8.5 : 10}" fill="${fill === '#e8edf1' ? '#0b1015' : '#fff'}">${code}</text></svg>`;
-    };
-    const st = (f) => (!f || f === 'none' || /^rgba\(0, ?0, ?0/.test(f) ? '#2e7dd1' : f);
-    Object.assign(SYM, {
-      post: (s_, fill, w = 16, h = 11) => g('circle', 'S', st(fill), '#fff', w, w),
-      patrol: (s_, f, dashed) => g('square', 'BP', dashed ? '#59626a' : '#2e7dd1', '#fff', 20, 20, dashed),
-      uav: () => g('tri', 'U', '#2e7dd1', '#fff', 20, 20), base: () => g('square', 'B', '#e8edf1', '#2e7dd1', 20, 20),
-      hvehicle: (s_, f, s = 18) => g('diamond', 'V', '#d93b30', '#fff', s, s), hboat: (s_, f, s = 18) => g('diamond', 'B', '#d93b30', '#fff', s, s),
-      unknown: (s_, f, s = 18) => g('hex', 'J', '#e0b400', '#fff', s, s), sat: () => g('tri', 'SAT', '#2e7dd1', '#fff', 22, 22),
-    });
-  } else if (ICONS === 'line') {
-    // option 3: line icons on dark rounded chips; the chip border carries the affiliation/state colour
+  // Line icons (the only set): the icon stroke carries affiliation and state (blue own, red hostile,
+  // yellow unknown; posts: amber jammed, red no lock, violet spoofed); a thin dark outline keeps it readable.
+  const APP6 = false, APP6_K = 1.3, SQUARE = true;
+  {
     const P = {
       antenna: '<path d="M12 21V11"/><circle cx="12" cy="9" r="2"/><path d="M8.5 5.5a5 5 0 0 0 0 7M15.5 5.5a5 5 0 0 1 0 7M6 3a8.5 8.5 0 0 0 0 12M18 3a8.5 8.5 0 0 1 0 12"/>',
       shield: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10c-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2l4-4"/>',
@@ -215,21 +193,6 @@
       uav: () => chip('drone', '#4aa3ff', 20, 20), base: () => chip('hangar', '#4aa3ff', 20, 20),
       hvehicle: (s_, f, s = 18) => chip('car', '#ff4d40', s, s), hboat: (s_, f, s = 18) => chip('boat', '#ff4d40', s, s),
       unknown: (s_, f, s = 18) => chip('radio', '#e0b400', s, s), sat: () => chip('sat', '#4aa3ff', 22, 22),
-    });
-  }
-  if (APP6) {
-    const draw = (sidc, w, h, opt = {}) => new window.ms.Symbol(sidc, { size: 30, ...opt }).asSVG()
-      .replace(/<svg([^>]*?) width="[^"]*" height="[^"]*"/, `<svg$1 width="${w * APP6_K}" height="${h * APP6_K}" preserveAspectRatio="xMidYMid meet"`);
-    const okFill = (f) => (f && f !== 'none' && !/^rgba\(0, ?0, ?0/.test(f) ? { fillColor: f } : {});
-    Object.assign(SYM, {
-      post: (stroke, fill, w = 16, h = 11) => draw('SFGPUUMSE------', w, h, okFill(fill)),
-      patrol: (stroke, fill, dashed) => draw(dashed ? 'SFGAUULC-------' : 'SFGPUULC-------', 20, 16, dashed ? { fillColor: '#8a9299' } : {}),
-      uav: (stroke, fill) => draw('SFAPMFQ--------', 20, 14),
-      base: (stroke, fill) => draw('SFGPIBA--------', 20, 14),
-      hvehicle: (stroke, fill, s = 18) => draw('SHGPEV---------', s, s * 22 / 18),
-      hboat: (stroke, fill, s = 18) => draw('SHSPXR---------', s, s),
-      unknown: (stroke, fill, s = 18) => draw('SUGPUUMSE------', s, s),
-      sat: (stroke) => draw('SFPPS----------', 22, 14),
     });
   }
   const symIcon = (svg, w, h, label, below) => { if (SQUARE) w = h = Math.max(w, h); return L.divIcon({ className: '', html: `<div class="sym${APP6 ? ' app6' : ''}">${svg}${label ? `<span class="lbl${below ? ' below' : ''}">${label}</span>` : ''}</div>`, iconSize: [w * APP6_K, h * APP6_K], iconAnchor: [w * APP6_K / 2, h * APP6_K / 2] }); };
@@ -515,7 +478,7 @@
     const d = L.DomUtil.create('div', 'legend');
     L.DomEvent.disableClickPropagation(d);
     let open = true; try { open = localStorage.getItem('lg-legend') !== 'closed'; } catch (e) { /* storage blocked */ }
-    d.innerHTML = `<details ${open ? 'open' : ''}><summary>Legend</summary>
+    d.innerHTML = `<details ${open ? 'open' : ''}><summary>Legend</summary><div class="grp muted">Icon colour = affiliation / state</div>
       <div class="grp"><span>${SYM.post(C.friend, POST_FILL.ok)}Post OK</span><span>${SYM.post(C.friend, POST_FILL.jam)}Jammed</span><span>${SYM.post(C.friend, POST_FILL.nolock)}No lock</span><span>${SYM.post(C.friend, POST_FILL.spoof)}Spoofed</span></div>
       <div class="grp"><span>${SYM.patrol(C.friend, 'none')}Friendly patrol</span><span>${SYM.patrol(C.muted, 'none', true)}Silent friendly</span><span>${SYM.femitter(C.friend)}Own emitter</span></div>
       <div class="grp"><span>${SYM.uav(C.friend, 'none')}UAV</span><span>${SYM.base(C.friend, 'none')}UAV base</span><span>${SYM.intercept('#fff')}Intercept</span><span>${SYM.sat(C.friend)}VHR satellite</span></div>
@@ -807,10 +770,8 @@
     const t1d = t1Real.features.length ? t1Real.features[0].properties.time.slice(0, 10) : null;
     const t1age = t1d ? Math.round((day0 - Date.parse(t1d)) / 864e5) : null;
     el.innerHTML = `<dl class="passkv brief">
-        <dt>Backdrop</dt><dd>Sentinel-2 mosaic, 2021 (10 m)</dd>
-        ${t1d ? `<dt>Change layer</dt><dd>S2 of ${t1d} · ${t1age} days old</dd>` : ''}
-        <dt>Newest radar</dt><dd>${s1 ? `${fmt(s1.ms)} · ${ago(s1.ms)} ${DAY0_LABEL}` : '—'}</dd>
-        <dt>Newest clear optical</dt><dd>${s2c ? `${fmt(s2c.ms)} · ${ago(s2c.ms)} ${DAY0_LABEL}` : 'none in 60 days'}</dd>
+        <dt>Backdrop taken</dt><dd>Summer 2021 (Sentinel-2 cloudless mosaic, 10 m)</dd>
+        <dt>You are seeing</dt><dd>Terrain as of 2021${t1d ? `; yellow/green marks = forest change detected in S2 of ${t1d} (${t1age} d old)` : ''}. Tonight is in no image yet.</dd>
       </dl>
       <details class="why"><summary>All passes</summary>
       <dl class="passkv">
@@ -2033,8 +1994,7 @@
   const scrub = document.getElementById('scrub');
   const playBtn = document.getElementById('play');
   const speedSel = document.getElementById('speed');
-  try { const v = localStorage.getItem('lg-speed'); if (v && [...speedSel.options].some((o) => o.value === v)) speedSel.value = v; } catch (e) { /* ignore */ }
-  speedSel.addEventListener('change', () => { try { localStorage.setItem('lg-speed', speedSel.value); } catch (e) { /* ignore */ } });
+  speedSel.value = '1'; // every demo opens at 1× real time
   scrub.max = frames.length - 1;
   const tEnd = Date.parse(frames[frames.length - 1].t);
   document.getElementById('ticks').innerHTML = events
@@ -2319,10 +2279,13 @@
     setAside(shown);
   }
   await breathe();
-  // Demo start: the recording opens live, 45 s before the first real alert, and plays in
+  // Demo start: the recording opens live, 8 s before the first WATCH (or first alert), and plays in
   // real time, so the first threat appears straight away. Everything earlier is still in the recording.
   const firstThreat = ALERTS.filter((a) => !a.field && a.status === 'active' && SEV_RANK[a.sev] >= 2).reduce((m, a) => Math.min(m, a.ms), Infinity);
-  const DEMO_START = Number.isFinite(firstThreat) ? Math.max(t0, firstThreat - 45e3) : t0;
+  // first moment the fusion itself raises a cell to WATCH (posts corroborate a jammer): the threat panel changes
+  const firstWatch = frames.find((f) => f.cells && Object.values(f.cells).some((c) => c[1] !== 'NONE'));
+  const firstHot = firstWatch ? Date.parse(firstWatch.t) : firstThreat;
+  const DEMO_START = Number.isFinite(firstHot) ? Math.max(t0, firstHot - 8e3) : t0;
   const i0 = Math.floor((DEMO_START - t0) / stepMs);
   simMs = t0 + i0 * stepMs; liveMs = simMs;
   show(i0, false);

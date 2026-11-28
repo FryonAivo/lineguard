@@ -721,7 +721,7 @@
         ]
       ],
       "speed_drawn_kmh": 20,
-      "route_note": "Routed over OpenStreetMap ways (smuggler profile: prefers forest tracks and minor roads); 0.4 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
+      "route_note": "Routed over OpenStreetMap ways and Sentinel-2 detected tracks (smuggler profile: prefers forest tracks and minor roads); 0.4 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
     },
     {
       "id": "A2",

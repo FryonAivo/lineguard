@@ -288,18 +288,6 @@
           42.01757
         ],
         [
-          27.71288,
-          42.01675
-        ],
-        [
-          27.71256,
-          42.01763
-        ],
-        [
-          27.70964,
-          42.02262
-        ],
-        [
           27.71041,
           42.02337
         ],
@@ -448,18 +436,6 @@
           42.04093
         ],
         [
-          27.70234,
-          42.0417
-        ],
-        [
-          27.70227,
-          42.04145
-        ],
-        [
-          27.70231,
-          42.04171
-        ],
-        [
           27.70159,
           42.04188
         ]
@@ -504,7 +480,7 @@
     {
       "id": "A1",
       "label": "Smuggling vehicle (main event)",
-      "speed_kmh": 33.1,
+      "speed_kmh": 32.2,
       "depart": "21:40",
       "route": [
         [
@@ -1036,18 +1012,6 @@
           42.01757
         ],
         [
-          27.71288,
-          42.01675
-        ],
-        [
-          27.71256,
-          42.01763
-        ],
-        [
-          27.70964,
-          42.02262
-        ],
-        [
           27.71041,
           42.02337
         ],
@@ -1196,18 +1160,6 @@
           42.04093
         ],
         [
-          27.70234,
-          42.0417
-        ],
-        [
-          27.70227,
-          42.04145
-        ],
-        [
-          27.70231,
-          42.04171
-        ],
-        [
           27.70159,
           42.04188
         ]
@@ -1269,7 +1221,7 @@
         ]
       ],
       "speed_drawn_kmh": 20,
-      "route_note": "Routed over OpenStreetMap ways (smuggler profile: prefers forest tracks and minor roads); 3.2 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
+      "route_note": "Routed over OpenStreetMap ways and Sentinel-2 detected tracks (smuggler profile: prefers forest tracks and minor roads); 2.5 km off-road where no way connects (e.g. the border fence). (c) OpenStreetMap contributors."
     },
     {
       "id": "A2",
