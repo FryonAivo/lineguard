@@ -280,6 +280,10 @@
   const view3d = L.control({ position: 'topright' });
   view3d.onAdd = () => { const b = L.DomUtil.create('button', 'btn3d'); b.textContent = '3D'; b.title = 'Toggle 3D terrain view'; L.DomEvent.disableClickPropagation(b); b.onclick = () => toggle3d(); return b; };
   view3d.addTo(map);
+  let FOLLOW = false;
+  const followCtl = L.control({ position: 'topright' });
+  followCtl.onAdd = () => { const b = L.DomUtil.create('button', 'btnfollow'); b.textContent = 'FOLLOW'; b.title = 'Camera follows the UAV (3D)'; L.DomEvent.disableClickPropagation(b); b.onclick = () => { FOLLOW = !FOLLOW; b.classList.toggle('on', FOLLOW); if (FOLLOW && m3) m3.easeTo({ zoom: Math.max(m3.getZoom(), 13.2), pitch: 72, duration: 600 }); }; return b; };
+  followCtl.addTo(map);
   // The 3D canvas lives inside the Leaflet container, above the panes and below the controls,
   // so the same buttons work in both views; its events must not reach Leaflet.
   const map3dEl = document.getElementById('map3d');
@@ -932,16 +936,73 @@
     updateSens(f);
 
     droneTask = tkd ? tkd.d : null;
-    renderDrone(u);
+    renderDrone(u, nowMs);
   }
   let droneTask = null;
-  function renderDrone(u) {
+  // Flight model for display. The simulator gives the UAV's track position every 30 s; this adds how a real
+  // multirotor flies it: vertical take-off and climb to the assumed 300 m, transit, a slow ~300 m orbit
+  // around the target while auto-tracking (cameras stare at the target from a circle), and a descent and
+  // landing on return. Deterministic in time, so replay and the trail match. Orbit and climb are assumptions.
+  const ORBIT_M = 300, ORBIT_S = 90, CLIMB_S = 90, LAND_KM = 1.5;
+  const offM = ([lon, lat], dx, dy) => [lon + dx / (111320 * Math.cos(lat * Math.PI / 180)), lat + dy / 111320];
+  function flightPos(u, ms) {
+    const d = droneTask; if (!u || !d) return null;
+    const ready = Date.parse(d.created) + d.drone.launch_min * 6e4;
+    let pos = u.pos, alt = 1, mode = 'transit';
+    if (u.landed) { alt = 0; mode = 'landed'; }
+    else if (u.rtb) {
+      const k = kmBetween(d.drone.base, u.pos) / LAND_KM;
+      alt = Math.max(0, Math.min(1, k)); mode = k < 1 ? 'landing' : 'return';
+    } else if (u.phase === 'launching' || ms < ready + CLIMB_S * 1e3) {
+      alt = Math.max(0, Math.min(1, (ms - (ready - 15e3)) / (CLIMB_S * 1e3)));
+      mode = alt <= 0 ? 'on pad' : 'climb';
+    } else if (u.acquired && u.lock) {
+      const a = (ms / 1000) * 2 * Math.PI / ORBIT_S;
+      pos = offM(u.pos, ORBIT_M * Math.sin(a), ORBIT_M * Math.cos(a)); mode = 'orbit';
+    } else if ((u.phase || '').startsWith('search')) mode = 'search';
+    else if (u.acquired) mode = 'reacquire';
+    return { pos, alt, mode };
+  }
+  // attitude from motion: heading follows the velocity, nose pitches down with speed, banks into turns
+  const FLT = { pos: null, ms: 0, hdg: 0, pitch: 0, bank: 0 };
+  function flightState(u, ms) {
+    const fp = flightPos(u, ms); if (!fp) return null;
+    if (FLT.pos && ms > FLT.ms) {
+      const dt = (ms - FLT.ms) / 1000, lat = fp.pos[1];
+      const dx = (fp.pos[0] - FLT.pos[0]) * 111320 * Math.cos(lat * Math.PI / 180), dy = (fp.pos[1] - FLT.pos[1]) * 111320;
+      const v = Math.hypot(dx, dy) / dt;
+      if (v > 0.5) {
+        const want = Math.atan2(dx, dy), dh = Math.atan2(Math.sin(want - FLT.hdg), Math.cos(want - FLT.hdg));
+        const step = Math.max(-1, Math.min(1, dh)) * Math.min(1, dt * 1.5);
+        FLT.hdg += step;
+        FLT.bank += (Math.max(-1, Math.min(1, (step / Math.max(dt, 1e-3)) * 2.5)) - FLT.bank) * Math.min(1, dt * 2);
+      } else FLT.bank *= 0.9;
+      FLT.pitch += (Math.min(1, v / 25) - FLT.pitch) * Math.min(1, dt * 2);
+    } else if (FLT.pos && ms < FLT.ms) { FLT.bank = 0; } // seeked backwards
+    FLT.pos = fp.pos; FLT.ms = ms;
+    return { ...fp, hdg: FLT.hdg, pitch: fp.alt > 0 ? FLT.pitch : 0, bank: fp.alt > 0 ? FLT.bank : 0 };
+  }
+  // trail: where the UAV has been, sampled from the recorded steps (and the same flight model)
+  function flightTrail(ms) {
+    if (!droneTask) return [];
+    const i = Math.max(0, Math.min(frames.length - 1, Math.floor((ms - t0) / stepMs))), out = [];
+    for (let k = Math.max(0, i - 90); k <= i; k++) {
+      const u = frames[k].uav; if (!u) continue;
+      const m = Date.parse(frames[k].t); const fp = flightPos(u, m); if (fp) out.push(fp);
+      if (k < i) for (const q of [0.33, 0.66]) { const u2 = frames[k + 1].uav; if (u2 && fp) { const m2 = m + q * stepMs, f2 = flightPos({ ...u, pos: [u.pos[0] + (u2.pos[0] - u.pos[0]) * q, u.pos[1] + (u2.pos[1] - u.pos[1]) * q] }, m2); if (f2) out.push(f2); } }
+    }
+    return out;
+  }
+  function renderDrone(u, ms) {
     // UAVs (positions come from the simulator)
     droneLayer.clearLayers();
     if (droneTask && u) {
       const d = droneTask;
       const base = L.latLng(d.drone.base[1], d.drone.base[0]);
-      const pos = L.latLng(u.pos[1], u.pos[0]);
+      const fp = flightPos(u, ms ?? Date.parse(frames[cur]?.t || frames[0].t)) || { pos: u.pos, mode: 'transit' };
+      const pos = L.latLng(fp.pos[1], fp.pos[0]);
+      const trail = flightTrail(ms ?? Date.parse(frames[cur]?.t || frames[0].t)).filter((q) => q.alt > 0).map((q) => [q.pos[1], q.pos[0]]);
+      if (trail.length > 1) L.polyline([...trail, pos], { color: '#ffffff', weight: 1.6, opacity: 0.55, interactive: false }).addTo(droneLayer);
       if (!FSITE) L.marker(base, { icon: baseIcon }).bindTooltip(`UAV base: ${d.drone.base_name} (assumed)`).addTo(droneLayer);
       const R = uavRange(d.drone);
       L.circle(base, { radius: R.radius * 1000, color: '#ffffff', weight: 1.2, opacity: 0.45, dashArray: '2 6', fill: false }).bindTooltip(`UAV operating radius ~${Math.round(R.radius)} km (assumed: ${R.e} min endurance at ${d.drone.cruise_kmh} km/h, out and back, ${R.r}% reserve)`, { sticky: true }).addTo(droneLayer);
@@ -953,7 +1014,7 @@
       }
       const col = C.friend;
       if (!u.rtb) L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
-      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.sensor ? `<br>Sensor: ${u.sensor_why}` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
+      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase} · flight: ${fp.mode}${u.sensor ? `<br>Sensor: ${u.sensor_why}` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
     }
   }
 
@@ -1284,7 +1345,7 @@
   }
 
   // UAV sensor view: live view from the UAV, by sensor (auto = what the system picked)
-  let sm, sensSel = 'auto', sensOpen = false, sensFrame = null, lidarKey = '';
+  let sm, sensSel = 'cam3d', sensOpen = false, sensFrame = null, lidarKey = '';
   const SENS_LABEL = { eo: 'EO DAY CAMERA', thermal: 'THERMAL IR', lidar: 'LIDAR' };
   document.querySelectorAll('#senstabs button').forEach((b) => b.addEventListener('click', () => { sensSel = b.dataset.s; lidarKey = ''; if (sensFrame) updateSens(sensFrame); }));
   function openT3() {
@@ -1295,7 +1356,7 @@
       sm.on('zoomend', () => { sizeMarks(); lidarKey = ''; if (sensFrame) updateSens(sensFrame); });
       L.tileLayer(ESRI, { attribution: 'Esri World Imagery (stand-in for the UAV camera)', maxZoom: 19, maxNativeZoom: 18 }).addTo(sm);
     }
-    setTimeout(() => { sm.invalidateSize(); if (sensFrame) updateSens(sensFrame, true); }, 50);
+    setTimeout(() => { sm.invalidateSize(); if (cam) cam.resize(); if (sensFrame) updateSens(sensFrame, true); }, 50);
   }
   // Everything in the sensor view is sized in metres on the ground, so the target, lock box and
   // imagery scale together at every zoom level and in every mode.
@@ -1339,8 +1400,68 @@
       g.strokeRect(W / 2 - BOX_M[0] * k / 2, H / 2 - BOX_M[1] * k / 2, BOX_M[0] * k, BOX_M[1] * k);
     }
   }
+  // ---- Live 3D camera: the gimbal camera's view, rendered on Copernicus DEM terrain from the UAV's
+  // simulated position and altitude. Where it looks depends on the flight phase: ahead while climbing and in
+  // transit, panning while searching, locked on the vehicle while orbiting it, down at the pad when landing.
+  let cam = null, camReady = false, camMk = null, camHdg = null;
+  function initCam() {
+    if (cam || !window.maplibregl) return;
+    const b = map.options.maxBounds;
+    cam = new maplibregl.Map({
+      container: 'senscam', interactive: false, attributionControl: { compact: true }, fadeDuration: 0, maxPitch: 85,
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), center: map.getCenter(), zoom: 14, pitch: 60,
+      style: { version: 8, sources: {
+        img: { type: 'raster', tiles: [ESRI], tileSize: 256, maxzoom: 18, attribution: 'Esri World Imagery (stand-in for the camera)' },
+        dem: { type: 'raster-dem', tiles: [new URL('data/dem/{z}/{x}/{y}.png', location.href).href.replace(/%7B/g, '{').replace(/%7D/g, '}')], encoding: 'terrarium', tileSize: 256, minzoom: 8, maxzoom: 11, bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], attribution: 'Copernicus DEM GLO-30' },
+      }, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0b0f12' } }, { id: 'img', type: 'raster', source: 'img' }], terrain: { source: 'dem', exaggeration: 1 }, sky: {} },
+    });
+    cam.on('load', () => { camReady = true; if (sensFrame) updateCam(sensFrame); });
+    cam.once('idle', () => document.querySelector('#senscam .maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
+    const el = document.createElement('div'); el.className = 'camhot';
+    camMk = new maplibregl.Marker({ element: el }).setLngLat(map.getCenter()).addTo(cam);
+  }
+  const fwd = ([lon, lat], hdg, m) => offM([lon, lat], m * Math.sin(hdg), m * Math.cos(hdg));
+  function updateCam(f) {
+    if (!cam || !camReady || sensSel !== 'cam3d') return;
+    const u = f.uav, ms = f.ms ?? Date.parse(f.t), fp = u && flightPos(u, ms), d = droneTask;
+    const hud = document.getElementById('senshud');
+    if (!fp || !d) { hud.textContent = 'No UAV tasked yet'; return; }
+    const tgt = f.track ? f.track.pos : u.intercept || u.pos;
+    // heading: toward where the UAV is going (eased), so the view turns like the airframe
+    const aim = fp.mode === 'orbit' || fp.mode === 'reacquire' ? tgt : fp.mode === 'return' || fp.mode === 'landing' ? d.drone.base : (u.intercept || tgt);
+    const want = Math.atan2((aim[0] - fp.pos[0]) * Math.cos(fp.pos[1] * Math.PI / 180), aim[1] - fp.pos[1]);
+    camHdg = camHdg == null ? want : camHdg + Math.atan2(Math.sin(want - camHdg), Math.cos(want - camHdg)) * 0.12;
+    const ground = (ll) => (cam.queryTerrainElevation ? cam.queryTerrainElevation(ll) || 0 : 0);
+    let alt = UAV_AGL * fp.alt, look, lookAlt = 0, status;
+    if (fp.mode === 'on pad' || fp.mode === 'landed') { alt = 25; look = fwd(fp.pos, camHdg, 400); status = fp.mode === 'landed' ? 'ON PAD · CHARGING' : 'ON PAD · PRE-FLIGHT'; }
+    else if (fp.mode === 'climb') { look = fwd(fp.pos, camHdg, 2500); lookAlt = alt * 0.6; status = `CLIMBING · ${Math.round(alt)} m`; }
+    else if (fp.mode === 'search') { const sw = Math.sin(ms / 4000) * 0.7; look = fwd(fp.pos, camHdg + sw, 900); status = 'SEARCHING · GIMBAL SWEEP'; }
+    else if (fp.mode === 'orbit') { look = tgt; status = 'TARGET LOCKED · ORBIT ~300 m'; }
+    else if (fp.mode === 'reacquire') { look = tgt; status = 'LOCK LOST · REACQUIRING'; }
+    else if (fp.mode === 'landing') { look = d.drone.base; status = `LANDING · ${Math.round(alt)} m`; }
+    else { look = fwd(fp.pos, camHdg, 1400); status = fp.mode === 'return' ? 'RETURNING TO BASE' : 'TRANSIT TO INTERCEPT'; }
+    const g0 = ground({ lng: fp.pos[0], lat: fp.pos[1] }), g1 = ground({ lng: look[0], lat: look[1] });
+    try {
+      const o = cam.calculateCameraOptionsFromTo(new maplibregl.LngLat(fp.pos[0], fp.pos[1]), g0 + Math.max(15, alt), new maplibregl.LngLat(look[0], look[1]), g1 + lookAlt);
+      cam.jumpTo(o);
+    } catch (e) { cam.jumpTo({ center: look, bearing: camHdg * 180 / Math.PI, pitch: 65, zoom: 15 }); }
+    const sees = fp.mode === 'orbit';
+    camMk.setLngLat(tgt); camMk.getElement().style.display = f.track ? '' : 'none';
+    const night = u.sensor !== 'eo';
+    const wrap = document.getElementById('senswrap');
+    wrap.className = `cam3d ${night ? 'thermal' : 'eo'}${sees ? ' lock' : ''}`;
+    const hdgDeg = Math.round(((camHdg * 180 / Math.PI) + 360) % 360);
+    hud.innerHTML = `<b>LIVE 3D · ${night ? 'THERMAL IR' : 'EO'}</b> · ${status} · ALT ${Math.round(alt)} m AGL · HDG ${String(hdgDeg).padStart(3, '0')}° · GNSS ${u.gnss === 'DENIED' ? 'DENIED (VIO)' : 'OK'} · ${hhmm(f.t)}`;
+    document.getElementById('sensauto').textContent = '';
+    document.getElementById('sensnote').textContent = 'Simulated camera: the view is rendered from the UAV\'s simulated position and altitude over Copernicus DEM terrain with Esri imagery (filtered to look thermal at night). The orbit, climb and gimbal motion are assumptions, not a capture.';
+  }
   function updateSens(f, recenter) {
     sensFrame = f;
+    if (sensOpen && sensSel === 'cam3d') {
+      document.querySelectorAll('#senstabs button').forEach((b) => b.classList.toggle('on', b.dataset.s === sensSel));
+      if (!cam) { document.getElementById('senswrap').className = 'cam3d'; document.getElementById('senshud').textContent = 'Starting 3D camera…'; loadML().then(() => { initCam(); }); return; }
+      return updateCam(f);
+    }
     if (!sensOpen || !sm) return;
     const u = f.uav, tr = f.track;
     const wrap = document.getElementById('senswrap'), hud = document.getElementById('senshud'), note = document.getElementById('sensnote');
@@ -1441,6 +1562,8 @@
       m3.addLayer({ id: 'uavmast', type: 'fill-extrusion', source: 'uavmast', paint: { 'fill-extrusion-color': C.friend, 'fill-extrusion-base': 0, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.6 } });
       // sensor footprint on the ground under the drone, then the quadcopter itself (body, arms, rotors, nose)
       m3.addLayer({ id: 'uavfoot', type: 'fill', source: 'uavfoot', paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'o'] } });
+      m3.once('idle', () => document.querySelector('#map3d .maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')); // keep attribution collapsed
+      m3.on('dragstart', () => { FOLLOW = false; document.querySelector('.btnfollow')?.classList.remove('on'); });
       m3.addLayer({ id: 'uavbody', type: 'fill-extrusion', source: 'uavbody', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.82 } });
       m3ready = true;
       sync3dImagery();
@@ -1461,10 +1584,13 @@
   // centre body, four arms in an X, four rotor discs with spinning blades, a nose pointing along the heading.
   let uavPrev = null, uavHdg = 0;
   const QC = 35; // visual scale factor (exaggerated, like the 1.8x altitude)
-  function quadcopter(u, base) {
-    const [lon, lat] = u.pos;
-    if (uavPrev) { const dx = (lon - uavPrev[0]) * Math.cos(lat * Math.PI / 180), dy = lat - uavPrev[1]; if (Math.hypot(dx, dy) > 1e-7) { const tgt = Math.atan2(dx, dy), d = Math.atan2(Math.sin(tgt - uavHdg), Math.cos(tgt - uavHdg)); uavHdg += d * 0.2; } } // eased heading
-    uavPrev = [lon, lat];
+  function quadcopter(u, base, fs) {
+    const [lon, lat] = fs ? fs.pos : u.pos;
+    if (fs) uavHdg = fs.hdg;
+    else { if (uavPrev) { const dx = (lon - uavPrev[0]) * Math.cos(lat * Math.PI / 180), dy = lat - uavPrev[1]; if (Math.hypot(dx, dy) > 1e-7) { const tgt = Math.atan2(dx, dy), d = Math.atan2(Math.sin(tgt - uavHdg), Math.cos(tgt - uavHdg)); uavHdg += d * 0.2; } } uavPrev = [lon, lat]; }
+    // attitude: rotor tips rise and fall with pitch (nose down when fast) and bank (into the turn), in metres
+    const pitch = fs ? fs.pitch : 0, bank = fs ? fs.bank : 0, spinning = !fs || fs.alt > 0;
+    const tilt = (ex, ey) => (-pitch * ey + bank * ex) / 5.2 * 45;
     const mx = 1 / (111320 * Math.cos(lat * Math.PI / 180)), my = 1 / 111320;
     const P = (x, y) => { const c = Math.cos(uavHdg), s_ = Math.sin(uavHdg); return [lon + (x * c + y * s_) * QC * mx, lat + (-x * s_ + y * c) * QC * my]; }; // x right, y forward (metres before scale)
     const poly = (pts, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[...pts.map(([x, y]) => P(x, y)), P(pts[0][0], pts[0][1])]] } });
@@ -1474,10 +1600,13 @@
     const A = 5.2, w = 0.45; // arm length and half-width (m, before scale)
     [45, 135, 225, 315].forEach((deg) => {
       const r = (deg * Math.PI) / 180, ex = A * Math.sin(r), ey = A * Math.cos(r), nx = w * Math.cos(r), ny = -w * Math.sin(r);
-      out.push(poly([[-nx, -ny], [ex - nx, ey - ny], [ex + nx, ey + ny], [nx, ny]], { c: dark, b: base + 6, h: base + 14 }));
-      out.push(poly(circ(ex, ey, 2.3), { c: col, b: base + 14, h: base + 16 })); // rotor disc
-      const spin = (performance.now() / 60 + deg) % 360 * Math.PI / 180; // blades
-      out.push(poly([[ex + 2.2 * Math.cos(spin) - .2 * Math.sin(spin), ey + 2.2 * Math.sin(spin) + .2 * Math.cos(spin)], [ex - 2.2 * Math.cos(spin) - .2 * Math.sin(spin), ey - 2.2 * Math.sin(spin) + .2 * Math.cos(spin)], [ex - 2.2 * Math.cos(spin) + .2 * Math.sin(spin), ey - 2.2 * Math.sin(spin) - .2 * Math.cos(spin)], [ex + 2.2 * Math.cos(spin) + .2 * Math.sin(spin), ey + 2.2 * Math.sin(spin) - .2 * Math.cos(spin)]], { c: '#ffffff', b: base + 16, h: base + 17 }));
+      const tz = tilt(ex, ey), tm = tz / 2;
+      out.push(poly([[-nx, -ny], [ex / 2 - nx, ey / 2 - ny], [ex / 2 + nx, ey / 2 + ny], [nx, ny]], { c: dark, b: base + 6 + tm / 2, h: base + 14 + tm / 2 }));
+      out.push(poly([[ex / 2 - nx, ey / 2 - ny], [ex - nx, ey - ny], [ex + nx, ey + ny], [ex / 2 + nx, ey / 2 + ny]], { c: dark, b: base + 6 + tm * 1.5, h: base + 14 + tm * 1.5 }));
+      out.push(poly(circ(ex, ey, 2.3), { c: col, b: base + 14 + tz, h: base + 16 + tz })); // rotor disc
+      const spin = spinning ? (performance.now() / 60 + deg) % 360 * Math.PI / 180 : deg * Math.PI / 180; // blades
+      const bz = tz;
+      out.push(poly([[ex + 2.2 * Math.cos(spin) - .2 * Math.sin(spin), ey + 2.2 * Math.sin(spin) + .2 * Math.cos(spin)], [ex - 2.2 * Math.cos(spin) - .2 * Math.sin(spin), ey - 2.2 * Math.sin(spin) + .2 * Math.cos(spin)], [ex - 2.2 * Math.cos(spin) + .2 * Math.sin(spin), ey - 2.2 * Math.sin(spin) - .2 * Math.cos(spin)], [ex + 2.2 * Math.cos(spin) + .2 * Math.sin(spin), ey + 2.2 * Math.sin(spin) - .2 * Math.cos(spin)]], { c: '#ffffff', b: base + 16 + bz, h: base + 17 + bz }));
     });
     out.push(poly(circ(0, 0, 1.9, 8), { c: col, b: base, h: base + 18 })); // body
     out.push(poly([[-0.8, 1.6], [0, 3.6], [0.8, 1.6]], { c: '#ffffff', b: base + 8, h: base + 18 })); // nose / heading
@@ -1567,12 +1696,22 @@
     if (what === 'all') mirror3d('s');
     if (what !== 'motion') mirror3d('c');
     mirror3d('v');
-    const flying = f.uav && f.uav.phase !== 'launching' && !f.uav.landed && map.hasLayer(droneLayer);
+    const ms = f.ms ?? Date.parse(f.t);
+    const fs = f.uav && droneTask && map.hasLayer(droneLayer) ? flightState(f.uav, ms) : null;
     // square footprint of side m metres around a point, for the extrusions
     const sq = ([lon, lat], m, props) => { const dy = m / 2 / 111320, dx = dy / Math.cos(lat * Math.PI / 180); return { type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]]] } }; };
-    m3.getSource('uavmast').setData(fc(flying ? [sq(f.uav.pos, 18, { h: UAV_AGL * UAV_VIS })] : []));
-    m3.getSource('uavbody').setData(fc(flying ? quadcopter(f.uav, UAV_AGL * UAV_VIS) : []));
-    m3.getSource('uavfoot').setData(fc(flying ? uavFootprint(f.uav) : []));
+    const H = fs ? UAV_AGL * UAV_VIS * fs.alt : 0;
+    // trail of floating markers at the altitude flown, fading with age
+    const tr = fs ? flightTrail(ms).filter((q) => q.alt > 0) : [];
+    const crumbs = tr.slice(-80).map((q, k, arr) => sq(q.pos, 26, { c: '#ffffff', b: UAV_AGL * UAV_VIS * q.alt - 4, h: UAV_AGL * UAV_VIS * q.alt + 4, o: 0.15 + 0.6 * (k / arr.length) }));
+    m3.getSource('uavmast').setData(fc(fs && H > 20 ? [sq(fs.pos, 14, { h: H })] : []));
+    m3.getSource('uavbody').setData(fc(fs ? [...crumbs.map((c) => ({ ...c, properties: { ...c.properties, c: (() => { const v = Math.round(70 + 185 * c.properties.o).toString(16).padStart(2, '0'); return `#${v}${v}${v}`; })() } })), ...quadcopter(f.uav, H + 8, fs)] : []));
+    m3.getSource('uavfoot').setData(fc(fs && fs.alt > 0.3 && !f.uav.rtb ? uavFootprint({ ...f.uav, pos: fs.pos }) : []));
+    // follow camera: behind the UAV, looking along its heading
+    if (FOLLOW && fs) {
+      const b = (fs.hdg * 180 / Math.PI + 360) % 360, cam = m3.getBearing(), db = ((b - cam + 540) % 360) - 180;
+      m3.jumpTo({ center: fs.pos, bearing: cam + db * 0.08 });
+    }
   }
   // Look at the action: the tracked vehicle if there is one, else the latest fix, else the 2D view centre.
   const focus3d = () => {
@@ -1739,6 +1878,7 @@
     if (a.track && b.track) o.track = lerpDeep(a.track, b.track, t);
     if (a.uav && b.uav) o.uav = { ...a.uav, pos: lerpDeep(a.uav.pos, b.uav.pos, t) };
     // bearings: rotate smoothly towards the next measurement
+    o.ms = Date.parse(a.t) + t * stepMs;
     o.posts = a.posts.map((r, k) => { const q = b.posts[k]; if (r[6] == null || q[6] == null) return r; const n = r.slice(); n[6] = ANG(r[6], q[6], t); n[7] = r[7] + (q[7] - r[7]) * t; return n; });
     return o;
   }
@@ -1790,7 +1930,8 @@
 
     renderTrack(f);
     renderFriendlies(f);
-    if (partial) renderDrone(f.uav);
+    if (partial) renderDrone(f.uav, f.ms);
+    if (partial && sensOpen && sensSel === 'cam3d') { sensFrame = f; updateCam(f); }
     if (partial) update3d(f, 'motion');
   }
 
@@ -1798,6 +1939,8 @@
   const scrub = document.getElementById('scrub');
   const playBtn = document.getElementById('play');
   const speedSel = document.getElementById('speed');
+  try { const v = localStorage.getItem('lg-speed'); if (v && [...speedSel.options].some((o) => o.value === v)) speedSel.value = v; } catch (e) { /* ignore */ }
+  speedSel.addEventListener('change', () => { try { localStorage.setItem('lg-speed', speedSel.value); } catch (e) { /* ignore */ } });
   scrub.max = frames.length - 1;
   const tEnd = Date.parse(frames[frames.length - 1].t);
   document.getElementById('ticks').innerHTML = events
@@ -1834,7 +1977,8 @@
   }
   function liveTick(ts) {
     const prev = liveMs;
-    if (liveTs != null && liveMs < tEnd) liveMs = Math.min(tEnd, liveMs + (ts - liveTs) * Number(speedSel.value));
+    // the live edge is the present: it moves in real time, whatever speed a replay is watched at
+    if (liveTs != null && liveMs < tEnd) liveMs = Math.min(tEnd, liveMs + (ts - liveTs));
     if (win && atLive() && prev <= win.b && liveMs > win.b - (win.b - win.a) * 0.05) { const d = liveMs - prev; win = { a: win.a + d, b: win.b + d }; }
     liveTs = ts;
     updateDvr();

@@ -103,11 +103,13 @@
     <canvas id="tlc" aria-label="Timeline: click to seek, scroll to zoom, drag to pan" title="Click to seek · scroll to zoom · drag to pan"></canvas>
     <div id="tlhint" aria-live="polite"></div>
   </div>
-  <select id="speed" autocomplete="off" aria-label="Playback speed">
-    <option value="15">15×</option>
+  <select id="speed" autocomplete="off" aria-label="Playback speed" title="Playback speed. The live feed always runs in real time.">
+    <option value="1" selected>1× real time</option>
+    <option value="2">2×</option>
+    <option value="5">5×</option>
+    <option value="10">10×</option>
     <option value="30">30×</option>
-    <option value="60" selected>60×</option>
-    <option value="120">120×</option>
+    <option value="60">60×</option>
   </select>
   <div class="dvr">
     <button id="golive" class="livebadge" title="Jump to the live edge">● LIVE</button>
@@ -126,10 +128,10 @@
   <div class="modal-box">
     <div class="modal-head"><b>UAV sensor view</b><span class="note">Stand-in imagery, not a capture</span><button id="modal-close" aria-label="Close">✕</button></div>
     <div class="senstabs" id="senstabs">
-      <button data-s="auto">Auto</button><button data-s="eo">EO day</button><button data-s="thermal">Thermal IR</button><button data-s="lidar">LiDAR</button>
+      <button data-s="cam3d">Live 3D camera</button><button data-s="auto">Auto</button><button data-s="eo">EO day</button><button data-s="thermal">Thermal IR</button><button data-s="lidar">LiDAR</button>
       <span id="sensauto"></span>
     </div>
-    <div id="senswrap"><div id="sensmap"></div><canvas id="senslidar" width="720" height="440"></canvas><span id="sensbox"></span><span id="senshot"></span><div id="senshud"></div></div>
+    <div id="senswrap"><div id="sensmap"></div><div id="senscam"></div><canvas id="senslidar" width="720" height="440"></canvas><span id="sensbox"></span><span id="senshot"></span><div id="senshud"></div></div>
     <p class="muted" id="sensnote"></p>
   </div>
 </div>

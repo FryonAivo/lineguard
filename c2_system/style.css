@@ -651,3 +651,21 @@ body.noaside .leaflet-right { right: calc(var(--gap) + 34px) !important; }
 
 /* alerts from other fields of operations */
 .afield { font-size: 9.5px; letter-spacing: .08em; padding: 0 4px; margin-right: 2px; border: 1px solid currentColor; opacity: .8; }
+
+/* 3D follow-camera button (3D view only) */
+.btnfollow { font: inherit; font-size: 10px; letter-spacing: .1em; padding: 5px 7px; cursor: pointer; background: rgba(10,14,18,.85); color: var(--text); border: 1px solid rgba(255,255,255,.25); }
+.btnfollow.on { background: #e8e8e8; color: #000; }
+body:not(.is3d) .btnfollow { display: none; }
+
+/* live 3D drone camera in the sensor view */
+#senscam { position: absolute; inset: 0; display: none; }
+#senswrap.cam3d #senscam { display: block; }
+#senswrap.cam3d #sensmap, #senswrap.cam3d #senslidar { display: none; }
+#senswrap.cam3d.thermal #senscam canvas { filter: grayscale(1) contrast(1.6) brightness(.72); }
+#senswrap.cam3d.eo #senscam canvas { filter: saturate(.85); }
+#senswrap.cam3d::after { content: ''; position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 1px solid rgba(255,255,255,.55); border-radius: 50%; pointer-events: none; z-index: 2; }
+#senswrap.cam3d::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.12) 0 1px, transparent 1px 3px); pointer-events: none; z-index: 2; }
+#senswrap.cam3d.lock #sensbox { display: block; left: 50%; top: 50%; width: 70px !important; height: 48px !important; margin: -24px 0 0 -35px !important; border: 1.5px solid #49c47e; z-index: 3; }
+#senswrap.cam3d #senshud { z-index: 3; }
+.camhot { width: 12px; height: 8px; border-radius: 4px; background: #fff; box-shadow: 0 0 12px 5px rgba(255,255,255,.8); }
+#senswrap.cam3d.eo .camhot { background: #222; box-shadow: none; border: 1px solid #ddd; }
