@@ -347,6 +347,16 @@
       .bindTooltip(`<b>T1 change ${f.properties.time.slice(0, 10)} (Day −10)</b><br>${f.properties.details.label}<br>${f.properties.source}<br><span style="color:var(--t1)">PLACEHOLDER geometry: real CDSE export pending</span>`);
   });
 
+  // Real T1: Sentinel-2 NDVI-difference forest loss (sim/t1_ndvi.py). Linear clearings are possible new tracks.
+  const t1Real = await load(`data/${FIELD.id}/t1_real.geojson`).catch(() => ({ features: [] }));
+  const t1RealLayer = L.layerGroup();
+  t1Real.features.forEach((f) => {
+    const d = f.properties.details, lin = d.linear;
+    L.polygon(f.geometry.coordinates[0].map(([x, y]) => [y, x]), { color: lin ? '#ffe14d' : '#9dff6a', weight: lin ? 2 : 1.4, fillOpacity: 0.25, fillColor: lin ? '#ffe14d' : '#9dff6a' })
+      .bindTooltip(`<b>T1 change ${f.properties.id}</b> <span style="color:#7dffb0">REAL</span><br>${d.label}<br>${d.area_ha} ha${d.length_m ? `, ~${d.length_m} m long` : ''}, NDVI drop ${d.d_ndvi}, forest ${d.forest_pct}%<br>${f.properties.source}<br><span class="muted">20 m analysis, contains modified Copernicus Sentinel data</span>`)
+      .addTo(t1RealLayer);
+  });
+
   const POST_FILL = { ok: 'rgba(0,0,0,.65)', jam: C.t2, nolock: C.hostile, spoof: C.spoof };
   const postIcon = (st, big) => symIcon(SYM.post(C.friend, POST_FILL[st], big ? 20 : 16, big ? 14 : 11), big ? 20 : 16, big ? 14 : 11);
   const postMarkers = posts.features.map((f) => {
@@ -370,7 +380,7 @@
   const rayColor = (ji) => { const f = Math.min(1, ji / 255); return `rgb(255,${Math.round(214 - 120 * f)},${Math.round(110 - 60 * f)})`; };
   const taskLayer = L.layerGroup();
 
-  [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
+  [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, t1RealLayer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
   const layerCtl = L.control.layers(bases, {
     'Other borders': allBordersLayer,
     'Operating area': aoiLayer,
@@ -422,7 +432,7 @@
     draw();
     layerCtl._mountedRedraw = draw;
   }
-  const IMG = imagerySources(map, { t1, t1Layer, priorLayer, day0: Date.parse(frames[0].t), kp: { layer: kpLayer, feats: kpFeats, routeNote: knownPaths.meta?.route_note, state: KP, update: () => updateKnownPaths(undefined, true), setOpacity: (o) => { KP.opacity = o; kpLayer.setStyle(kpStyle); } } });
+  const IMG = imagerySources(map, { t1, t1Layer, t1Real, t1RealLayer, priorLayer, day0: Date.parse(frames[0].t), kp: { layer: kpLayer, feats: kpFeats, routeNote: knownPaths.meta?.route_note, state: KP, update: () => updateKnownPaths(undefined, true), setOpacity: (o) => { KP.opacity = o; kpLayer.setStyle(kpStyle); } } });
 
   const legend = L.control({ position: 'bottomleft' });
   legend.onAdd = () => {
@@ -1420,7 +1430,7 @@
   // The 3D view mirrors the 2D overlays one to one: every vector layer currently on the 2D map (same
   // layer toggles, same styles) is converted to MapLibre lines, fills and dots, and every 2D symbol
   // marker becomes a DOM marker with the same SVG and label. So any feature added in 2D shows in 3D.
-  const MIRROR = () => [allBordersLayer, aoiLayer, priorLayer, cellLayer, borderLayer, t1Layer, kpLayer, ctxLayer, locLayer,
+  const MIRROR = () => [allBordersLayer, aoiLayer, priorLayer, cellLayer, borderLayer, t1Layer, t1RealLayer, kpLayer, ctxLayer, locLayer,
     taskLayer, rayLayer, predLayer, rfLayer, postLayer, friendLayer, droneLayer, satLayer];
   const m3markers = new Map();
   const ringOf = (ll, r) => { const out = []; for (let i = 0; i <= 48; i++) { const t = (i / 48) * 2 * Math.PI; out.push([ll.lng + (r * Math.sin(t)) / (111320 * Math.cos(ll.lat * Math.PI / 180)), ll.lat + (r * Math.cos(t)) / 111320]); } return out; };
@@ -1999,7 +2009,7 @@
   // ------------------------------------------------- imagery sources ---
   // Lattice-style source manager: each imagery or derived layer over the topo base, with its date,
   // resolution and provenance, a toggle and an opacity slider.
-  function imagerySources(map, { t1, t1Layer, priorLayer, day0, kp }) {
+  function imagerySources(map, { t1, t1Layer, t1Real, t1RealLayer, priorLayer, day0, kp }) {
     if (!map.getPane('imagery')) map.createPane('imagery').style.zIndex = 250; // above base tiles, below vectors
     const S2_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg';
     const ESRI_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
@@ -2022,6 +2032,12 @@
         layer: t1Layer, set: (o) => t1Layer.eachLayer((l) => l.setStyle({ opacity: o })),
         rows: [['Date', `${day(t1p.time)}, ${ageTxt(Date.parse(t1p.time))}`], ['Resolution', '10 m inputs'], ['Source', t1p.source], ['Quality', `Confidence ${t1p.confidence}. ${t1p.details.placeholder ? 'Geometry is a placeholder until the CDSE export is in.' : ''}`]],
       },
+      ...(t1Real.features.length ? [{
+        id: 't1real', name: 'T1 change detection (Sentinel-2)', tag: 'real', on: true, opacity: 1, vector: true,
+        short: `${t1Real.features.length} forest-loss areas, ${t1Real.features.filter((f) => f.properties.details.linear).length} linear`,
+        layer: t1RealLayer, set: (o) => t1RealLayer.eachLayer((l) => l.setStyle({ opacity: o, fillOpacity: 0.25 * o })),
+        rows: [['Date', t1Real.features[0].properties.source.replace(/^.*difference /, '').replace(/ \(tile.*$/, '')], ['Resolution', '20 m analysis of 10 m bands'], ['Source', 'Copernicus Sentinel-2 L2A (public AWS archive), forest mask ESA WorldCover'], ['Quality', `${t1Real.meta.method}. Yellow = elongated (possible new track), green = other forest loss. Not ground-truthed.`]],
+      }] : []),
       {
         id: 'prior', name: 'T1 corridor prior', tag: 'derived', on: true, opacity: 1, vector: true, short: '1 km cells, from T1 changes',
         layer: priorLayer, set: (o) => priorLayer.eachLayer((l) => { l.options.fo0 ??= l.options.fillOpacity; l.setStyle({ fillOpacity: l.options.fo0 * o }); }),
