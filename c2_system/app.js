@@ -449,21 +449,52 @@
     document.getElementById('modal').hidden = false;
     sensOpen = true;
     if (!sm) {
-      sm = L.map('sensmap', { zoomControl: true, attributionControl: true });
+      sm = L.map('sensmap', { zoomControl: true, attributionControl: true, minZoom: 14, maxZoom: 19 });
+      sm.on('zoomend', () => { sizeMarks(); lidarKey = ''; if (sensFrame) updateSens(sensFrame); });
       L.tileLayer(ESRI, { attribution: 'Esri World Imagery (stand-in for the UAV camera)', maxZoom: 19, maxNativeZoom: 18 }).addTo(sm);
     }
     setTimeout(() => { sm.invalidateSize(); if (sensFrame) updateSens(sensFrame, true); }, 50);
   }
+  // Everything in the sensor view is sized in metres on the ground, so the target, lock box and
+  // imagery scale together at every zoom level and in every mode.
+  const VEH_M = [5, 2.5], BOX_M = [14, 9];   // vehicle footprint, lock box (metres)
+  const mPerPx = () => 156543.03392 * Math.cos(sm.getCenter().lat * Math.PI / 180) / 2 ** sm.getZoom();
+  function sizeMarks() {
+    const k = 1 / mPerPx();
+    const set = (id, w, h) => { const e = document.getElementById(id); e.style.width = `${Math.max(6, w * k)}px`; e.style.height = `${Math.max(4, h * k)}px`; e.style.margin = `${-Math.max(4, h * k) / 2}px 0 0 ${-Math.max(6, w * k) / 2}px`; };
+    set('sensbox', BOX_M[0], BOX_M[1]);
+    set('senshot', VEH_M[0], VEH_M[1]);
+  }
   function drawLidar(cv, withTarget) {
-    const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+    const dpr = window.devicePixelRatio || 1;
+    const W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#05080b'; g.fillRect(0, 0, W, H);
+    const mpp = mPerPx(), k = 1 / mpp;
+    // returns are generated in ground metres around the view centre, then projected with the map scale
     let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const col = (z) => `hsl(${220 - 200 * z}, 90%, ${32 + 32 * z}%)`;
-    for (let i = 0; i < 16000; i++) { const canopy = rnd() < 0.5; g.fillStyle = col(canopy ? 0.6 + 0.4 * rnd() : 0.12 * rnd()); g.fillRect(rnd() * W, rnd() * H, 1.6, 1.6); }
-    for (let i = 0; i < 1400; i++) { const x = W * 0.42 + rnd() * W * 0.16, y = H * 0.42 + rnd() * H * 0.14; g.fillStyle = col(0.22 + 0.08 * rnd()); g.fillRect(x, y, 1.6, 1.6); } // track under canopy
+    const halfW = (W / 2) * mpp, halfH = (H / 2) * mpp;
+    const dens = 0.9; // returns per m² shown (capped for speed)
+    const n = Math.min(26000, Math.round(4 * halfW * halfH * dens));
+    const dot = Math.max(1.2, Math.min(3, 0.35 * k));
+    for (let i = 0; i < n; i++) {
+      const x = (rnd() * 2 - 1) * halfW, y = (rnd() * 2 - 1) * halfH, canopy = rnd() < 0.5;
+      g.fillStyle = col(canopy ? 0.6 + 0.4 * rnd() : 0.12 * rnd()); g.fillRect(W / 2 + x * k, H / 2 + y * k, dot, dot);
+    }
+    const track = Math.round(Math.min(6000, 2 * Math.max(halfW, halfH) * 4 * dens * 1.5));
+    for (let i = 0; i < track; i++) { // 4 m wide track under the canopy, running through the centre
+      const along = (rnd() * 2 - 1) * Math.max(halfW, halfH), across = (rnd() * 2 - 1) * 2;
+      g.fillStyle = col(0.22 + 0.08 * rnd()); g.fillRect(W / 2 + (along * 0.8 + across * 0.6) * k, H / 2 + (-along * 0.6 + across * 0.8) * k, dot, dot);
+    }
     if (withTarget) {
-      for (let i = 0; i < 900; i++) { const x = W * 0.47 + rnd() * W * 0.06, y = H * 0.46 + rnd() * H * 0.06; g.fillStyle = col(0.36 + 0.06 * rnd()); g.fillRect(x, y, 1.8, 1.8); }
-      g.strokeStyle = '#49c47e'; g.lineWidth = 1.5; g.strokeRect(W * 0.455, H * 0.44, W * 0.09, H * 0.1);
+      for (let i = 0; i < 700; i++) {
+        const x = (rnd() - 0.5) * VEH_M[0], y = (rnd() - 0.5) * VEH_M[1];
+        g.fillStyle = col(0.36 + 0.06 * rnd()); g.fillRect(W / 2 + x * k, H / 2 + y * k, dot, dot);
+      }
+      g.strokeStyle = '#49c47e'; g.lineWidth = 1.5;
+      g.strokeRect(W / 2 - BOX_M[0] * k / 2, H / 2 - BOX_M[1] * k / 2, BOX_M[0] * k, BOX_M[1] * k);
     }
   }
   function updateSens(f, recenter) {
@@ -481,11 +512,12 @@
     const occluded = u.sensor === 'lidar'; // the simulator switches to LiDAR when the canopy hides the vehicle
     const sees = u.acquired && u.lock && (mode === 'lidar' ? occluded || true : !occluded);
     const ctr = sees && tr ? L.latLng(tr.pos[1], tr.pos[0]) : L.latLng(u.pos[1], u.pos[0]);
-    sm.setView(ctr, recenter ? 17 : sm.getZoom() || 17, { animate: false });
+    sm.setView(ctr, recenter ? 18 : sm.getZoom() || 18, { animate: false });
     wrap.className = mode + (mode === 'eo' && night ? ' dark' : '') + (sees ? ' lock' : '');
     document.getElementById('sensauto').textContent = `Auto pick now: ${SENS_LABEL[u.sensor] || '–'}${u.sensor_why ? ` (${u.sensor_why})` : ''}`;
+    sizeMarks();
     if (mode === 'lidar') {
-      const key = `${sees}`;
+      const key = `${sees}:${sm.getZoom()}`;
       if (key !== lidarKey) { lidarKey = key; drawLidar(document.getElementById('senslidar'), sees); }
     }
     const status = sees ? 'TARGET LOCKED · AUTO-TRACK' : u.acquired ? 'NO TARGET IN VIEW' : 'SCANNING';
