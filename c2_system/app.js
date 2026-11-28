@@ -263,7 +263,7 @@
     const p = f.properties;
     if (p.kind === 'migration') return { color: '#ffffff', weight: 1, dashArray: '4 5', opacity: 0.45 * KP.opacity, fillColor: '#ffffff', fillOpacity: 0.09 * KP.opacity };
     const age = Math.max(0, (kpDay0 - Date.parse(p.date)) / 864e5);
-    const fade = p.valid_from ? 1 : (1 - 0.6 * Math.min(1, age / 365)) * (KP.live ? 0.3 : 1); // past tracks recede while a live event runs
+    const fade = KP.focus ? (f === KP.focus ? 1 : 0.15) : p.valid_from ? 1 : (1 - 0.6 * Math.min(1, age / 365)) * (KP.live ? 0.3 : 1); // past tracks recede while a live event runs
     return { color: OUT_COL[p.outcome] || C.muted, weight: p.valid_from ? 3 : 2, opacity: fade * KP.opacity, dashArray: p.outcome === 'cleared' ? '3 4' : null };
   };
   const kpPopup = (p) => {
@@ -1241,11 +1241,34 @@
   map.on('mouseout', () => { cursorEl.textContent = ''; });
   let simMs = t0, playing = false, lastTs = null, cur = -1;
 
+  // DVR model: the system records continuously. The live edge (liveMs) moves forward at the playback
+  // speed once the feed is started; you can watch at the live edge (LIVE) or scrub back into the
+  // recording (REPLAY) and play forward until you catch up. Nothing past the live edge exists yet.
+  let liveMs = t0, liveOn = false, liveTs = null, archiveRec = null;
+  const badge = document.getElementById('golive');
+  const goTime = document.getElementById('gotime');
+  const archSel = document.getElementById('archive');
+  const atLive = () => simMs >= liveMs - stepMs;
+  function updateDvr() {
+    const frac = Math.min(1, (liveMs - t0) / (tEnd - t0));
+    scrub.parentElement.style.setProperty('--live', `${(frac * 100).toFixed(2)}%`);
+    if (archiveRec) { badge.textContent = `ARCHIVE · ${archiveRec.properties.date.slice(0, 10)}`; badge.className = 'livebadge arch'; return; }
+    if (atLive()) { badge.textContent = '● LIVE'; badge.className = 'livebadge on'; }
+    else { const m = Math.round((liveMs - simMs) / 6e4); badge.textContent = `REPLAY −${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')} · GO LIVE`; badge.className = 'livebadge replay'; }
+  }
+  function liveTick(ts) {
+    if (liveTs != null && liveMs < tEnd) liveMs = Math.min(tEnd, liveMs + (ts - liveTs) * Number(speedSel.value));
+    liveTs = ts;
+    updateDvr();
+    requestAnimationFrame(liveTick);
+  }
+  const startLive = () => { if (!liveOn) { liveOn = true; requestAnimationFrame(liveTick); } };
   function show(i, flash) { if (i !== cur) { cur = i; render(i, flash); } }
   function tick(ts) {
     if (!playing) return;
     if (lastTs != null) simMs += (ts - lastTs) * Number(speedSel.value);
     lastTs = ts;
+    if (simMs >= liveMs) simMs = liveMs; // caught up with live: stay on the live edge
     let i = Math.floor((simMs - t0) / stepMs);
     if (i >= frames.length - 1) { i = frames.length - 1; setPlaying(false); }
     show(i, true);
@@ -1253,11 +1276,47 @@
   }
   function setPlaying(p) {
     playing = p; playBtn.textContent = p ? '❚❚' : '▶'; playBtn.setAttribute('aria-label', p ? 'Pause' : 'Play'); lastTs = null;
-    if (p) requestAnimationFrame(tick);
+    if (p) { leaveArchive(); startLive(); requestAnimationFrame(tick); }
   }
+  const seek = (ms, play) => {
+    leaveArchive();
+    simMs = Math.max(t0, Math.min(ms, liveMs));
+    const i = Math.floor((simMs - t0) / stepMs); scrub.value = i; show(i, false); updateDvr();
+    if (play != null) setPlaying(play);
+  };
   playBtn.onclick = () => setPlaying(!playing);
-  scrub.oninput = () => { const i = Number(scrub.value); simMs = t0 + i * stepMs; show(i, false); };
+  scrub.oninput = () => { seek(t0 + Number(scrub.value) * stepMs); };
+  badge.onclick = () => { startLive(); seek(liveMs, true); };
+  goTime.onchange = () => {
+    if (!goTime.value) return;
+    const [hh, mm] = goTime.value.split(':').map(Number);
+    let ms = t0 + (((hh * 60 + mm) - (Number(TL.meta.start.slice(11, 13)) * 60 + Number(TL.meta.start.slice(14, 16)))) * 6e4);
+    if (ms < t0) ms += 864e5; // after midnight belongs to the same night
+    if (ms > liveMs) { goTime.classList.add('bad'); setTimeout(() => goTime.classList.remove('bad'), 900); }
+    seek(ms, false);
+  };
+  // recordings: tonight (live) + archived incidents from the history database
+  const arch = kpFeats.filter((f) => f.properties.kind === 'jamming' && !f.properties.valid_from).sort((a, b) => b.properties.date.localeCompare(a.properties.date));
+  archSel.innerHTML = `<option value="">Recordings…</option><option value="live">Day 0 · tonight (live)</option>${arch.map((f, k) => `<option value="${k}">${f.properties.date.slice(0, 10)} · ${f.properties.outcome}${f.properties.peak_jamInd ? ` · jamInd ${f.properties.peak_jamInd}` : ''}</option>`).join('')}`;
+  function leaveArchive() { if (archiveRec) { archiveRec = null; archSel.value = ''; KP.focus = null; kpLayer.setStyle(kpStyle); document.body.classList.remove('archive'); } }
+  archSel.onchange = () => {
+    if (archSel.value === 'live') { archSel.value = ''; badge.onclick(); return; }
+    if (archSel.value === '') return;
+    const f = arch[Number(archSel.value)];
+    setPlaying(false);
+    archiveRec = f; archSel.value = archSel.value;
+    document.body.classList.add('archive');
+    // show the archived incident: its recorded track, outcome and readings (sensor frames are not kept for old nights)
+    KP.focus = f;
+    if (!IMG.state('paths').on) IMG.show('paths');
+    kpLayer.setStyle(kpStyle);
+    let hit = null; kpLayer.eachLayer((l) => { if (l.feature === f) hit = l; });
+    if (hit) { map.fitBounds(hit.getBounds().pad(0.6), PAD()); hit.openPopup(); }
+    updateDvr();
+  };
   document.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
+    const target = t0 + frameAt(b.dataset.jump) * stepMs;
+    startLive(); liveMs = Math.max(liveMs, target); // demo shortcut: fast-forward the live edge to the event
     const i = frameAt(b.dataset.jump); simMs = t0 + i * stepMs; show(i, false);
     const a = TL.meta.actors[b.dataset.jump < '22:30' ? 0 : 1];
     map.fitBounds(L.polyline(a.route.map(([x, y]) => [y, x])).getBounds().pad(0.5), PAD());
@@ -1267,6 +1326,7 @@
 
   mountOverlayPanel();
   show(0, false);
+  updateDvr();
   updateScale();
   {
     let n = 0; const fin = () => { if (n++) return; bootStep('map', 'READY'); bootDone(); };

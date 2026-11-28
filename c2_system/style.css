@@ -472,3 +472,21 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 @media (min-width: 901px) {
   footer { left: 50%; right: auto; transform: translateX(-50%); width: min(960px, calc(100vw - 2 * (var(--panel-w) + var(--gap) * 2))); }
 }
+
+/* DVR: live edge, replay, archive */
+.scrubwrap { --live: 0%; }
+.scrubwrap::after { content: ''; position: absolute; top: 9px; height: 6px; left: var(--live); right: 0; background: repeating-linear-gradient(45deg, rgba(255,255,255,.07) 0 4px, transparent 4px 8px); pointer-events: none; }
+.dvr { display: flex; gap: 6px; align-items: center; }
+.livebadge { font: 700 10.5px var(--mono); letter-spacing: .06em; padding: 4px 8px; border: 1px solid var(--hair-strong); background: rgba(0,0,0,.5); color: var(--muted); cursor: pointer; white-space: nowrap; }
+.livebadge.on { color: #fff; background: #c62828; border-color: #ff6b5e; animation: livepulse 1.6s ease-in-out infinite; }
+.livebadge.replay { color: #000; background: var(--t2); border-color: var(--t2); }
+.livebadge.arch { color: #000; background: var(--friend); border-color: var(--friend); }
+@keyframes livepulse { 50% { box-shadow: 0 0 0 4px rgba(255,107,94,.25); } }
+#gotime, #archive { font: 12px var(--mono); color: var(--ink); background: rgba(0,0,0,.5); border: 1px solid var(--hair-strong); padding: 3px 4px; color-scheme: dark; }
+#archive { max-width: 150px; }
+#gotime.bad { border-color: var(--hostile); }
+@media (prefers-reduced-motion: reduce) { .livebadge.on { animation: none; } }
+/* the DVR controls ride just above the playback bar so the scrubber keeps its width */
+footer .dvr { position: absolute; left: 0; bottom: calc(100% + 6px); }
+footer .dvr > * { backdrop-filter: blur(6px); }
+@media (max-width: 900px) { footer .dvr { position: static; order: 6; } }
