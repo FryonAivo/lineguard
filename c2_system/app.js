@@ -610,18 +610,27 @@
         glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
         sources: {
           sat: { type: 'raster', tiles: [ESRI], tileSize: 256, maxzoom: 18, attribution: 'Esri World Imagery' },
+          s2: { type: 'raster', tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg'], tileSize: 256, maxzoom: 15, attribution: 'Sentinel-2 cloudless 2021 by EOX (modified Copernicus Sentinel data)' },
+          shade: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 16, attribution: 'Esri World Hillshade' },
+          topo: { type: 'raster', tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://b.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://c.tile.opentopomap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 17, attribution: '© OpenStreetMap, SRTM, © OpenTopoMap' },
           dem: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terrain: Mapzen / AWS Terrain Tiles' },
         },
         layers: [
           { id: 'bg', type: 'background', paint: { 'background-color': '#05080b' } },
-          { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-brightness-max': 0.75, 'raster-saturation': -0.35 } },
+          // Black-and-white topographic base, as in 2D: dark hillshade, topo linework inverted (white on black).
+          { id: 'shade', type: 'raster', source: 'shade', paint: { 'raster-saturation': -1, 'raster-brightness-max': 0.55, 'raster-contrast': 0.2 } },
+          { id: 'topo', type: 'raster', source: 'topo', paint: { 'raster-saturation': -1, 'raster-brightness-min': 0.85, 'raster-brightness-max': 0.0, 'raster-contrast': 0.6, 'raster-opacity': 0.55 } },
+          // Imagery from the Layers panel, draped over the topo base with the same on/off and opacity.
+          { id: 's2', type: 'raster', source: 's2', paint: { 'raster-opacity': 0.7 } },
+          { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' }, paint: { 'raster-opacity': 1 } },
         ],
         terrain: { source: 'dem', exaggeration: 1.8 },
         sky: { 'sky-color': '#05080b', 'horizon-color': '#1a2630', 'fog-color': '#05080b', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.4 },
       },
     });
     m3.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
-    m3.on('load', () => {
+    // 'style.load' instead of 'load': overlays appear at once, without waiting for every tile (OpenTopoMap is slow).
+    m3.once('style.load', () => {
       const add = (id, data) => m3.addSource(id, { type: 'geojson', data });
       add('aoi', aoi); add('border', border); add('cells', fc([])); add('posts', fc([])); add('t1', t1);
       add('path', fc([])); add('track', fc([])); add('fix', fc([])); add('uav', fc([])); add('friend', fc([]));
@@ -639,7 +648,17 @@
       m3.addLayer({ id: 'labels-uav', type: 'symbol', source: 'uav', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.3], 'text-anchor': 'top' }, paint: { 'text-color': C.friend, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
       m3.addLayer({ id: 'labels-trk', type: 'symbol', source: 'track', layout: { 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-offset': [0, 1.4], 'text-anchor': 'top' }, paint: { 'text-color': C.hostile, 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
       m3ready = true;
+      sync3dImagery();
+      IMG.onChange(sync3dImagery);
       if (last3) update3d(last3);
+    });
+  }
+  function sync3dImagery() {
+    if (!m3 || !m3ready) return;
+    [['s2', 's2'], ['sat', 'esri']].forEach(([lid, sid]) => {
+      const st = IMG.state(sid); if (!st) return;
+      m3.setLayoutProperty(lid, 'visibility', st.on ? 'visible' : 'none');
+      m3.setPaintProperty(lid, 'raster-opacity', st.opacity);
     });
   }
   const cellFeat = Object.fromEntries(grid.features.map((g) => [g.properties.id, g]));
@@ -939,6 +958,8 @@
     }
     map.on('moveend', () => { clearTimeout(esriTimer); esriTimer = setTimeout(lookupEsri, 400); });
 
-    return { show: (id, o) => { const x = SRC.find((y) => y.id === id); x.on = true; if (o != null) x.opacity = o; apply(x); } };
+    return { show: (id, o) => { const x = SRC.find((y) => y.id === id); x.on = true; if (o != null) x.opacity = o; apply(x); },
+      state: (id) => { const x = SRC.find((y) => y.id === id); return x ? { on: x.on, opacity: x.opacity } : null; },
+      onChange: (fn) => box.addEventListener('input', fn) || box.addEventListener('change', fn) };
   }
 })();
