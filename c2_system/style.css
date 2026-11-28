@@ -682,3 +682,8 @@ body:not(.is3d) .btnfollow { display: none; }
 @media (min-width: 901px) {
   footer, body.noaside footer { left: 50% !important; right: auto !important; transform: translateX(-50%); width: min(760px, calc(100vw - 2 * (var(--panel-w) + var(--gap) * 2))) !important; }
 }
+
+/* APP-6 symbols: no extra outline, a soft shadow so they read on imagery; legend keeps them small */
+.sym.app6 svg { filter: drop-shadow(0 0 2px rgba(0,0,0,.85)); }
+.legend svg { max-height: 18px; width: auto; }
+.bft svg { filter: drop-shadow(0 0 2px rgba(0,0,0,.85)); }

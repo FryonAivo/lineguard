@@ -171,7 +171,68 @@
     const lines = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap, SRTM, © OpenTopoMap', maxZoom: 18, maxNativeZoom: 17, className: 'base-lines' });
     return L.layerGroup([shade, lines]);
   };
-  const symIcon = (svg, w, h, label, below) => L.divIcon({ className: '', html: `<div class="sym">${svg}${label ? `<span class="lbl${below ? ' below' : ''}">${label}</span>` : ''}</div>`, iconSize: [w, h], iconAnchor: [w / 2, h / 2] });
+  // NATO APP-6 / MIL-STD-2525 symbols (milsymbol, bundled in vendor/): blue rectangle = friendly ground,
+  // dome = friendly air, red diamond = hostile, yellow quatrefoil = unknown; the icon inside gives the type.
+  // Post state shows as the frame fill (amber jammed, red no lock, violet spoofed). Falls back to the
+  // simple shapes above if the library is missing. Sizes scale by APP6_K so the symbols stay readable.
+  // ?icons=geo or ?icons=line switch to the two alternative sets for comparison
+  const ICONS = new URLSearchParams(location.search).get('icons') || 'line'; // default: line icons
+  const APP6 = !!window.ms && ICONS === 'app6', APP6_K = APP6 ? 1.5 : ICONS === 'line' || ICONS === 'geo' ? 1.3 : 1;
+  const SQUARE = ICONS === 'line' || ICONS === 'geo'; // these sets are drawn in square boxes
+  if (ICONS === 'geo') {
+    // option 2: plain geometry. Circle = our sensor, square = our unit, triangle = air, diamond = hostile, hexagon = unknown;
+    // state is the fill colour, a one- or two-letter code says the type
+    const g = (shape, code, fill, stroke, w, h, dash) => {
+      const S = { circle: '<circle cx="12" cy="12" r="10"/>', square: '<rect x="2.5" y="2.5" width="19" height="19" rx="2"/>', tri: '<path d="M12 2 L22 21 H2 Z"/>',
+        diamond: '<path d="M12 1.5 L22.5 12 L12 22.5 L1.5 12 Z"/>', hex: '<path d="M7 2.5 H17 L22 12 L17 21.5 H7 L2 12 Z"/>' }[shape];
+      return `<svg width="${Math.max(w, h) * 1.3}" height="${Math.max(w, h) * 1.3}" viewBox="0 0 24 24"><g fill="${fill}" stroke="${stroke}" stroke-width="1.6"${dash ? ' stroke-dasharray="3 2"' : ''}>${S}</g><text x="12" y="${shape === 'tri' ? 17.5 : 15.6}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-weight="700" font-size="${code.length > 1 ? 8.5 : 10}" fill="${fill === '#e8edf1' ? '#0b1015' : '#fff'}">${code}</text></svg>`;
+    };
+    const st = (f) => (!f || f === 'none' || /^rgba\(0, ?0, ?0/.test(f) ? '#2e7dd1' : f);
+    Object.assign(SYM, {
+      post: (s_, fill, w = 16, h = 11) => g('circle', 'S', st(fill), '#fff', w, w),
+      patrol: (s_, f, dashed) => g('square', 'BP', dashed ? '#59626a' : '#2e7dd1', '#fff', 20, 20, dashed),
+      uav: () => g('tri', 'U', '#2e7dd1', '#fff', 20, 20), base: () => g('square', 'B', '#e8edf1', '#2e7dd1', 20, 20),
+      hvehicle: (s_, f, s = 18) => g('diamond', 'V', '#d93b30', '#fff', s, s), hboat: (s_, f, s = 18) => g('diamond', 'B', '#d93b30', '#fff', s, s),
+      unknown: (s_, f, s = 18) => g('hex', 'J', '#e0b400', '#fff', s, s), sat: () => g('tri', 'SAT', '#2e7dd1', '#fff', 22, 22),
+    });
+  } else if (ICONS === 'line') {
+    // option 3: line icons on dark rounded chips; the chip border carries the affiliation/state colour
+    const P = {
+      antenna: '<path d="M12 21V11"/><circle cx="12" cy="9" r="2"/><path d="M8.5 5.5a5 5 0 0 0 0 7M15.5 5.5a5 5 0 0 1 0 7M6 3a8.5 8.5 0 0 0 0 12M18 3a8.5 8.5 0 0 1 0 12"/>',
+      shield: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10c-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2l4-4"/>',
+      drone: '<circle cx="5.5" cy="5.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/><path d="M7.5 7.5l3 3M16.5 7.5l-3 3M7.5 16.5l3-3M16.5 16.5l-3-3"/><rect x="10" y="10" width="4" height="4" rx="1"/>',
+      hangar: '<path d="M3 20V10l9-6l9 6v10"/><path d="M7 20v-6h10v6"/><path d="M3 20h18"/>',
+      car: '<path d="M5 16V11l2-5h10l2 5v5"/><path d="M4 16h16v2H4z"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="18" r="1.6"/><path d="M5 11h14"/>',
+      boat: '<path d="M3 15l2 5h14l2-5z"/><path d="M12 15V4l6 9H12"/>',
+      radio: '<circle cx="12" cy="12" r="2"/><path d="M8 8a5.5 5.5 0 0 0 0 8M16 8a5.5 5.5 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>',
+      sat: '<path d="M9 15l-4 4M13 7l4-4"/><rect x="9" y="9" width="6" height="6" rx="1" transform="rotate(45 12 12)"/><path d="M3 11l4 4M17 3l4 4"/>',
+    };
+    // the icon itself carries the colour (affiliation / state); a thin dark outline underneath keeps it readable
+    const chip = (ic, col, w, h, dash) => `<svg width="${Math.max(w, h) * 1.3}" height="${Math.max(w, h) * 1.3}" viewBox="0 0 24 24"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#05080b" stroke-width="4">${P[ic]}</g><g stroke="${col}" stroke-width="2"${dash ? ' stroke-dasharray="3 2.5"' : ''}>${P[ic]}</g></g></svg>`;
+    const st = (f) => (!f || f === 'none' || /^rgba\(0, ?0, ?0/.test(f) ? '#5cb6ff' : f);
+    Object.assign(SYM, {
+      post: (s_, fill, w = 16) => chip('antenna', st(fill), w, w), patrol: (s_, f, d) => chip('shield', d ? '#6b747c' : '#4aa3ff', 20, 20, d),
+      uav: () => chip('drone', '#4aa3ff', 20, 20), base: () => chip('hangar', '#4aa3ff', 20, 20),
+      hvehicle: (s_, f, s = 18) => chip('car', '#ff4d40', s, s), hboat: (s_, f, s = 18) => chip('boat', '#ff4d40', s, s),
+      unknown: (s_, f, s = 18) => chip('radio', '#e0b400', s, s), sat: () => chip('sat', '#4aa3ff', 22, 22),
+    });
+  }
+  if (APP6) {
+    const draw = (sidc, w, h, opt = {}) => new window.ms.Symbol(sidc, { size: 30, ...opt }).asSVG()
+      .replace(/<svg([^>]*?) width="[^"]*" height="[^"]*"/, `<svg$1 width="${w * APP6_K}" height="${h * APP6_K}" preserveAspectRatio="xMidYMid meet"`);
+    const okFill = (f) => (f && f !== 'none' && !/^rgba\(0, ?0, ?0/.test(f) ? { fillColor: f } : {});
+    Object.assign(SYM, {
+      post: (stroke, fill, w = 16, h = 11) => draw('SFGPUUMSE------', w, h, okFill(fill)),
+      patrol: (stroke, fill, dashed) => draw(dashed ? 'SFGAUULC-------' : 'SFGPUULC-------', 20, 16, dashed ? { fillColor: '#8a9299' } : {}),
+      uav: (stroke, fill) => draw('SFAPMFQ--------', 20, 14),
+      base: (stroke, fill) => draw('SFGPIBA--------', 20, 14),
+      hvehicle: (stroke, fill, s = 18) => draw('SHGPEV---------', s, s * 22 / 18),
+      hboat: (stroke, fill, s = 18) => draw('SHSPXR---------', s, s),
+      unknown: (stroke, fill, s = 18) => draw('SUGPUUMSE------', s, s),
+      sat: (stroke) => draw('SFPPS----------', 22, 14),
+    });
+  }
+  const symIcon = (svg, w, h, label, below) => { if (SQUARE) w = h = Math.max(w, h); return L.divIcon({ className: '', html: `<div class="sym${APP6 ? ' app6' : ''}">${svg}${label ? `<span class="lbl${below ? ' below' : ''}">${label}</span>` : ''}</div>`, iconSize: [w * APP6_K, h * APP6_K], iconAnchor: [w * APP6_K / 2, h * APP6_K / 2] }); };
 
   // ------------------------------------------------- fields of operation ---
   // Each field has its own sensor network and scenario under data/<id>/. A field with live: false
@@ -858,7 +919,7 @@
       const ll = L.latLng(x.pos[1], x.pos[0]);
       const col = x.silent ? C.muted : C.friend;
       const tag = x.silent ? `SILENT since ${x.since}` : x.auth === 'UNAUTH' ? 'GNSS jammed: position unauthenticated' : x.cuas ? 'C-UAS on (declared)' : 'OSNMA OK';
-      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.patrol(col, 'rgba(0,0,0,.55)', x.silent)}<span>${x.short || x.id} · ${tag}</span></div>`, iconSize: [230, 16], iconAnchor: [10, 8] }) })
+      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.patrol(col, 'rgba(0,0,0,.55)', x.silent)}<span>${x.short || x.id} · ${tag}</span></div>`, iconSize: [230, (SQUARE ? 20 : 16) * APP6_K], iconAnchor: [10 * APP6_K, (SQUARE ? 10 : 8) * APP6_K] }) })
         .bindTooltip(`${x.label}<br>${x.silent ? `No report since ${x.since}; last known position` : `Signed position report, ${x.auth}`}${x.cuas ? '<br>Declared emitter: counter-UAS jammer ON' : ''}<br>(simulated)`).addTo(friendLayer);
       if (x.cuas && !x.silent) L.circle(ll, { radius: 400, color: C.friend, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(friendLayer);
     });
@@ -1323,7 +1384,7 @@
     const from = L.latLng(c.lat + 0.6, c.lng + 0.12), to = L.latLng(c.lat - 0.6, c.lng - 0.12); // descending sun-synchronous-like track
     map.fitBounds(L.latLngBounds([L.latLng(c.lat + 0.25, c.lng - 0.3), L.latLng(c.lat - 0.25, c.lng + 0.3)]), { ...PAD(), animate: false });
     L.polyline([from, to], { color: C.t3, weight: 1.5, dashArray: '4 6' }).bindTooltip('Satellite ground track (illustrative)').addTo(satLayer);
-    const sat = L.marker(from, { icon: L.divIcon({ className: '', html: `<div class="sym">${SYM.sat(C.friend)}<span class="lbl">VHR SAT</span></div>`, iconSize: [22, 14], iconAnchor: [11, 7] }) }).addTo(satLayer);
+    const sat = L.marker(from, { icon: L.divIcon({ className: '', html: `<div class="sym">${SYM.sat(C.friend)}<span class="lbl">VHR SAT</span></div>`, iconSize: [22 * APP6_K, (SQUARE ? 22 : 14) * APP6_K], iconAnchor: [11 * APP6_K, (SQUARE ? 11 : 7) * APP6_K] }) }).addTo(satLayer);
     const t0 = performance.now(), dur = 3000;
     satTimer = setInterval(() => {
       const f = Math.min(1, (performance.now() - t0) / dur);
