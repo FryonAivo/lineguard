@@ -674,3 +674,6 @@ body:not(.is3d) .btnfollow { display: none; }
 .leaflet-control.legend { position: fixed !important; left: var(--gap); bottom: calc(var(--foot-h) + var(--gap) + 26px); margin: 0 !important; width: 292px; max-height: 42vh; overflow-y: auto; z-index: 800; }
 .legend .grp { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .legend .grp > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* legend all the way down in the corner (just above the attribution line); coordinates move to the bottom-right, above the scale bar */
+.leaflet-control.legend { bottom: 18px; }
+#cursor { left: auto; right: calc(var(--gap) + 2px); bottom: 46px; }
