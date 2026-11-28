@@ -665,6 +665,36 @@
 
   // ----- Real land cover around the posts (ESA WorldCover 2021, from Copernicus Sentinel-1/2; sim/landcover.py)
   const LC = await load(`data/${FIELD.id}/landcover.json`).catch(() => ({}));
+  // ----- Real Galileo satellites over the field on Day 0 (IGS broadcast ephemeris, sim/galileo_sky.py)
+  const GAL = await load(`data/${FIELD.id}/galileo.json`).catch(() => null);
+  const galAt = (ms) => { if (!GAL) return null; const k = Math.round((ms - Date.parse(GAL.steps[0].t)) / (GAL.step_min * 6e4)); return GAL.steps[Math.max(0, Math.min(GAL.steps.length - 1, k))]; };
+  // per-satellite C/N0 at a post: elevation-dependent nominal (assumed 36 + 12 sin el dB-Hz) minus the post's simulated jamming drop
+  const galTrack = (sats, cn0) => sats.map(([prn, az, el, ok]) => { const c = 36 + 12 * Math.sin(el * Math.PI / 180) - Math.max(0, 45 - cn0); return { prn, az, el, ok, c, tracked: ok && c >= 28 }; });
+  let skyKey = '';
+  function renderSky(f) {
+    const el = document.getElementById('skybody'); if (!GAL || !el) return;
+    document.getElementById('gnsssky').hidden = false;
+    const st = galAt(Date.parse(f.t));
+    // show the post hit hardest (lowest C/N0); with no jamming, the field centre at nominal C/N0
+    let k = -1, cn0 = 45; f.posts.forEach((r, i) => { if (r[1] < cn0) { cn0 = r[1]; k = i; } });
+    const who = k >= 0 && cn0 < 40 ? TL.posts[k].id : 'field centre';
+    if (who === 'field centre') cn0 = 45;
+    const sats = galTrack(st.sats, cn0), n = sats.filter((x) => x.tracked).length;
+    const key = `${st.t}|${who}|${sats.map((x) => +x.tracked).join('')}`; if (key === skyKey) return; skyKey = key;
+    const R = 70, P = (az, e) => { const r = R * (90 - e) / 90, a = az * Math.PI / 180; return [R + 10 + r * Math.sin(a), R + 10 - r * Math.cos(a)]; };
+    const svg = `<svg viewBox="0 0 160 160" class="skyplot">
+      ${[0, 30, 60].map((e) => `<circle cx="80" cy="80" r="${R * (90 - e) / 90}" class="ring"/>`).join('')}
+      <line x1="80" y1="10" x2="80" y2="150" class="ring"/><line x1="10" y1="80" x2="150" y2="80" class="ring"/>
+      <text x="80" y="8" class="card">N</text><text x="155" y="83" class="card">E</text><text x="80" y="159" class="card">S</text><text x="3" y="83" class="card">W</text>
+      ${sats.map((x) => { const [px, py] = P(x.az, x.el); return `<g class="sat ${!x.ok ? 'bad' : x.tracked ? 'trk' : 'lost'}"><circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5"/><text x="${(px + 7).toFixed(1)}" y="${(py + 3).toFixed(1)}">${x.prn.slice(1)}</text><title>${x.prn} az ${x.az}° el ${x.el}° · ${!x.ok ? 'unhealthy (as broadcast)' : x.tracked ? `tracked, ~${x.c.toFixed(0)} dB-Hz` : `lost, ~${Math.max(0, x.c).toFixed(0)} dB-Hz`}</title></g>`; }).join('')}
+    </svg>`;
+    el.innerHTML = `<div class="skywrap">${svg}<div class="skyinfo">
+        <div class="skybig ${n < 4 ? 'bad' : n < sats.length - 1 ? 'warn' : ''}">${n}<span>/${sats.length}</span></div>
+        <div>Galileo tracked at <b>${who}</b>${n < 4 ? '<br><span class="bad">no position fix (needs 4)</span>' : ''}</div>
+        <div class="skyleg"><span><i class="trk"></i>tracked</span><span><i class="lost"></i>lost to jamming</span><span><i class="bad"></i>unhealthy</span></div>
+      </div></div>
+      <p class="muted passnote">Satellite positions and health are real: Galileo broadcast ephemeris for this night (IGS). Per-satellite C/N0 is modelled from elevation minus the post's simulated jamming drop (assumed).</p>`;
+  }
   // ----- Real Sentinel-1/2 acquisitions over this field (CDSE catalogue, fetched by sim/cdse_passes.py)
   load(`data/${FIELD.id}/passes.json`).then((P) => {
     const el = document.getElementById('passbody'); if (!el || !P.passes) return;
@@ -1583,7 +1613,7 @@
       const key = st + (ji >= 40 ? '+' : '');
       if (m.state !== key) { m.state = key; m.setIcon(postIcon(st, ji >= 40)); }
       const bl = TL.posts[k].baseline ? TL.posts[k].baseline[Number(f.t.slice(11, 13))] : 0;
-      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}${LC.posts && LC.posts[TL.posts[k].id] ? `<br><span style="color:#7dffb0">real</span> land cover within 1 km: ${Object.entries(LC.posts[TL.posts[k].id]).slice(0, 3).map(([c, v]) => `${c} ${Math.round(v)}%`).join(', ')} <span class="muted">(ESA WorldCover, Sentinel-1/2)</span>` : ''}`);
+      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}${GAL ? (() => { const g = galTrack(galAt(Date.parse(f.t)).sats, cn0); return `<br><span style="color:#7dffb0">real</span> Galileo in view ${g.length}, tracking ${g.filter((x) => x.tracked).length} (orbits from the broadcast ephemeris)`; })() : ''}${LC.posts && LC.posts[TL.posts[k].id] ? `<br><span style="color:#7dffb0">real</span> land cover within 1 km: ${Object.entries(LC.posts[TL.posts[k].id]).slice(0, 3).map(([c, v]) => `${c} ${Math.round(v)}%`).join(', ')} <span class="muted">(ESA WorldCover, Sentinel-1/2)</span>` : ''}`);
       if (rf) m.rf.addTo(rfLayer);
       const tds = rows[k].children;
       tds[0].innerHTML = `${TL.posts[k].id}${spoof === 2 ? '<span class="flag">SPOOF</span>' : ''}${rf ? '<span class="flag" style="color:var(--t2)">RF</span>' : ''}`;
@@ -1633,6 +1663,7 @@
     renderFeed(nowMs, flash);
     if (!liveOn) renderAlerts(nowMs);
     renderCards(nowMs, f);
+    renderSky(f);
     fleetNow = { ms: nowMs, f }; renderFleet();
     updateKnownPaths(nowMs);
     scrub.value = i;

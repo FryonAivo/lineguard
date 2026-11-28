@@ -629,3 +629,22 @@ body.noaside .leaflet-right { right: calc(var(--gap) + 34px) !important; }
 .passleg span { display: inline-flex; align-items: center; gap: 4px; }
 .passleg .pt, .passleg .d0 { position: static; display: inline-block; width: 8px; height: 8px; }
 .passnote { font-size: 10.5px; margin: 6px 0 0; }
+
+/* Galileo sky plot (real orbits) */
+.skywrap { display: flex; gap: 12px; align-items: center; }
+.skyplot { width: 150px; height: 150px; flex-shrink: 0; }
+.skyplot .ring { fill: none; stroke: rgba(255,255,255,.18); stroke-width: .8; }
+.skyplot .card { fill: var(--muted); font-size: 8px; text-anchor: middle; }
+.skyplot .sat text { font-size: 8px; fill: var(--text); }
+.skyplot .sat.trk circle { fill: #e8e8e8; stroke: #fff; }
+.skyplot .sat.lost circle { fill: none; stroke: #ff5a4f; stroke-width: 1.4; }
+.skyplot .sat.lost text { fill: #ff8a80; }
+.skyplot .sat.bad circle { fill: none; stroke: #777; stroke-dasharray: 2 2; }
+.skyplot .sat.bad text { fill: #888; }
+.skyinfo { font-size: 11.5px; }
+.skybig { font-size: 30px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.skybig span { font-size: 14px; color: var(--muted); }
+.skybig.warn { color: #ffb347; } .skybig.bad, .skyinfo .bad { color: #ff5a4f; }
+.skyleg { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; font-size: 10.5px; color: var(--muted); }
+.skyleg i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.skyleg i.trk { background: #e8e8e8; } .skyleg i.lost { border: 1.4px solid #ff5a4f; } .skyleg i.bad { border: 1px dashed #777; }
