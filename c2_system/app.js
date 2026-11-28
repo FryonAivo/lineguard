@@ -304,12 +304,12 @@
             ${conf ? `<p>Why tasked: ${d.reason}</p>` : ''}
             <p>Alternative: ${d.satellite.label}. ${d.satellite.note}</p>
           </details>
-          <div class="btns"><button data-act="t3" data-id="${d.id}">Compare imagery</button><button data-act="sat" data-id="${d.id}">Show satellite option</button></div>
+          <div class="btns"><button data-act="t3" data-id="${d.id}">UAV sensor view</button><button data-act="sat" data-id="${d.id}">Show satellite option</button></div>
         </div>`;
       }).join('');
       cardsEl.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', () => {
         const d = state.find((x) => x.d.id === b.dataset.id).d;
-        if (b.dataset.act === 't3') openT3(d); else satPass(d);
+        if (b.dataset.act === 't3') openT3(); else satPass(d);
       }));
     }
     const stEl = document.getElementById('tkstatus');
@@ -321,6 +321,7 @@
     }
 
     renderFeed2(u);
+    updateSens(f);
 
     // UAVs (positions come from the simulator)
     droneLayer.clearLayers();
@@ -435,37 +436,67 @@
         if (!map.getPane('vhr')) map.createPane('vhr').style.zIndex = 350;
         map.setView(c, 14, { animate: false });
         L.tileLayer(ESRI, { bounds: vb, maxZoom: 19, maxNativeZoom: 18, pane: 'vhr' }).addTo(satLayer);
-        L.popup({ autoPan: false }).setLatLng(L.latLng(c.lat + 0.011, c.lng)).setContent(`<b>VHR satellite option</b><br>${d.satellite.note}<br><button id="cmpbtn">Compare with Sentinel-2 10 m</button>`).openOn(map);
-        setTimeout(() => { const btn = document.getElementById('cmpbtn'); if (btn) btn.onclick = () => openT3(d); }, 0);
+        L.popup({ autoPan: false }).setLatLng(L.latLng(c.lat + 0.011, c.lng)).setContent(`<b>VHR satellite option</b><br>${d.satellite.note}`).openOn(map);
       }
     }, 40);
   }
 
-  // T3 modal: before/after slider, Sentinel-2 (10 m) under, high-res on top
-  let mA, mB;
-  function openT3(d) {
+  // UAV sensor view: live view from the UAV, by sensor (auto = what the system picked)
+  let sm, sensSel = 'auto', sensOpen = false, sensFrame = null, lidarKey = '';
+  const SENS_LABEL = { eo: 'EO DAY CAMERA', thermal: 'THERMAL IR', lidar: 'LIDAR' };
+  document.querySelectorAll('#senstabs button').forEach((b) => b.addEventListener('click', () => { sensSel = b.dataset.s; lidarKey = ''; if (sensFrame) updateSens(sensFrame); }));
+  function openT3() {
     document.getElementById('modal').hidden = false;
-    const c = L.latLng(d.aoi_center[1], d.aoi_center[0]);
-    if (!mA) {
-      mA = L.map('t3a', { zoomControl: false, attributionControl: true });
-      L.tileLayer(S2, { attribution: S2_ATTR, maxZoom: 19, maxNativeZoom: 15 }).addTo(mA);
-      mB = L.map('t3b', { zoomControl: true, attributionControl: true });
-      L.tileLayer(ESRI, { attribution: 'Esri World Imagery (example stand-in for T3)', maxZoom: 19, maxNativeZoom: 18 }).addTo(mB);
-      mB.on('move zoom', () => mA.setView(mB.getCenter(), mB.getZoom(), { animate: false }));
-      const slider = document.getElementById('swipe');
-      const clip = () => { document.getElementById('t3b').style.clipPath = `inset(0 0 0 ${slider.value}%)`; document.getElementById('swipeline').style.left = `${slider.value}%`; };
-      slider.oninput = clip; clip();
+    sensOpen = true;
+    if (!sm) {
+      sm = L.map('sensmap', { zoomControl: true, attributionControl: true });
+      L.tileLayer(ESRI, { attribution: 'Esri World Imagery (stand-in for the UAV camera)', maxZoom: 19, maxNativeZoom: 18 }).addTo(sm);
     }
-    setTimeout(() => {
-      mA.invalidateSize(); mB.invalidateSize();
-      mB.setView(c, 16);
-      [mA, mB].forEach((m) => {
-        if (m.aoiPoly) m.removeLayer(m.aoiPoly);
-        m.aoiPoly = L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: C.t3, weight: 2, fill: false }).addTo(m);
-      });
-    }, 50);
+    setTimeout(() => { sm.invalidateSize(); if (sensFrame) updateSens(sensFrame, true); }, 50);
   }
-  document.getElementById('modal-close').onclick = () => { document.getElementById('modal').hidden = true; };
+  function drawLidar(cv, withTarget) {
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+    g.fillStyle = '#05080b'; g.fillRect(0, 0, W, H);
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const col = (z) => `hsl(${220 - 200 * z}, 90%, ${32 + 32 * z}%)`;
+    for (let i = 0; i < 16000; i++) { const canopy = rnd() < 0.5; g.fillStyle = col(canopy ? 0.6 + 0.4 * rnd() : 0.12 * rnd()); g.fillRect(rnd() * W, rnd() * H, 1.6, 1.6); }
+    for (let i = 0; i < 1400; i++) { const x = W * 0.42 + rnd() * W * 0.16, y = H * 0.42 + rnd() * H * 0.14; g.fillStyle = col(0.22 + 0.08 * rnd()); g.fillRect(x, y, 1.6, 1.6); } // track under canopy
+    if (withTarget) {
+      for (let i = 0; i < 900; i++) { const x = W * 0.47 + rnd() * W * 0.06, y = H * 0.46 + rnd() * H * 0.06; g.fillStyle = col(0.36 + 0.06 * rnd()); g.fillRect(x, y, 1.8, 1.8); }
+      g.strokeStyle = '#49c47e'; g.lineWidth = 1.5; g.strokeRect(W * 0.455, H * 0.44, W * 0.09, H * 0.1);
+    }
+  }
+  function updateSens(f, recenter) {
+    sensFrame = f;
+    if (!sensOpen || !sm) return;
+    const u = f.uav, tr = f.track;
+    const wrap = document.getElementById('senswrap'), hud = document.getElementById('senshud'), note = document.getElementById('sensnote');
+    document.querySelectorAll('#senstabs button').forEach((b) => b.classList.toggle('on', b.dataset.s === sensSel));
+    if (!u || u.phase === 'launching') {
+      wrap.className = 'off'; hud.textContent = u ? 'UAV launching' : 'No UAV tasked yet';
+      document.getElementById('sensauto').textContent = ''; note.textContent = ''; return;
+    }
+    const mode = sensSel === 'auto' ? (u.sensor || 'thermal') : sensSel;
+    const night = u.sensor !== 'eo';
+    const occluded = u.sensor === 'lidar'; // the simulator switches to LiDAR when the canopy hides the vehicle
+    const sees = u.acquired && u.lock && (mode === 'lidar' ? occluded || true : !occluded);
+    const ctr = sees && tr ? L.latLng(tr.pos[1], tr.pos[0]) : L.latLng(u.pos[1], u.pos[0]);
+    sm.setView(ctr, recenter ? 17 : sm.getZoom() || 17, { animate: false });
+    wrap.className = mode + (mode === 'eo' && night ? ' dark' : '') + (sees ? ' lock' : '');
+    document.getElementById('sensauto').textContent = `Auto pick now: ${SENS_LABEL[u.sensor] || '–'}${u.sensor_why ? ` (${u.sensor_why})` : ''}`;
+    if (mode === 'lidar') {
+      const key = `${sees}`;
+      if (key !== lidarKey) { lidarKey = key; drawLidar(document.getElementById('senslidar'), sees); }
+    }
+    const status = sees ? 'TARGET LOCKED · AUTO-TRACK' : u.acquired ? 'NO TARGET IN VIEW' : 'SCANNING';
+    hud.innerHTML = `<b>${SENS_LABEL[mode]}</b> · ${status} · GNSS ${u.gnss === 'DENIED' ? 'DENIED (visual-inertial nav)' : 'OK'} · ${hhmm(f.t)}`;
+    const pl = (TL.events.find((e) => e.properties.type === 'tasking') || {}).properties?.details?.drone?.payload || {};
+    const spec = pl[mode] ? `${pl[mode].label}: ${pl[mode].use}${pl[mode].detect_km ? `, ~${pl[mode].detect_km} km` : ''}${pl[mode].range_km ? `, ~${pl[mode].range_km} km range` : ''} (assumed).` : '';
+    const why = mode === 'eo' && night ? ' At night the EO camera sees almost nothing, which is why the system uses thermal.'
+      : mode === 'thermal' && occluded ? ' The vehicle is under tree cover, so thermal loses it; the system switches to LiDAR.' : '';
+    note.textContent = `${spec}${why} Imagery is a stand-in (Esri basemap${mode === 'thermal' ? ' filtered to look thermal' : ''}${mode === 'lidar' ? '; LiDAR is a synthetic point cloud' : ''}), not a capture.`;
+  }
+  document.getElementById('modal-close').onclick = () => { document.getElementById('modal').hidden = true; sensOpen = false; };
 
   // --------------------------------------------------------- render ---
   let lastCells = {};

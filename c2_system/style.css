@@ -258,13 +258,22 @@ footer { position: fixed; z-index: 1000; left: var(--gap); right: calc(var(--pan
 .modal-head b { font-weight: 600; font-size: 14px; }
 .modal-head .note { color: var(--t2); font-size: 12px; }
 .modal-head button { margin-left: auto; }
-#swipewrap { position: relative; height: min(440px, 60vh); }
-#t3a, #t3b { position: absolute; inset: 0; }
-#t3a { z-index: 1; } #t3b { z-index: 2; }
-#swipeline { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff; z-index: 1000; pointer-events: none; }
-#swipewrap .side { position: absolute; top: 0; z-index: 1000; font: 10.5px var(--mono); background: rgba(0,0,0,.75); padding: 3px 7px; pointer-events: none; }
-#swipewrap .side.l { left: 0; } #swipewrap .side.r { right: 0; }
-#swipe { width: 100%; margin: 10px 0; accent-color: #fff; }
+/* UAV sensor view */
+.senstabs { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.senstabs button.on { outline: 1px solid #49c47e; color: #9fe3b5; }
+#sensauto { margin-left: auto; font: 11px var(--mono); color: var(--muted); }
+#senswrap { position: relative; height: min(440px, 60vh); background: #05080b; overflow: hidden; }
+#sensmap, #senslidar { position: absolute; inset: 0; width: 100%; height: 100%; }
+#senslidar { display: none; z-index: 500; }
+#senswrap.lidar #senslidar { display: block; }
+#senswrap.thermal #sensmap .leaflet-tile-pane { filter: grayscale(1) contrast(1.7) brightness(.7); }
+#senswrap.eo.dark #sensmap .leaflet-tile-pane { filter: brightness(.18) saturate(.4); }
+#senswrap.off #sensmap { visibility: hidden; }
+#sensbox, #senshot { position: absolute; left: 50%; top: 50%; z-index: 600; pointer-events: none; display: none; }
+#senswrap.lock:not(.lidar) #sensbox { display: block; width: 64px; height: 40px; margin: -20px -32px; border: 1.5px solid #49c47e; }
+#senswrap.thermal.lock #senshot { display: block; width: 26px; height: 14px; margin: -7px -13px; background: #fff; border-radius: 4px; box-shadow: 0 0 16px 6px rgba(255,255,255,.75); }
+#senshud { position: absolute; left: 0; top: 0; z-index: 700; font: 11px var(--mono); background: rgba(0,0,0,.75); color: #9fe3b5; padding: 4px 8px; pointer-events: none; }
+#sensnote { margin-top: 8px; }
 
 /* --- placeholder fields ----------------------------------------------- */
 body.placeholder .provenance { visibility: hidden; }
