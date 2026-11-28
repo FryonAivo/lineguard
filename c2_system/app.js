@@ -652,6 +652,87 @@
   const predLayer = L.layerGroup().addTo(map);
   layerCtl.addOverlay(predLayer, 'Track and predicted path');
   layerCtl.addOverlay(droneLayer, 'T3 UAV');
+
+  // ----- Fleet: every drone base in the field, its drones, their stats and charging state (notional, assumed)
+  const FLEET = await load('data/fleet.json').catch(() => null);
+  const FSITE = FLEET && FLEET.sites[FIELD.id];
+  const fleetLayer = L.layerGroup();
+  const fleetMarkers = {};
+  if (FSITE) {
+    FSITE.bases.forEach((b) => {
+      fleetMarkers[b.id] = L.marker([b.pos[1], b.pos[0]], { icon: symIcon(SYM.base(C.friend, 'rgba(0,0,0,.65)'), 20, 14, `${b.id} ${b.name.toUpperCase()}`, true) })
+        .bindTooltip('').on('click', () => openFleet(b.id)).addTo(fleetLayer);
+    });
+    fleetLayer.addTo(map);
+    layerCtl.addOverlay(fleetLayer, 'UAV bases (fleet, notional)');
+  }
+  const FSTATE = { ready: ['READY', 'ok'], charging: ['CHARGING', 'chg'], maintenance: ['MAINTENANCE', 'mnt'], launching: ['LAUNCHING', 'fly'], flight: ['IN FLIGHT', 'fly'], tracking: ['TRACKING', 'fly'], rtb: ['RETURNING', 'fly'] };
+  function droneStatus(dr, nowMs, f) {
+    const ty = FLEET.types[dr.type];
+    const charge = (b0, fromMs) => { const b = Math.min(100, b0 + ty.charge_pct_per_min * Math.max(0, nowMs - fromMs) / 6e4); return b >= 100 ? { st: 'ready', batt: 100 } : { st: 'charging', batt: b, full: (100 - b) / ty.charge_pct_per_min }; };
+    if (dr.tasked && f && f.uav && droneTask && nowMs >= Date.parse(droneTask.created)) {
+      const u = f.uav;
+      if (u.landed) return { ...charge(u.battery_pct, Date.parse(u.landed)), task: droneTask.id };
+      const st = u.rtb ? 'rtb' : u.phase === 'launching' ? 'launching' : u.acquired && u.lock ? 'tracking' : 'flight';
+      return { st, batt: u.battery_pct ?? 100, task: droneTask.id, pos: u.pos };
+    }
+    if (dr.state === 'maintenance') return { st: 'maintenance', batt: dr.batt };
+    if (dr.state === 'charging') return charge(dr.batt, t0);
+    return { st: 'ready', batt: 100 };
+  }
+  const fleetEl = document.createElement('div');
+  fleetEl.id = 'fleetview'; fleetEl.hidden = true;
+  document.body.appendChild(fleetEl);
+  let fleetNow = { ms: t0, f: null }, fleetSel = null;
+  function openFleet(baseId) { if (!FSITE) return; fleetSel = baseId || null; fleetEl.hidden = false; fleetEl.dataset.key = ''; renderFleet(); holoKick(); }
+  function closeFleet() { fleetEl.hidden = true; }
+  document.getElementById('fleetbtn').onclick = () => (fleetEl.hidden ? openFleet() : closeFleet());
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !fleetEl.hidden) closeFleet(); });
+  fleetEl.addEventListener('click', (e) => {
+    if (e.target === fleetEl || e.target.closest('.fl-close')) return closeFleet();
+    const loc = e.target.closest('[data-locate]');
+    if (loc) { const b = FSITE.bases.find((x) => x.id === loc.dataset.locate); closeFleet(); map.setView([b.pos[1], b.pos[0]], Math.max(map.getZoom(), 11)); if (m3 && document.body.classList.contains('is3d')) m3.jumpTo({ center: b.pos }); }
+  });
+  function renderFleet() {
+    if (!FSITE) { document.getElementById('fleetbtn').hidden = true; return; }
+    const { ms, f } = fleetNow;
+    const rows = FSITE.bases.map((b) => ({ b, ds: b.drones.map((dr) => ({ dr, ty: FLEET.types[dr.type], s: droneStatus(dr, ms, f) })) }));
+    const all = rows.flatMap((r) => r.ds);
+    const n = (st) => all.filter((x) => x.s.st === st).length;
+    const airborne = all.filter((x) => ['launching', 'flight', 'tracking', 'rtb'].includes(x.s.st)).length;
+    document.getElementById('fleetsum').textContent = ` ${n('ready')}/${all.length} ready${airborne ? ` · ${airborne} up` : ''}`;
+    rows.forEach(({ b, ds }) => fleetMarkers[b.id]?.setTooltipContent(`<b>${b.name}</b> drone base (notional)<br>${ds.map(({ dr, s }) => `${dr.id}: ${FSTATE[s.st][0].toLowerCase()} ${Math.round(s.batt)}%`).join('<br>')}<br><i>click for the fleet view</i>`));
+    if (fleetEl.hidden) return;
+    const key = `${fleetSel}|${all.map((x) => `${x.s.st}${Math.round(x.s.batt)}`).join()}`;
+    if (fleetEl.dataset.key === key) return;
+    const fresh = !fleetEl.dataset.key; fleetEl.dataset.key = key;
+    const rng = (ty, batt) => ty.cruise_kmh * ty.endurance_min * Math.max(0, batt - ty.reserve_pct) / 100 / 60 / 2;
+    const html = `<div class="fl-box">
+      <div class="fl-head"><b>Fleet</b><span class="fl-sub">${FIELD.name || FIELD.id} · ${tLocal(ms)} · ${all.length} drones at ${rows.length} bases</span>
+        <span class="fl-counts"><i class="ok">${n('ready')} ready</i><i class="chg">${n('charging')} charging</i><i class="fly">${airborne} airborne</i><i class="mnt">${n('maintenance')} maintenance</i></span>
+        <button class="fl-close" aria-label="Close fleet view">✕</button></div>
+      <div class="fl-grid">${rows.map(({ b, ds }) => `<section class="fl-base${fleetSel === b.id ? ' sel' : ''}">
+        <div class="fl-bhead"><b>${b.id} · ${b.name}</b>${b.main ? '<span class="tag">tasking base</span>' : ''}<button data-locate="${b.id}">Show on map</button></div>
+        <div class="fl-bsub">${b.pos[1].toFixed(3)}°N ${b.pos[0].toFixed(3)}°E · ${ds.filter((x) => x.s.st === 'ready').length}/${ds.length} ready · charging pads ${ds.length} (assumed)</div>
+        ${ds.map(({ dr, ty, s }) => { const [lbl, cls] = FSTATE[s.st]; const bc = s.batt <= 20 ? 'bad' : s.batt <= 40 ? 'warn' : '';
+          return `<div class="fl-drone">
+          <canvas class="holocv" width="220" height="140" data-type="${dr.type}" data-spin="${cls === 'fly' ? 'fast' : s.st === 'maintenance' ? 'off' : 'slow'}"></canvas>
+          <div class="fl-dinfo">
+            <div class="fl-drow"><b>${dr.id}</b><span class="chip ${cls}">${lbl}${s.st === 'charging' ? ' ⚡' : ''}</span></div>
+            <div class="fl-type">${ty.label}${s.task ? ` · on ${s.task}` : ''}</div>
+            <div class="fl-batt ${bc}"><span class="batt"><i style="width:${s.batt}%"></i></span>${Math.round(s.batt)}%${s.st === 'charging' ? ` · full in ${Math.ceil(s.full)} min` : ''}${s.st === 'maintenance' && dr.note ? ` · ${dr.note}` : ''}</div>
+            <dl><dt>Range now</dt><dd>${Math.round(rng(ty, s.batt))} km radius</dd><dt>Full range</dt><dd>${Math.round(rng(ty, 100))} km</dd>
+              <dt>Endurance</dt><dd>${ty.endurance_min} min</dd><dt>Cruise</dt><dd>${ty.cruise_kmh} km/h</dd>
+              <dt>Control</dt><dd>AUTO · manual takeover</dd><dt>Sensors</dt><dd>${ty.sensors.join(', ')}</dd></dl>
+          </div></div>`; }).join('')}
+      </section>`).join('')}</div>
+      <p class="fl-note">${FLEET.comment}</p></div>`;
+    const sc = fleetEl.querySelector('.fl-grid')?.scrollTop || 0;
+    fleetEl.innerHTML = html;
+    if (!fresh) fleetEl.querySelector('.fl-grid').scrollTop = sc;
+    if (fresh && fleetSel) fleetEl.querySelector('.fl-base.sel')?.scrollIntoView({ block: 'nearest' });
+    holoKick();
+  }
   const friendLayer = L.layerGroup().addTo(map);
   layerCtl.addOverlay(friendLayer, 'Friendly forces (blue force tracking)');
   // Settlement masks and public roads from OpenStreetMap, used by the interference filters
@@ -762,7 +843,7 @@
       const d = droneTask;
       const base = L.latLng(d.drone.base[1], d.drone.base[0]);
       const pos = L.latLng(u.pos[1], u.pos[0]);
-      L.marker(base, { icon: baseIcon }).bindTooltip(`UAV base: ${d.drone.base_name} (assumed)`).addTo(droneLayer);
+      if (!FSITE) L.marker(base, { icon: baseIcon }).bindTooltip(`UAV base: ${d.drone.base_name} (assumed)`).addTo(droneLayer);
       const R = uavRange(d.drone);
       L.circle(base, { radius: R.radius * 1000, color: '#ffffff', weight: 1.2, opacity: 0.45, dashArray: '2 6', fill: false }).bindTooltip(`UAV operating radius ~${Math.round(R.radius)} km (assumed: ${R.e} min endurance at ${d.drone.cruise_kmh} km/h, out and back, ${R.r}% reserve)`, { sticky: true }).addTo(droneLayer);
       if (u.intercept && !u.acquired) {
@@ -794,10 +875,15 @@
   const HOLO = { lock: false, idle: false, landed: false, raf: 0 };
   function holoLoop(ts) {
     HOLO.raf = 0;
-    const cv = document.querySelector('canvas.uavmodel');
-    if (!cv) return;
+    const cvs = [...document.querySelectorAll('canvas.uavmodel, canvas.holocv')].filter((c) => c.offsetParent);
+    if (!document.querySelector('canvas.uavmodel, canvas.holocv')) return;
     HOLO.raf = requestAnimationFrame(holoLoop);
-    const g = cv.getContext('2d'), W = cv.width, H = cv.height, t = ts / 1000;
+    cvs.forEach((cv, n) => drawHolo(cv, ts / 1000 + n * 1.7, cv.classList.contains('uavmodel') ? HOLO
+      : { type: cv.dataset.type, lock: false, idle: cv.dataset.spin !== 'fast', landed: cv.dataset.spin === 'off' }));
+  }
+  const holoKick = () => { if (!HOLO.raf) HOLO.raf = requestAnimationFrame(holoLoop); };
+  function drawHolo(cv, t, HOLO) {
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height;
     g.clearRect(0, 0, W, H);
     const yaw = t * 0.6, pitch = 0.55 + 0.06 * Math.sin(t * 0.7), S = H / 19, cx = W / 2, cy = H / 2 + H / 9;
     const bob = HOLO.landed ? 0 : Math.sin(t * 1.8) * 0.25;
@@ -819,6 +905,7 @@
     // ground grid + shadow disc
     for (let k = -3; k <= 3; k++) { seg([[k * 3, -4.5, -9], [k * 3, -4.5, 9]], 0.12, 1); seg([[-9, -4.5, k * 3], [9, -4.5, k * 3]], 0.12, 1); }
     seg(ring([0, 0], 6.5, -4.5, 40), 0.25, 1);
+    if (HOLO.type === 'fw') { drawFW(seg, ring, t, HOLO); return finishHolo(g, W, H, t); }
     // body: octagonal hull, top and bottom rings joined
     const hull = (y, r) => Array.from({ length: 9 }, (_, k) => [r * Math.cos((k / 8) * 2 * Math.PI + Math.PI / 8), y, 1.3 * r * Math.sin((k / 8) * 2 * Math.PI + Math.PI / 8)]);
     const top = hull(0.9, 1.6), mid = hull(0, 2.1), bot = hull(-0.8, 1.5);
@@ -840,6 +927,25 @@
     // gimbal ball + view cone to the ground
     seg(ring([0, 0.6], 0.8, -1.2, 14), 1, 1.3);
     if (!HOLO.landed) { const a = HOLO.lock ? 0.55 : 0.2; [[-2.2, -2.2], [2.2, -2.2], [2.2, 2.2], [-2.2, 2.2]].forEach(([x, z]) => seg([[0, -1.3, 0.6], [x, -4.5, z + 0.6]], a, 1)); seg([[-2.2, -4.5, -1.6], [2.2, -4.5, -1.6], [2.2, -4.5, 2.8], [-2.2, -4.5, 2.8]], a, 1, true); }
+    finishHolo(g, W, H, t);
+  }
+  // fixed-wing VTOL: fuselage, wing, V-tail, two booms with four lift rotors, pusher prop
+  function drawFW(seg, ring, t, o) {
+    const fus = (y, r) => [[0, y + r, 5], [r, y, 4], [r, y, -4], [0, y + r * 0.5, -6.5], [-r, y, -4], [-r, y, 4], [0, y + r, 5]];
+    seg(fus(0.2, 0.9), 1, 1.6); seg([[0, -0.6, 5], [0, -0.7, -4], [0, 0.1, -6.5]], 0.6, 1.2);
+    seg([[0, 1.1, 5], [0, 0.2, 6.6], [0, -0.6, 5]], 0.9, 1.3); // nose
+    seg([[-8.5, 0.6, 1.4], [8.5, 0.6, 1.4], [8.5, 0.6, -0.2], [-8.5, 0.6, -0.2]], 1, 1.6, true); // wing
+    seg([[0, 0.6, -6], [-2.2, 2.2, -7], [-2.2, 2.2, -7.8], [0, 0.6, -7.2]], 0.9, 1.3); seg([[0, 0.6, -6], [2.2, 2.2, -7], [2.2, 2.2, -7.8], [0, 0.6, -7.2]], 0.9, 1.3); // V-tail
+    [-3.6, 3.6].forEach((x) => seg([[x, 0.4, 4.2], [x, 0.4, -4.6]], 0.9, 1.6)); // booms
+    [[-3.6, 4.2], [-3.6, -4.6], [3.6, 4.2], [3.6, -4.6]].forEach(([x, z], k) => {
+      seg(ring([x, z], 1.9, 0.9, 28), 0.28, 1);
+      const sp = (o.idle || o.landed ? t * 1.5 : t * 26) * (k % 2 ? -1 : 1) + k;
+      seg([[x + 1.8 * Math.cos(sp), 0.9, z + 1.8 * Math.sin(sp)], [x - 1.8 * Math.cos(sp), 0.9, z - 1.8 * Math.sin(sp)]], 1, 1.6);
+    });
+    const pp = t * (o.idle || o.landed ? 2 : 30); seg([[1.2 * Math.cos(pp), 0.2 + 1.2 * Math.sin(pp), -6.6], [-1.2 * Math.cos(pp), 0.2 - 1.2 * Math.sin(pp), -6.6]], 1, 1.6); // pusher
+    seg(ring([0, 2.5], 0.6, -0.9, 12), 1, 1.2); // gimbal
+  }
+  function finishHolo(g, W, H, t) {
     g.shadowBlur = 0;
     // scanlines + sweep
     g.fillStyle = 'rgba(0,0,0,0.28)'; for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
@@ -851,7 +957,7 @@
   const uavRange = (dr) => { const e = dr.endurance_min || 90, r = dr.reserve_pct ?? 20; return { e, r, radius: dr.cruise_kmh * e * (1 - r / 100) / 60 / 2 }; };
   function renderUavStat(u, f, d, nowMs) {
     const el = document.getElementById('uavkv'); if (!el || !u || !d) return;
-    if (!HOLO.raf) HOLO.raf = requestAnimationFrame(holoLoop);
+    holoKick();
     const i = frames.indexOf(f), pf = i > 0 ? frames[i - 1].uav : null;
     const gs = pf && pf.pos ? kmBetween(pf.pos, u.pos) / (stepMs / 3.6e6) : 0;
     const air = u.air_min != null ? u.air_min * 6e4 : nowMs - Date.parse(d.created) - d.drone.launch_min * 6e4;
@@ -1389,6 +1495,7 @@
     renderFeed(nowMs, flash);
     if (!liveOn) renderAlerts(nowMs);
     renderCards(nowMs, f);
+    fleetNow = { ms: nowMs, f }; renderFleet();
     updateKnownPaths(nowMs);
     scrub.value = i;
   }

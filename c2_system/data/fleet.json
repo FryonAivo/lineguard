@@ -1,0 +1,358 @@
+{
+ "comment": "NOTIONAL fleet for the demo: base locations (town centres), airframes, endurance, cruise speed, charge rate and the starting states are ASSUMPTIONS, not a real inventory or product specs. The tasked UAV's state comes from the simulator; the others are scripted.",
+ "types": {
+  "quad": {
+   "label": "LG-UAV · VTOL quadcopter",
+   "endurance_min": 90,
+   "cruise_kmh": 90,
+   "reserve_pct": 20,
+   "charge_pct_per_min": 1.5,
+   "sensors": [
+    "EO",
+    "Thermal IR",
+    "LiDAR",
+    "RF/GNSS-interference"
+   ],
+   "role": "tasked intercept and auto-track"
+  },
+  "fw": {
+   "label": "LG-FW · fixed-wing VTOL",
+   "endurance_min": 240,
+   "cruise_kmh": 110,
+   "reserve_pct": 20,
+   "charge_pct_per_min": 0.6,
+   "sensors": [
+    "EO",
+    "Thermal IR",
+    "RF/GNSS-interference"
+   ],
+   "role": "long-range corridor patrol"
+  }
+ },
+ "sites": {
+  "strandzha": {
+   "bases": [
+    {
+     "id": "B1",
+     "name": "Malko Tarnovo",
+     "pos": [
+      27.528,
+      41.979
+     ],
+     "main": true,
+     "drones": [
+      {
+       "id": "UAV-11",
+       "type": "quad",
+       "state": "ready",
+       "batt": 100,
+       "tasked": true
+      },
+      {
+       "id": "UAV-12",
+       "type": "quad",
+       "state": "charging",
+       "batt": 46
+      },
+      {
+       "id": "FW-13",
+       "type": "fw",
+       "state": "ready",
+       "batt": 100
+      }
+     ]
+    },
+    {
+     "id": "B2",
+     "name": "Sredets",
+     "pos": [
+      27.18,
+      42.346
+     ],
+     "main": false,
+     "drones": [
+      {
+       "id": "UAV-21",
+       "type": "quad",
+       "state": "ready",
+       "batt": 100
+      },
+      {
+       "id": "UAV-22",
+       "type": "quad",
+       "state": "maintenance",
+       "batt": 0,
+       "note": "rotor motor swap (scripted)"
+      }
+     ]
+    },
+    {
+     "id": "B3",
+     "name": "Tsarevo",
+     "pos": [
+      27.851,
+      42.17
+     ],
+     "main": false,
+     "drones": [
+      {
+       "id": "UAV-31",
+       "type": "quad",
+       "state": "charging",
+       "batt": 72
+      },
+      {
+       "id": "FW-32",
+       "type": "fw",
+       "state": "charging",
+       "batt": 18
+      }
+     ]
+    }
+   ]
+  },
+  "blacksea": {
+   "bases": [
+    {
+     "id": "B1",
+     "name": "Nesebar",
+     "pos": [
+      27.73,
+      42.66
+     ],
+     "main": true,
+     "drones": [
+      {
+       "id": "UAV-11",
+       "type": "quad",
+       "state": "ready",
+       "batt": 100,
+       "tasked": true
+      },
+      {
+       "id": "UAV-12",
+       "type": "quad",
+       "state": "charging",
+       "batt": 55
+      },
+      {
+       "id": "FW-13",
+       "type": "fw",
+       "state": "ready",
+       "batt": 100
+      }
+     ]
+    },
+    {
+     "id": "B2",
+     "name": "Varna",
+     "pos": [
+      27.91,
+      43.21
+     ],
+     "main": false,
+     "drones": [
+      {
+       "id": "UAV-21",
+       "type": "quad",
+       "state": "ready",
+       "batt": 100
+      },
+      {
+       "id": "FW-22",
+       "type": "fw",
+       "state": "charging",
+       "batt": 35
+      }
+     ]
+    },
+    {
+     "id": "B3",
+     "name": "Burgas",
+     "pos": [
+      27.47,
+      42.5
+     ],
+     "main": false,
+     "drones": [
+      {
+       "id": "UAV-31",
+       "type": "quad",
+       "state": "maintenance",
+       "batt": 0,
+       "note": "camera gimbal recalibration (scripted)"
+      },
+      {
+       "id": "UAV-32",
+       "type": "quad",
+       "state": "ready",
+       "batt": 100
+      }
+     ]
+    }
+   ]
+  },
+  "evros": {
+   "bases": [
+    {
+     "id": "B1",
+     "name": "Orestiada",
+     "pos": [
+      26.53,
+      41.5
+     ],
+     "main": true,
+     "drones": [
+      {
+       "id": "UAV-11",
+       "type": "quad",
+       "state": "ready",
+       "batt": 100,
+       "tasked": true
+      },
+      {
+       "id": "UAV-12",
+       "type": "quad",
+       "state": "charging",
+       "batt": 38
+      },
+      {
+       "id": "FW-13",
+       "type": "fw",
+       "state": "ready",
+       "batt": 100
+      }
+     ]
+    },
+    {
+     "id": "B2",
+     "name": "Soufli",
+     "pos": [
+      26.3,
+      41.2
+     ],
+     "main": false,
+     "drones": [
+      {
+       "id": "UAV-21",
+       "type": "quad",
+       "state": "ready",
+       "batt": 100
+      },
+      {
+       "id": "UAV-22",
+       "type": "quad",
+       "state": "charging",
+       "batt": 81
+      }
+     ]
+    },
+    {
+     "id": "B3",
+     "name": "Alexandroupoli",
+     "pos": [
+      25.87,
+      40.85
+     ],
+     "main": false,
+     "drones": [
+      {
+       "id": "FW-31",
+       "type": "fw",
+       "state": "charging",
+       "batt": 22
+      },
+      {
+       "id": "UAV-32",
+       "type": "quad",
+       "state": "maintenance",
+       "batt": 0,
+       "note": "battery pack replacement (scripted)"
+      }
+     ]
+    }
+   ]
+  },
+  "podlasie": {
+   "bases": [
+    {
+     "id": "B1",
+     "name": "Sokółka",
+     "pos": [
+      23.5,
+      53.4
+     ],
+     "main": true,
+     "drones": [
+      {
+       "id": "UAV-11",
+       "type": "quad",
+       "state": "ready",
+       "batt": 100,
+       "tasked": true
+      },
+      {
+       "id": "UAV-12",
+       "type": "quad",
+       "state": "charging",
+       "batt": 61
+      },
+      {
+       "id": "FW-13",
+       "type": "fw",
+       "state": "ready",
+       "batt": 100
+      }
+     ]
+    },
+    {
+     "id": "B2",
+     "name": "Białystok",
+     "pos": [
+      23.16,
+      53.13
+     ],
+     "main": false,
+     "drones": [
+      {
+       "id": "UAV-21",
+       "type": "quad",
+       "state": "ready",
+       "batt": 100
+      },
+      {
+       "id": "FW-22",
+       "type": "fw",
+       "state": "charging",
+       "batt": 27
+      }
+     ]
+    },
+    {
+     "id": "B3",
+     "name": "Hajnówka",
+     "pos": [
+      23.58,
+      52.74
+     ],
+     "main": false,
+     "drones": [
+      {
+       "id": "UAV-31",
+       "type": "quad",
+       "state": "charging",
+       "batt": 64
+      },
+      {
+       "id": "UAV-32",
+       "type": "quad",
+       "state": "maintenance",
+       "batt": 0,
+       "note": "firmware update (scripted)"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -578,3 +578,39 @@ body.noaside .leaflet-right { right: calc(var(--gap) + 34px) !important; }
 .uavtoggle + .uavstat { margin-top: 0; border-top: 0; }
 .uavstat.closed { display: none; }
 #modal-close { font-size: 14px; padding: 4px 10px; cursor: pointer; }
+
+/* Fleet view: bases, drones, charging (notional) */
+.fleetbtn { margin-left: 12px; padding: 4px 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.22); color: var(--text); font: inherit; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+.fleetbtn:hover { border-color: rgba(255,255,255,.5); }
+.fleetbtn span { color: var(--muted); letter-spacing: .02em; text-transform: none; margin-left: 6px; }
+#fleetview { position: fixed; inset: 0; z-index: 2100; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 64px 16px 16px; }
+#fleetview[hidden] { display: none; }
+.fl-box { width: min(1240px, 100%); max-height: 100%; display: flex; flex-direction: column; background: rgba(8,12,15,.94); border: 1px solid rgba(255,255,255,.16); }
+.fl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 14px; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.fl-head b { font-size: 15px; letter-spacing: .14em; text-transform: uppercase; }
+.fl-sub { color: var(--muted); font-size: 12px; }
+.fl-counts { display: flex; gap: 6px; flex-wrap: wrap; }
+.fl-counts i, .chip { font-style: normal; font-size: 10.5px; letter-spacing: .06em; padding: 2px 7px; border: 1px solid currentColor; }
+#fleetview .ok { color: #7dffb0; } #fleetview .chg { color: #ffd35a; } #fleetview .fly { color: #5fc8ff; } #fleetview .mnt { color: #9aa0a6; }
+.fl-close { margin-left: auto; font-size: 14px; padding: 4px 10px; cursor: pointer; }
+.fl-grid { overflow: auto; padding: 12px 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+.fl-base { border: 1px solid rgba(255,255,255,.12); padding: 10px; background: rgba(255,255,255,.02); }
+.fl-base.sel { border-color: rgba(255,255,255,.55); }
+.fl-bhead { display: flex; align-items: center; gap: 8px; }
+.fl-bhead b { font-size: 13px; }
+.fl-bhead .tag { font-size: 10px; color: var(--muted); border: 1px solid rgba(255,255,255,.2); padding: 1px 5px; }
+.fl-bhead button { margin-left: auto; font-size: 11px; cursor: pointer; }
+.fl-bsub { font-size: 11px; color: var(--muted); margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+.fl-drone { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.07); }
+.fl-drone canvas { width: 132px; height: 84px; flex-shrink: 0; background: radial-gradient(circle at 50% 62%, rgba(255,255,255,.10), rgba(0,0,0,.6) 70%); border: 1px solid rgba(255,255,255,.12); filter: grayscale(1); }
+.fl-dinfo { flex: 1; min-width: 0; font-size: 11px; }
+.fl-drow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.fl-drow b { font-size: 12.5px; letter-spacing: .04em; }
+.fl-type { color: var(--muted); margin: 1px 0 4px; }
+.fl-batt { font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.fl-batt.warn { color: #ffb347; } .fl-batt.bad { color: #ff5a4f; }
+.fl-dinfo dl { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; margin: 0; }
+.fl-dinfo dt { color: var(--muted); }
+.fl-dinfo dd { margin: 0; text-align: right; }
+.fl-note { font-size: 10.5px; color: var(--muted); padding: 8px 16px 12px; margin: 0; border-top: 1px solid rgba(255,255,255,.08); }
+@media (max-width: 700px) { .fl-grid { grid-template-columns: 1fr; } .fleetbtn span { display: none; } }

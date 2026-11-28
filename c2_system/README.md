@@ -54,6 +54,8 @@ At CUE the tasking card picks the asset: at night or for a moving target a UAV, 
 
 UAV status in the T3 card: a black-and-white hologram of an assumed quadcopter airframe ("LG-UAV", not a real product) and live stats from the simulator: status, control mode (always AUTO here: autopilot, onboard auto-track, return-to-base; manual takeover possible), battery, speed, altitude, flight time, distances, sensor and navigation. Battery assumes 90 min endurance with linear drain and a 20 % reserve that forces return to base. At 22:45 the incident is handed to a ground patrol (scripted), the UAV is released and flies back to base on autopilot, then lands.
 
+Fleet view (header button "Fleet", or click a base on the map): every drone base in the field with its drones, a hologram of each airframe, status (ready, charging, in flight, returning, maintenance), battery with time to full charge, range, endurance, cruise speed and sensors. The bases, airframes, figures and starting states are a notional fleet defined in `data/fleet.json` (assumptions, not a real inventory). Only the tasked UAV's state comes from the simulator; after landing it charges at the assumed rate.
+
 ## Tracking, path prediction and intercept (simulated)
 
 - A constant-velocity Kalman filter tracks the localisation fixes (measurement noise from each fix's ellipse, assumed acceleration noise 0.15 km/min²).
