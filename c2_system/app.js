@@ -1007,14 +1007,16 @@
     // 'style.load' instead of 'load': overlays appear at once, without waiting for every tile (OpenTopoMap is slow).
     m3.once('style.load', () => {
       const add = (id, data) => m3.addSource(id, { type: 'geojson', data });
-      ['vfill', 'vline', 'vdash', 'vdot', 'uavbody', 'uavmast'].forEach((id) => add(id, fc([])));
+      ['vfill', 'vline', 'vdash', 'vdot', 'uavbody', 'uavmast', 'uavfoot'].forEach((id) => add(id, fc([])));
       m3.addLayer({ id: 'vfill', type: 'fill', source: 'vfill', paint: { 'fill-color': ['get', 'fc'], 'fill-opacity': ['get', 'fo'] } });
       m3.addLayer({ id: 'vline', type: 'line', source: 'vline', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'] } });
       m3.addLayer({ id: 'vdash', type: 'line', source: 'vdash', paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'], 'line-dasharray': [2, 2] } });
       m3.addLayer({ id: 'vdot', type: 'circle', source: 'vdot', paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'fc'], 'circle-opacity': ['get', 'fo'], 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': ['get', 'w'], 'circle-stroke-opacity': ['get', 'o'] } });
       // UAV: a mast up to the flight altitude and the airframe as a floating block
       m3.addLayer({ id: 'uavmast', type: 'fill-extrusion', source: 'uavmast', paint: { 'fill-extrusion-color': C.friend, 'fill-extrusion-base': 0, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.6 } });
-      m3.addLayer({ id: 'uavbody', type: 'fill-extrusion', source: 'uavbody', paint: { 'fill-extrusion-color': C.friend, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.95 } });
+      // sensor footprint on the ground under the drone, then the quadcopter itself (body, arms, rotors, nose)
+      m3.addLayer({ id: 'uavfoot', type: 'fill', source: 'uavfoot', paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'o'] } });
+      m3.addLayer({ id: 'uavbody', type: 'fill-extrusion', source: 'uavbody', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.97 } });
       m3ready = true;
       sync3dImagery();
       IMG.onChange(sync3dImagery);
@@ -1029,6 +1031,38 @@
       m3.setPaintProperty(lid, 'raster-opacity', st.opacity);
     });
     if (last3) update3d(last3);
+  }
+  // 3D quadcopter built from extrusions in local metres (drawn ~25x real size so it reads from altitude):
+  // centre body, four arms in an X, four rotor discs with spinning blades, a nose pointing along the heading.
+  let uavPrev = null, uavHdg = 0;
+  const QC = 35; // visual scale factor (exaggerated, like the 1.8x altitude)
+  function quadcopter(u, base) {
+    const [lon, lat] = u.pos;
+    if (uavPrev) { const dx = (lon - uavPrev[0]) * Math.cos(lat * Math.PI / 180), dy = lat - uavPrev[1]; if (Math.hypot(dx, dy) > 1e-6) uavHdg = Math.atan2(dx, dy); }
+    uavPrev = [lon, lat];
+    const mx = 1 / (111320 * Math.cos(lat * Math.PI / 180)), my = 1 / 111320;
+    const P = (x, y) => { const c = Math.cos(uavHdg), s_ = Math.sin(uavHdg); return [lon + (x * c + y * s_) * QC * mx, lat + (-x * s_ + y * c) * QC * my]; }; // x right, y forward (metres before scale)
+    const poly = (pts, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[...pts.map(([x, y]) => P(x, y)), P(pts[0][0], pts[0][1])]] } });
+    const circ = (cx, cy, r, n = 18) => Array.from({ length: n }, (_, k) => [cx + r * Math.cos((k / n) * 2 * Math.PI), cy + r * Math.sin((k / n) * 2 * Math.PI)]);
+    const lock = u.acquired && u.lock, col = lock ? '#7dffb0' : C.friend, dark = '#1b2a33';
+    const out = [];
+    const A = 5.2, w = 0.45; // arm length and half-width (m, before scale)
+    [45, 135, 225, 315].forEach((deg) => {
+      const r = (deg * Math.PI) / 180, ex = A * Math.sin(r), ey = A * Math.cos(r), nx = w * Math.cos(r), ny = -w * Math.sin(r);
+      out.push(poly([[-nx, -ny], [ex - nx, ey - ny], [ex + nx, ey + ny], [nx, ny]], { c: dark, b: base + 6, h: base + 14 }));
+      out.push(poly(circ(ex, ey, 2.3), { c: col, b: base + 14, h: base + 16 })); // rotor disc
+      const spin = (performance.now() / 60 + deg) % 360 * Math.PI / 180; // blades
+      out.push(poly([[ex + 2.2 * Math.cos(spin) - .2 * Math.sin(spin), ey + 2.2 * Math.sin(spin) + .2 * Math.cos(spin)], [ex - 2.2 * Math.cos(spin) - .2 * Math.sin(spin), ey - 2.2 * Math.sin(spin) + .2 * Math.cos(spin)], [ex - 2.2 * Math.cos(spin) + .2 * Math.sin(spin), ey - 2.2 * Math.sin(spin) - .2 * Math.cos(spin)], [ex + 2.2 * Math.cos(spin) + .2 * Math.sin(spin), ey + 2.2 * Math.sin(spin) - .2 * Math.cos(spin)]], { c: '#ffffff', b: base + 16, h: base + 17 }));
+    });
+    out.push(poly(circ(0, 0, 1.9, 8), { c: col, b: base, h: base + 18 })); // body
+    out.push(poly([[-0.8, 1.6], [0, 3.6], [0.8, 1.6]], { c: '#ffffff', b: base + 8, h: base + 18 })); // nose / heading
+    out.push(poly(circ(0, -0.2, 0.9, 10), { c: lock ? '#7dffb0' : '#ff4d40', b: base - 6, h: base })); // gimbal camera under the body
+    return out;
+  }
+  function uavFootprint(u) {
+    const [lon, lat] = u.pos, r = (u.acquired && u.lock ? 300 : 1000), n = 48, mx = 1 / (111320 * Math.cos(lat * Math.PI / 180)), my = 1 / 111320;
+    const ring = Array.from({ length: n + 1 }, (_, k) => [lon + r * Math.cos((k / n) * 2 * Math.PI) * mx, lat + r * Math.sin((k / n) * 2 * Math.PI) * my]);
+    return [{ type: 'Feature', properties: { c: u.acquired && u.lock ? '#7dffb0' : C.friend, o: u.acquired && u.lock ? 0.22 : 0.08 }, geometry: { type: 'Polygon', coordinates: [ring] } }];
   }
   // Simulated flight altitude, drawn 1.8x like the terrain so the drone sits visibly above the hills.
   const UAV_AGL = 300, UAV_VIS = 1.8;
@@ -1103,7 +1137,8 @@
     // square footprint of side m metres around a point, for the extrusions
     const sq = ([lon, lat], m, props) => { const dy = m / 2 / 111320, dx = dy / Math.cos(lat * Math.PI / 180); return { type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]]] } }; };
     m3.getSource('uavmast').setData(fc(flying ? [sq(f.uav.pos, 18, { h: UAV_AGL * UAV_VIS })] : []));
-    m3.getSource('uavbody').setData(fc(flying ? [sq(f.uav.pos, 160, { b: UAV_AGL * UAV_VIS, h: UAV_AGL * UAV_VIS + 60 })] : []));
+    m3.getSource('uavbody').setData(fc(flying ? quadcopter(f.uav, UAV_AGL * UAV_VIS) : []));
+    m3.getSource('uavfoot').setData(fc(flying ? uavFootprint(f.uav) : []));
   }
   // Look at the action: the tracked vehicle if there is one, else the latest fix, else the 2D view centre.
   const focus3d = () => {
