@@ -228,7 +228,8 @@
       "launch_min": 5,
       "cruise_kmh": 90,
       "camera_footprint_m": 300,
-      "note": "Assumed small VTOL/fixed-wing UAV with EO/IR camera; base location, 5 min launch and 90 km/h cruise are assumptions"
+      "note": "Assumed small VTOL/fixed-wing UAV with EO/IR camera; base location, 5 min launch, 90 km/h cruise and 1 km night detection radius for a vehicle are assumptions",
+      "detect_radius_km": 1.0
     },
     "satellite": {
       "label": "VHR optical satellite tasking (Pleiades Neo class, simulated)",

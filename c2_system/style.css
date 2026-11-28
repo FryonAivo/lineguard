@@ -87,3 +87,8 @@ button:hover { background: #2b3845; }
 #swipewrap .side.l { left: 6px; } #swipewrap .side.r { right: 6px; }
 #swipe { width: 100%; margin-top: 6px; }
 #t3a { z-index: 1; } #t3b { z-index: 2; }
+
+.uav.ghost { background: #9aa5ae; opacity: .8; }
+.ipt { font: 700 10px/16px system-ui, sans-serif; color: #fff; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.pmark { font: 700 10px/14px system-ui, sans-serif; color: #ff4fd8; text-align: center; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.cmpbox { margin-top: 6px; padding: 6px; border-left: 3px solid #ff4fd8; background: #221a26; font-size: 12px; }

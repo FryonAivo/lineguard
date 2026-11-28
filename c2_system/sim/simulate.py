@@ -229,6 +229,146 @@ def in_ellipse(p, loc):
     return (xr / loc["a_km"]) ** 2 + (yr / loc["b_km"]) ** 2 <= 1.0
 
 
+# ---------------------------------------------------------------- tracking ---
+LON0, LAT0 = 27.7, 42.0
+
+
+def to_xy(p):
+    return [(p[0] - LON0) * km_per_deg_lon(LAT0), (p[1] - LAT0) * KM_PER_DEG_LAT]
+
+
+def to_ll(xy):
+    return [round(LON0 + xy[0] / km_per_deg_lon(LAT0), 5), round(LAT0 + xy[1] / KM_PER_DEG_LAT, 5)]
+
+
+def mat_mul(A, B):
+    return [[sum(A[i][k] * B[k][j] for k in range(len(B))) for j in range(len(B[0]))] for i in range(len(A))]
+
+
+def mat_T(A):
+    return [list(r) for r in zip(*A)]
+
+
+def mat_add(A, B, sgn=1):
+    return [[a + sgn * b for a, b in zip(ra, rb)] for ra, rb in zip(A, B)]
+
+
+class Tracker:
+    """Constant-velocity Kalman filter on localisation fixes (km, minutes).
+
+    State [x, y, vx, vy]. Measurement noise from the fix's uncertainty ellipse
+    (a, b are ~2 sigma, so sigma ~ sqrt(a*b)/2). Process noise: assumed
+    acceleration sigma of 0.15 km/min^2. The track is dropped after 6 min without fixes.
+    """
+    Q_ACC = 0.15
+
+    def __init__(self):
+        self.x = None
+        self.last_fix = None
+        self.gen = 0
+
+    def step(self, now_min, fix):
+        if self.x is not None and now_min - self.last_fix > 6:
+            self.x = None
+        if self.x is not None:
+            dt = now_min - self.t
+            F = [[1, 0, dt, 0], [0, 1, 0, dt], [0, 0, 1, 0], [0, 0, 0, 1]]
+            q = self.Q_ACC ** 2
+            Q = [[q * dt ** 4 / 4, 0, q * dt ** 3 / 2, 0], [0, q * dt ** 4 / 4, 0, q * dt ** 3 / 2],
+                 [q * dt ** 3 / 2, 0, q * dt ** 2, 0], [0, q * dt ** 3 / 2, 0, q * dt ** 2]]
+            self.x = mat_mul(F, self.x)
+            self.P = mat_add(mat_mul(mat_mul(F, self.P), mat_T(F)), Q)
+            self.t = now_min
+        if fix is None:
+            return
+        z = to_xy([fix["lon"], fix["lat"]])
+        r = max(0.15, math.sqrt(fix["a_km"] * fix["b_km"]) / 2) ** 2
+        if self.x is None:
+            self.gen += 1
+            self.x = [[z[0]], [z[1]], [0.0], [0.0]]
+            self.P = [[r, 0, 0, 0], [0, r, 0, 0], [0, 0, 0.25, 0], [0, 0, 0, 0.25]]
+            self.t = now_min
+            self.last_fix = now_min
+            self.n = 1
+            return
+        H = [[1, 0, 0, 0], [0, 1, 0, 0]]
+        S = mat_add(mat_mul(mat_mul(H, self.P), mat_T(H)), [[r, 0], [0, r]])
+        det = S[0][0] * S[1][1] - S[0][1] * S[1][0]
+        Si = [[S[1][1] / det, -S[0][1] / det], [-S[1][0] / det, S[0][0] / det]]
+        K = mat_mul(mat_mul(self.P, mat_T(H)), Si)
+        y = [[z[0] - self.x[0][0]], [z[1] - self.x[1][0]]]
+        self.x = mat_add(self.x, mat_mul(K, y))
+        I = [[1 if i == j else 0 for j in range(4)] for i in range(4)]
+        self.P = mat_mul(mat_add(I, mat_mul(K, H), -1), self.P)
+        self.last_fix = now_min
+        self.n += 1
+
+    def state(self):
+        if self.x is None:
+            return None
+        return {"xy": [self.x[0][0], self.x[1][0]], "v": [self.x[2][0], self.x[3][0]],
+                "sp": math.sqrt((self.P[0][0] + self.P[1][1]) / 2),
+                "sv": math.sqrt((self.P[2][2] + self.P[3][3]) / 2), "n": self.n, "gen": self.gen}
+
+
+def predict(st, tau_min, tracks_xy):
+    """Predicted position (xy) and 2-sigma radius (km) tau_min ahead.
+
+    If the target is within 1.5 km of a T1-detected track and moving roughly along it,
+    the prediction follows the track (road-network constraint); otherwise straight-line
+    constant velocity. Stops at the track end (assumed destination).
+    """
+    xy, v = st["xy"], st["v"]
+    spd = math.hypot(*v)
+    dist = spd * tau_min
+    r = 2 * math.sqrt(st["sp"] ** 2 + (st["sv"] * tau_min) ** 2 + (0.1 * dist) ** 2)
+    if spd > 0.05:
+        best = None
+        for line in tracks_xy:
+            for i, (a, b) in enumerate(zip(line, line[1:])):
+                bx, by = b[0] - a[0], b[1] - a[1]
+                L2 = bx * bx + by * by
+                f = max(0, min(1, ((xy[0] - a[0]) * bx + (xy[1] - a[1]) * by) / L2))
+                px, py = a[0] + f * bx, a[1] + f * by
+                d = math.hypot(xy[0] - px, xy[1] - py)
+                if best is None or d < best[0]:
+                    best = (d, line, i, f, bx, by)
+        if best and best[0] < 1.5:
+            d, line, i, f, bx, by = best
+            cosang = (v[0] * bx + v[1] * by) / (spd * math.sqrt(bx * bx + by * by))
+            if abs(cosang) > 0.5:
+                pts = line if cosang > 0 else line[::-1]
+                k = i if cosang > 0 else len(line) - 2 - i
+                ff = f if cosang > 0 else 1 - f
+                a, b = pts[k], pts[k + 1]
+                cur = [a[0] + ff * (b[0] - a[0]), a[1] + ff * (b[1] - a[1])]
+                rem = dist
+                j = k + 1
+                while j < len(pts):
+                    seg = math.hypot(pts[j][0] - cur[0], pts[j][1] - cur[1])
+                    if rem <= seg:
+                        g = rem / seg if seg else 0
+                        return [cur[0] + g * (pts[j][0] - cur[0]), cur[1] + g * (pts[j][1] - cur[1])], r, "track"
+                    rem -= seg
+                    cur = pts[j]
+                    j += 1
+                return cur, r, "track"
+    return [xy[0] + v[0] * tau_min, xy[1] + v[1] * tau_min], r, "straight"
+
+
+def intercept(st, now_min, drone_xy, ready_min, kmpm, tracks_xy, horizon=40):
+    """Earliest predicted target position the UAV can reach in time."""
+    tau = 0.0
+    while tau <= horizon:
+        p, r, how = predict(st, tau, tracks_xy)
+        need = max(0, ready_min - now_min) + math.hypot(p[0] - drone_xy[0], p[1] - drone_xy[1]) / kmpm
+        if need <= tau:
+            return p, tau, r, how
+        tau += 0.5
+    p, r, how = predict(st, horizon, tracks_xy)
+    return p, horizon, r, how
+
+
 # ------------------------------------------------------------------- main ---
 LAYOUTS = {"single": "1 line", "dual": "2 lines (zigzag)"}
 MODES = {"power": "power only", "servo": "+ servo DF antenna", "ring": "+ 8-patch DF ring"}
@@ -354,6 +494,11 @@ def run(sc, layout, mode):
     locked = {}     # cell id -> locked state (CUE until T3, CONFIRMED after)
     taskings = []   # pending T3
     tasked_cells = set()
+    tracker = Tracker()
+    tracks_xy = [[to_xy(p) for p in ch["line"]] for ch in sc["t1_changes"]]
+    uav = None    # predictive UAV
+    naive = None  # comparison: UAV sent to the fix at CUE time and held there
+    retargets = 0
     last_loc_ev = None
     decay = 0.5 ** (sc["step_s"] / 60.0 / fu["half_life_min"])
     drift_acc = [0.0] * len(posts)
@@ -498,6 +643,20 @@ def run(sc, layout, mode):
                 "eirp_est_dbm": loc["eirp_est_dbm"], "note": "rough estimate"})
             last_loc_ev = t
 
+        now_min = (t - t0).total_seconds() / 60
+        tracker.step(now_min, loc)
+        st = tracker.state()
+        track_out = None
+        if st and st["n"] >= 2:
+            preds = []
+            for tau in (5, 10, 15):
+                pxy, pr, how = predict(st, tau, tracks_xy)
+                preds.append({"t_min": tau, "pos": to_ll(pxy), "r_km": round(pr, 2), "how": how})
+            path = [to_ll(predict(st, tau, tracks_xy)[0]) for tau in range(0, 16)]
+            track_out = {"pos": to_ll(st["xy"]), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
+                         "heading_deg": round(math.degrees(math.atan2(st["v"][0], st["v"][1])) % 360),
+                         "sigma_km": round(st["sp"], 2), "pred": preds, "path": path, "fixes": st["n"]}
+
         new_cue = [c for c in changed_to_cue if c["id"] not in tasked_cells]
         open_tk = [tk for tk in taskings if not tk.get("done")]
         if new_cue and open_tk:
@@ -534,11 +693,51 @@ def run(sc, layout, mode):
                     "asset": dr["label"] if chosen == "drone" else t3["satellite"]["label"],
                     "time_to_eyes_min": round(tte),
                     "time_to_eyes_note": "from assumed base, launch time and cruise speed (not sourced)"}
+            if chosen == "drone":
+                truth_actor = min((a for a in actors_now if a["jam"]), key=lambda a: dist_km([a["lon"], a["lat"]], aoi_c), default=None)
+                ready = now_min + dr["launch_min"]
+                kmpm = dr["cruise_kmh"] / 60
+                base_xy = to_xy(dr["base"])
+                uav = {"xy": base_xy, "ready": ready, "kmpm": kmpm, "task": card["id"], "acquired": None,
+                       "gen": st["gen"] if st else None, "detect_km": dr["detect_radius_km"],
+                       "truth": truth_actor["id"] if truth_actor else None, "fp_km": dr["camera_footprint_m"] / 1000}
+                naive = {"xy": list(base_xy), "tgt": to_xy(aoi_c), "ready": ready, "kmpm": kmpm, "min_miss": 1e9, "acquired": None}
+                if st and st["n"] >= 2:
+                    ip, tau, ir, how = intercept(st, now_min, base_xy, ready, kmpm, tracks_xy)
+                    card["intercept"] = {"pos": to_ll(ip), "eta": clock.iso(t + timedelta(minutes=tau)), "r_km": round(ir, 2), "how": how}
+                    eta = t + timedelta(minutes=tau)
+                    card["eta"] = clock.iso(eta)
+                    card["time_to_eyes_min"] = round(tau)
+                card["choice_reason"] = (f"Night ({t.strftime('%H:%M')}) and moving target: the UAV is sent to an intercept point on the predicted path, "
+                                         f"~{card['time_to_eyes_min']} min out. An optical VHR satellite needs daylight and a scheduled pass, hours away.")
             taskings.append({"card": card, "due": eta, "cells": [c["id"] for c in new_cue]})
             ev(3, "tasking", t, round(maxs, 2), "fusion", {"type": "Polygon", "coordinates": [card["aoi"]]}, card)
 
-        for tk in taskings:
-            if not tk.get("done") and t >= tk["due"]:
+        uav_out = naive_out = None
+        if uav:
+            dt = sc["step_s"] / 60
+            truth = next((a for a in actors_now if a["id"] == uav["truth"]), None) or uav.get("last_truth")
+            uav["last_truth"] = truth
+            if st and st["n"] >= 2 and st["gen"] == uav["gen"] and not uav["acquired"]:
+                ip, tau, ir, how = intercept(st, now_min, uav["xy"], uav["ready"], uav["kmpm"], tracks_xy)
+                if uav.get("tgt") and math.hypot(ip[0] - uav["tgt"][0], ip[1] - uav["tgt"][1]) > 0.5:
+                    retargets += 1
+                uav["tgt"], uav["tau"], uav["r"], uav["how"] = ip, tau, ir, how
+            phase = "launching" if now_min < uav["ready"] else "en route"
+            if now_min >= uav["ready"] and uav.get("tgt"):
+                dx, dy = uav["tgt"][0] - uav["xy"][0], uav["tgt"][1] - uav["xy"][1]
+                d = math.hypot(dx, dy)
+                stepk = uav["kmpm"] * dt
+                if d <= stepk:
+                    uav["xy"] = list(uav["tgt"])
+                else:
+                    uav["xy"] = [uav["xy"][0] + dx / d * stepk, uav["xy"][1] + dy / d * stepk]
+            miss = dist_km(to_ll(uav["xy"]), [truth["lon"], truth["lat"]]) if truth else None
+            if miss is not None and now_min >= uav["ready"]:
+                uav["min_miss"] = min(uav.get("min_miss", 1e9), miss)
+            if miss is not None and miss <= uav["detect_km"] and not uav["acquired"]:
+                uav["acquired"] = clock.iso(t)
+                tk = next(tk for tk in taskings if tk["card"]["id"] == uav["task"])
                 tk["done"] = True
                 for cid in tk["cells"]:
                     locked[cid] = "CONFIRMED"
@@ -546,11 +745,33 @@ def run(sc, layout, mode):
                 for c in cells:
                     if c["id"] in tk["cells"]:
                         c["prior"] = min(1.0, c["prior"] + 0.1)  # feedback into prior
-                ev(3, "confirmation", t, 0.9, "T3 UAV (simulated)",
-                   {"type": "Polygon", "coordinates": [tk["card"]["aoi"]]},
+                ev(3, "confirmation", t, 0.9, "T3 UAV (simulated)", {"type": "Point", "coordinates": to_ll(uav["xy"])},
                    {"task": tk["card"]["id"], "result": "CONFIRMED",
-                    "finding": "Vehicle and group on forest track (SIMULATED result)",
-                    "prior_feedback": "+0.1 on confirmed cells"})
+                    "finding": "Camera acquired the vehicle on the forest track (SIMULATED result)",
+                    "retargets": retargets, "prior_feedback": "+0.1 on confirmed cells"})
+            if uav["acquired"]:
+                phase = "tracking target"
+                if truth:  # camera keeps the target in view
+                    uav["tgt"] = to_xy([truth["lon"], truth["lat"]])
+            uav_out = {"pos": to_ll(uav["xy"]), "phase": phase, "miss_km": round(miss, 2) if miss is not None else None,
+                       "intercept": to_ll(uav["tgt"]) if uav.get("tgt") else None,
+                       "intercept_eta": clock.iso(t + timedelta(minutes=uav.get("tau", 0))) if uav.get("tgt") and not uav["acquired"] else None,
+                       "intercept_r_km": round(uav.get("r", 0), 2), "retargets": retargets, "acquired": uav["acquired"]}
+            # comparison UAV: flies to the CUE fix and orbits there
+            if now_min >= naive["ready"]:
+                dx, dy = naive["tgt"][0] - naive["xy"][0], naive["tgt"][1] - naive["xy"][1]
+                d = math.hypot(dx, dy)
+                stepk = naive["kmpm"] * dt
+                naive["xy"] = list(naive["tgt"]) if d <= stepk else [naive["xy"][0] + dx / d * stepk, naive["xy"][1] + dy / d * stepk]
+                if d <= stepk:
+                    naive["arrived"] = naive.get("arrived") or clock.iso(t)
+            nmiss = dist_km(to_ll(naive["xy"]), [truth["lon"], truth["lat"]]) if truth else None
+            if naive.get("arrived") and nmiss is not None:
+                naive["min_miss"] = min(naive["min_miss"], nmiss)
+                if nmiss <= uav["detect_km"] and not naive["acquired"]:
+                    naive["acquired"] = clock.iso(t)
+            naive_out = {"pos": to_ll(naive["xy"]), "miss_km": round(nmiss, 2) if nmiss is not None else None,
+                         "arrived": naive.get("arrived"), "acquired": naive["acquired"]}
 
         frame_cells = {}
         for c in cells:
@@ -566,6 +787,9 @@ def run(sc, layout, mode):
             "loc": loc,
             "loc_poly": ellipse_polygon(loc) if loc else None,
             "cells": frame_cells,
+            "track": track_out,
+            "uav": uav_out,
+            "uav_fixed_point": naive_out,
         })
         t += step
 
@@ -584,6 +808,12 @@ def run(sc, layout, mode):
     stats["first_cue"] = cue[0]["properties"]["time"][11:16] if cue else None
     stats["n_taskings"] = len(cue)
     stats["n_posts"] = len(posts)
+    if uav:
+        stats["uav_acquired"] = uav["acquired"][11:16] if uav["acquired"] else None
+        stats["uav_retargets"] = retargets
+        stats["uav_min_miss_km"] = round(uav.get("min_miss", 0), 2)
+        stats["fixed_point_acquired"] = naive["acquired"][11:16] if naive["acquired"] else None
+        stats["fixed_point_min_miss_km"] = round(naive["min_miss"], 2) if naive["min_miss"] < 1e8 else None
 
     def dump(name, obj):
         with open(os.path.join(OUT, name), "w") as fh:

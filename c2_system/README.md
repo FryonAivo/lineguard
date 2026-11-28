@@ -48,6 +48,14 @@ Power readings use the same random stream in every mode, so differences come fro
 
 At CUE the tasking card picks the asset: at night or for a moving target a UAV, in daylight with no urgency a VHR satellite. The UAV flies from an assumed base (Malko Tarnovo, 5 min launch, 90 km/h cruise, all assumptions) with a countdown, orbits on arrival with a ~300 m camera footprint, and turns green on CONFIRMED. "Show satellite option" plays a satellite pass and drops a high-res tile over the Sentinel-2 10 m view. "Open T3 view" is a before/after slider: Sentinel-2 cloudless 2021 (EOX, real Copernicus mosaic) vs Esri World Imagery. The high-res imagery and the card thumbnail are example stand-ins, not captures of this event.
 
+## Tracking, path prediction and intercept (simulated)
+
+- A constant-velocity Kalman filter tracks the localisation fixes (measurement noise from each fix's ellipse, assumed acceleration noise 0.15 km/min²).
+- Prediction follows the T1-detected track when the target is within 1.5 km of it and moving along it, otherwise straight-line. The 2σ corridor widens with time; marks at +5/+10/+15 min.
+- The UAV flies to the earliest predicted point it can reach in time and retargets on every fix. It confirms when within an assumed ~1 km night EO/IR detection radius of the (simulated) vehicle.
+- A comparison UAV is sent to the fixed CUE point. In this seed it never finds the vehicle (closest ~5 km), while the predictive UAV acquires it at ~22:17-22:20 with any DF option or two post lines. With one line and power only, prediction is too inaccurate and the UAV misses (closest ~1.4 km).
+- Default sensing mode is now the 8-patch DF ring. Caveat: the prediction uses the T1 track the vehicle actually drives on, which is the scenario's premise.
+
 ## Scenario beats
 
 1. Day −10: T1 change, new track 4.5 km north of the border east of Malko Tarnovo → corridor cells get prior 0.85.

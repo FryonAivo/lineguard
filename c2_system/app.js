@@ -3,7 +3,7 @@
   const load = (p) => fetch(p).then((r) => r.json());
   const Q = new URLSearchParams(location.search);
   const LAYOUT = Q.get('layout') === 'dual' ? 'dual' : 'single';
-  const MODE = ['servo', 'ring'].includes(Q.get('mode')) ? Q.get('mode') : 'power';
+  const MODE = ['servo', 'ring', 'power'].includes(Q.get('mode')) ? Q.get('mode') : 'ring';
   const [border, posts, grid, t1, TL, LAY] = await Promise.all([
     load('data/border.geojson'), load(`data/posts_${LAYOUT}.geojson`), load('data/grid.geojson'),
     load('data/t1.geojson'), load(`data/timeline_${LAYOUT}_${MODE}.json`), load('data/layouts.json'),
@@ -92,7 +92,7 @@
   const actorMarkers = {};
 
   [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
-  L.control.layers(bases, {
+  const layerCtl = L.control.layers(bases, {
     'All country borders': allBordersLayer,
     'Operating area': aoiLayer,
     'BG–TR border, operating segment': borderLayer,
@@ -180,6 +180,11 @@
   const S2 = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg';
   const S2_ATTR = 'Sentinel-2 cloudless 2021 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2021)';
   const droneLayer = L.layerGroup().addTo(map);
+  const fixedLayer = L.layerGroup().addTo(map);
+  const predLayer = L.layerGroup().addTo(map);
+  layerCtl.addOverlay(predLayer, 'Track + predicted path (sim)');
+  layerCtl.addOverlay(droneLayer, 'T3 UAV (sim)');
+  layerCtl.addOverlay(fixedLayer, 'Fixed-point UAV, comparison (sim)');
   const satLayer = L.layerGroup().addTo(map);
   const tileUrl = (lat, lon, z) => {
     const n = 2 ** z, x = Math.floor((lon + 180) / 360 * n);
@@ -192,28 +197,34 @@
   const baseIcon = L.divIcon({ className: '', html: '<div class="base">BASE</div>', iconSize: [44, 18], iconAnchor: [22, 9] });
 
   let cardKey = '';
-  function renderCards(nowMs) {
+  const ST = TL.meta.stats;
+  function renderCards(nowMs, f) {
     const tasks = events.filter((e) => e.properties.type === 'tasking' && e.ms <= nowMs);
+    const u = f.uav, nf = f.uav_fixed_point;
     const state = tasks.map((e) => {
       const d = e.properties.details;
       const conf = events.find((c) => c.properties.type === 'confirmation' && c.properties.details.task === d.id && c.ms <= nowMs);
-      return { e, d, conf, arrived: nowMs >= Date.parse(d.eta) };
+      return { e, d, conf };
     });
-    const key = state.map((x) => `${x.d.id}:${!!x.conf}:${x.arrived}`).join('|');
+    const key = state.map((x) => `${x.d.id}:${!!x.conf}`).join('|');
     if (key !== cardKey) {
       cardKey = key;
       taskLayer.clearLayers();
       if (!tasks.length) cardsEl.innerHTML = '<div class="empty">No tasking yet. A cell must reach CUE.</div>';
-      else cardsEl.innerHTML = state.map(({ d, conf, arrived }) => {
+      else cardsEl.innerHTML = state.map(({ d, conf }) => {
         L.polygon(d.aoi.map(([x, y]) => [y, x]), { color: conf ? '#3ccf7a' : '#ff5a4f', weight: 2, fillOpacity: 0.05 }).bindTooltip(`Tasking AOI ${d.id}`).addTo(taskLayer);
-        const [clon, clat] = d.aoi_center;
-        const thumb = arrived ? `<div class="thumb ${d.chosen === 'drone' ? 'dronecam' : ''}"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="cross"></span><span class="lbl">${d.chosen === 'drone' ? 'UAV FEED · ' : ''}EXAMPLE IMAGE (Esri basemap, not a capture)</span></div>` : '';
+        const [clon, clat] = conf ? conf.geometry.coordinates : d.aoi_center;
+        const thumb = conf ? `<div class="thumb ${d.chosen === 'drone' ? 'dronecam' : ''}"><img src="${tileUrl(clat, clon, 17)}" alt=""><span class="cross"></span><span class="lbl">${d.chosen === 'drone' ? 'UAV FEED · ' : ''}EXAMPLE IMAGE (Esri basemap, not a capture)</span></div>` : '';
+        const cmp = d.chosen === 'drone' ? `<div class="cmpbox"><b>Path prediction vs fixed point (this run):</b><br>
+          Predictive UAV: ${ST.uav_acquired ? `target acquired ${ST.uav_acquired}, ${ST.uav_retargets} retargets` : `never acquired (closest ${ST.uav_min_miss_km} km)`}<br>
+          Fixed-point UAV (sent to the CUE fix): ${ST.fixed_point_acquired ? `acquired ${ST.fixed_point_acquired}` : `never acquired (closest ${ST.fixed_point_min_miss_km} km)`}</div>` : '';
         return `<div class="card">
-          <div class="row"><b>${d.id} · ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}">${conf ? 'CONFIRMED' : arrived ? 'ON SCENE' : `EN ROUTE · T−<span class="cd" data-eta="${d.eta}"></span>`}</span></div>
+          <div class="row"><b>${d.id} · ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
           <div><b>Why this asset:</b> ${d.choice_reason}</div>
-          <div class="small">Created ${hhmm(d.created)} · ETA ${hhmm(d.eta)} · ${d.drone.base_name}, ${d.drone.distance_km} km, launch ${d.drone.launch_min} min + ${d.drone.cruise_kmh} km/h (assumed)</div>
+          <div class="small">Created ${hhmm(d.created)} · ${d.drone.base_name}, launch ${d.drone.launch_min} min, ${d.drone.cruise_kmh} km/h, night detection radius ~1 km (all assumed)</div>
           <div><b>Why tasked:</b> ${d.reason}</div>
           ${conf ? `<div><b>Result:</b> ${conf.properties.details.finding}</div>` : ''}
+          ${cmp}
           ${thumb}
           <div class="btns"><button data-act="t3" data-id="${d.id}">Open T3 view</button><button data-act="sat" data-id="${d.id}">Show satellite option</button></div>
           <div class="small">Alternative: ${d.satellite.label}. ${d.satellite.note}</div>
@@ -225,27 +236,63 @@
         if (b.dataset.act === 't3') openT3(d); else satPass(d);
       }));
     }
-    cardsEl.querySelectorAll('.cd').forEach((el) => { el.textContent = mmss(Date.parse(el.dataset.eta) - nowMs); });
+    const stEl = document.getElementById('tkstatus');
+    if (stEl && u) {
+      stEl.textContent = u.acquired ? 'CONFIRMED · tracking'
+        : u.phase === 'launching' ? 'LAUNCHING'
+        : u.intercept_eta ? `INTERCEPT IN ${mmss(Date.parse(u.intercept_eta) - nowMs)} · retargets ${u.retargets}` : 'SEARCHING';
+    }
 
-    // drone animation
+    // UAVs (positions come from the simulator)
     droneLayer.clearLayers();
-    state.filter((x) => x.d.chosen === 'drone').forEach(({ d, conf }) => {
+    const tk = state.find((x) => x.d.chosen === 'drone');
+    if (tk && u) {
+      const d = tk.d;
       const base = L.latLng(d.drone.base[1], d.drone.base[0]);
-      const tgt = L.latLng(d.aoi_center[1], d.aoi_center[0]);
-      const t0m = Date.parse(d.created), launch = t0m + d.drone.launch_min * 60000, eta = Date.parse(d.eta);
+      const pos = L.latLng(u.pos[1], u.pos[0]);
       L.marker(base, { icon: baseIcon }).bindTooltip(`UAV base: ${d.drone.base_name}`).addTo(droneLayer);
-      L.polyline([base, tgt], { color: '#ffffff', weight: 2, dashArray: '2 7', opacity: 0.8 }).addTo(droneLayer);
-      const f = nowMs <= launch ? 0 : Math.min(1, (nowMs - launch) / (eta - launch));
-      let pos = lerp(base, tgt, f);
-      if (f >= 1) { // orbit over the target
-        const a = (nowMs - eta) / 60000 * 2 * Math.PI / 2;
-        pos = L.latLng(tgt.lat + 0.0035 * Math.cos(a), tgt.lng + 0.0047 * Math.sin(a));
-        const col = conf ? '#3ccf7a' : '#ffb020';
-        L.polygon([pos, L.latLng(tgt.lat + 0.0014, tgt.lng - 0.0018), L.latLng(tgt.lat - 0.0014, tgt.lng + 0.0018)], { stroke: false, fillColor: col, fillOpacity: 0.25 }).addTo(droneLayer);
-        L.circle(tgt, { radius: 150, color: col, weight: 2, fillOpacity: 0.15 }).bindTooltip('Camera footprint ~300 m (assumed)').addTo(droneLayer);
+      if (u.intercept && !u.acquired) {
+        const ip = L.latLng(u.intercept[1], u.intercept[0]);
+        L.polyline([pos, ip], { color: '#ffffff', weight: 2, dashArray: '2 7', opacity: 0.9 }).addTo(droneLayer);
+        L.marker(ip, { icon: L.divIcon({ className: '', html: `<div class="ipt">✕ INTERCEPT ${u.intercept_eta ? hhmm(u.intercept_eta) : ''}</div>`, iconSize: [110, 16], iconAnchor: [8, 8] }) })
+          .bindTooltip(`Intercept point on the predicted path<br>±${u.intercept_r_km} km (2σ) · retargeted ${u.retargets}×`).addTo(droneLayer);
       }
-      L.marker(pos, { icon: uavIcon(conf ? 'ok' : f >= 1 ? 'scene' : '') }).bindTooltip(nowMs < launch ? `UAV launching (${mmss(launch - nowMs)})` : f < 1 ? `UAV en route, ETA ${mmss(eta - nowMs)}` : conf ? 'UAV on scene: CONFIRMED' : 'UAV on scene').addTo(droneLayer);
+      const col = u.acquired ? '#3ccf7a' : '#ffb020';
+      L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
+      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase}${u.miss_km != null ? ` · ${u.miss_km} km from target (sim truth)` : ''}`).addTo(droneLayer);
+      if (nf) {
+        L.marker(L.latLng(nf.pos[1], nf.pos[0]), { icon: uavIcon('ghost') }).bindTooltip(`Comparison: UAV sent to the fixed CUE point${nf.miss_km != null ? ` · ${nf.miss_km} km from target` : ''}`).addTo(fixedLayer);
+      }
+    }
+  }
+
+  // track + prediction: estimated position, predicted path with widening 2σ corridor, +5/+10/+15 min marks
+  function renderTrack(f) {
+    predLayer.clearLayers();
+    const tr = f.track;
+    if (!tr) return;
+    const path = tr.path.map(([x, y]) => L.latLng(y, x));
+    // corridor polygon: offset left/right by the interpolated radius
+    const rAt = (i) => { const p = [{ t: 0, r: tr.sigma_km * 2 }, ...tr.pred.map((q) => ({ t: q.t_min, r: q.r_km }))]; for (let k = 1; k < p.length; k++) if (i <= p[k].t) { const a = p[k - 1], b = p[k]; return a.r + (b.r - a.r) * (i - a.t) / (b.t - a.t); } return p[p.length - 1].r; };
+    const left = [], right = [];
+    path.forEach((p, i) => {
+      const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
+      let dx = (b.lng - a.lng) * Math.cos(p.lat * Math.PI / 180), dy = b.lat - a.lat;
+      const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
+      const r = rAt(i) / 111.32;
+      left.push(L.latLng(p.lat + dx * r, p.lng - dy * r / Math.cos(p.lat * Math.PI / 180)));
+      right.push(L.latLng(p.lat - dx * r, p.lng + dy * r / Math.cos(p.lat * Math.PI / 180)));
     });
+    L.polygon([...left, ...right.reverse()], { stroke: false, fillColor: '#ff4fd8', fillOpacity: 0.12, interactive: false }).addTo(predLayer);
+    L.polyline(path, { color: '#ff4fd8', weight: 3, dashArray: '8 6' }).bindTooltip(`Predicted path (${tr.pred[0].how === 'track' ? 'snapped to T1 track' : 'straight line'}) · ${tr.speed_kmh} km/h, heading ${tr.heading_deg}°`).addTo(predLayer);
+    tr.pred.forEach((q) => {
+      const ll = L.latLng(q.pos[1], q.pos[0]);
+      L.circle(ll, { radius: q.r_km * 1000, color: '#ff4fd8', weight: 1, fill: false, opacity: 0.6, interactive: false }).addTo(predLayer);
+      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="pmark">+${q.t_min}′</div>`, iconSize: [30, 14], iconAnchor: [15, 7] }) })
+        .bindTooltip(`Predicted position +${q.t_min} min · ±${q.r_km} km (2σ)`).addTo(predLayer);
+    });
+    L.circleMarker(path[0], { radius: 6, color: '#ff4fd8', weight: 3, fillColor: '#111', fillOpacity: 1 })
+      .bindTooltip(`Tracked jammer (Kalman filter on ${tr.fixes} fixes) · ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
   }
 
   // satellite option: pass + high-res tile drop
@@ -401,7 +448,9 @@
     Object.keys(actorMarkers).forEach((id) => { if (!seen.has(id)) { truthLayer.removeLayer(actorMarkers[id]); delete actorMarkers[id]; } });
 
     renderFeed(nowMs, flash);
-    renderCards(nowMs);
+    fixedLayer.clearLayers();
+    renderTrack(f);
+    renderCards(nowMs, f);
     scrub.value = i;
   }
 

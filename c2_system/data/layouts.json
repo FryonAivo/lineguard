@@ -16,7 +16,12 @@
    },
    "first_cue": "21:56",
    "n_taskings": 1,
-   "n_posts": 16
+   "n_posts": 16,
+   "uav_acquired": null,
+   "uav_retargets": 21,
+   "uav_min_miss_km": 1.42,
+   "fixed_point_acquired": null,
+   "fixed_point_min_miss_km": 7.91
   },
   {
    "layout": "single",
@@ -34,7 +39,12 @@
    },
    "first_cue": "22:04",
    "n_taskings": 1,
-   "n_posts": 16
+   "n_posts": 16,
+   "uav_acquired": "22:20",
+   "uav_retargets": 8,
+   "uav_min_miss_km": 0.0,
+   "fixed_point_acquired": null,
+   "fixed_point_min_miss_km": 5.11
   },
   {
    "layout": "single",
@@ -52,7 +62,12 @@
    },
    "first_cue": "22:05",
    "n_taskings": 1,
-   "n_posts": 16
+   "n_posts": 16,
+   "uav_acquired": "22:20",
+   "uav_retargets": 6,
+   "uav_min_miss_km": 0.0,
+   "fixed_point_acquired": null,
+   "fixed_point_min_miss_km": 5.22
   },
   {
    "layout": "dual",
@@ -70,7 +85,12 @@
    },
    "first_cue": "22:02",
    "n_taskings": 1,
-   "n_posts": 32
+   "n_posts": 32,
+   "uav_acquired": "22:18",
+   "uav_retargets": 9,
+   "uav_min_miss_km": 0.0,
+   "fixed_point_acquired": null,
+   "fixed_point_min_miss_km": 5.2
   },
   {
    "layout": "dual",
@@ -88,7 +108,12 @@
    },
    "first_cue": "22:05",
    "n_taskings": 1,
-   "n_posts": 32
+   "n_posts": 32,
+   "uav_acquired": "22:19",
+   "uav_retargets": 9,
+   "uav_min_miss_km": 0.0,
+   "fixed_point_acquired": null,
+   "fixed_point_min_miss_km": 5.08
   },
   {
    "layout": "dual",
@@ -106,7 +131,12 @@
    },
    "first_cue": "22:02",
    "n_taskings": 1,
-   "n_posts": 32
+   "n_posts": 32,
+   "uav_acquired": "22:17",
+   "uav_retargets": 5,
+   "uav_min_miss_km": 0.0,
+   "fixed_point_acquired": null,
+   "fixed_point_min_miss_km": 5.44
   }
  ]
 }
