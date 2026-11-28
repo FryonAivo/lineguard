@@ -669,3 +669,8 @@ body:not(.is3d) .btnfollow { display: none; }
 #senswrap.cam3d #senshud { z-index: 3; }
 .camhot { width: 12px; height: 8px; border-radius: 4px; background: #fff; box-shadow: 0 0 12px 5px rgba(255,255,255,.8); }
 #senswrap.cam3d.eo .camhot { background: #222; box-shadow: none; border: 1px solid #ddd; }
+
+/* legend pinned in the bottom-left corner: fixed size, above the coordinate readout, clear of the timeline */
+.leaflet-control.legend { position: fixed !important; left: var(--gap); bottom: calc(var(--foot-h) + var(--gap) + 26px); margin: 0 !important; width: 292px; max-height: 42vh; overflow-y: auto; z-index: 800; }
+.legend .grp { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.legend .grp > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

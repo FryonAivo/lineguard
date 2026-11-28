@@ -456,10 +456,10 @@
     let open = true; try { open = localStorage.getItem('lg-legend') !== 'closed'; } catch (e) { /* storage blocked */ }
     d.innerHTML = `<details ${open ? 'open' : ''}><summary>Legend</summary>
       <div class="grp"><span>${SYM.post(C.friend, POST_FILL.ok)}Post OK</span><span>${SYM.post(C.friend, POST_FILL.jam)}Jammed</span><span>${SYM.post(C.friend, POST_FILL.nolock)}No lock</span><span>${SYM.post(C.friend, POST_FILL.spoof)}Spoofed</span></div>
-      <div class="grp"><span>${SYM.patrol(C.friend, 'none')}Friendly patrol</span><span>${SYM.patrol(C.muted, 'none', true)}Silent friendly</span><span>${SYM.femitter(C.friend)}Friendly emitter, suppressed</span></div>
+      <div class="grp"><span>${SYM.patrol(C.friend, 'none')}Friendly patrol</span><span>${SYM.patrol(C.muted, 'none', true)}Silent friendly</span><span>${SYM.femitter(C.friend)}Own emitter</span></div>
       <div class="grp"><span>${SYM.uav(C.friend, 'none')}UAV</span><span>${SYM.base(C.friend, 'none')}UAV base</span><span>${SYM.intercept('#fff')}Intercept</span><span>${SYM.sat(C.friend)}VHR satellite</span></div>
       <div class="grp"><span><i style="background:${C.unknown}"></i>Watch</span><span><i style="background:${C.hostile}40;border:1px dashed ${C.hostile}"></i>Cue</span><span><i style="background:${C.hostile}"></i>Confirmed</span><span><i style="background:${C.t1};opacity:.6"></i>T1 prior</span></div>
-      <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Unknown jammer (post fix)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span></div>` + '</details>';
+      <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Jammer fix (posts)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span><span><i style="background:#ffe14d"></i>S2 new track</span><span><i style="background:#9dff6a"></i>S2 forest loss</span></div>` + '</details>';
     d.querySelector('details').addEventListener('toggle', (e) => { try { localStorage.setItem('lg-legend', e.target.open ? 'open' : 'closed'); } catch (err) { /* ignore */ } });
     return d;
   };
