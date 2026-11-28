@@ -445,3 +445,9 @@ body.is3d #map .leaflet-map-pane { visibility: hidden; }
 .imgtab .tabcount { font: 400 9.5px var(--mono); color: var(--faint); writing-mode: vertical-rl; transform: rotate(180deg); }
 .imgtab:hover { color: #000; background: var(--friend); }
 .imgtab[hidden] { display: none; }
+
+/* see-through legend and layers panels: the map stays visible underneath */
+.legend, .imagery, .imgtab, .ovlpop { background: rgba(8, 11, 14, .42) !important; backdrop-filter: blur(3px) saturate(1.1) !important; -webkit-backdrop-filter: blur(3px) saturate(1.1) !important; }
+.legend:hover, .imagery:hover, .ovlpop:hover { background: rgba(8, 11, 14, .62) !important; }
+.imagery li { background: transparent; }
+.legend, .imagery { text-shadow: 0 0 3px rgba(0,0,0,.9); }
