@@ -14,6 +14,7 @@ Writes into ../data/:
 Usage: python3 sim/simulate.py [scenario.json]
 """
 import glob
+import heapq
 import json
 import math
 import os
@@ -579,7 +580,7 @@ def run(sc, layout, mode):
         # map-matching: nearest point on a way, with a pull towards the previous matched point so a rough
         # estimate does not hop between parallel roads; a land vehicle is never drawn off the road network
         prev = snap_prev.get(key)
-        best, bp = float("inf"), None
+        best, bp, bk = float("inf"), None, None
         cx, cy = int(math.floor(xy[0])), int(math.floor(xy[1]))
         cand = set()
         for i in range(cx - 2, cx + 3):
@@ -594,9 +595,93 @@ def run(sc, layout, mode):
                 continue
             c = d + (0.6 * math.dist(p, prev) if prev else 0.0)
             if c < best:
-                best, bp = c, p
+                best, bp, bk = c, p, k
         snap_prev[key] = bp
+        snap_seg[key] = bk if bp else None
         return bp
+
+    # ---- the road network as a graph, so the drawn vehicle moves ALONG ways between samples and its
+    # predicted path follows them too (nothing is ever drawn across forest)
+    nkey = lambda p: (round(p[0], 4), round(p[1], 4))
+    NET = {}
+    for a_, b_ in road_segs:
+        ka, kb = nkey(a_), nkey(b_)
+        if ka == kb:
+            continue
+        d_ = math.dist(a_, b_)
+        NET.setdefault(ka, {})[kb] = d_; NET.setdefault(kb, {})[ka] = d_
+    node_grid = {}
+    for n_ in NET:
+        node_grid.setdefault((int(n_[0] // 0.5), int(n_[1] // 0.5)), []).append(n_)
+    for n_ in list(NET):  # dead ends (channel and S2 track ends, unconnected OSM stubs) join the nearest way node
+        if len(NET[n_]) > 1:
+            continue
+        gx, gy = int(n_[0] // 0.5), int(n_[1] // 0.5)
+        near = [m for i in (-1, 0, 1) for j in (-1, 0, 1) for m in node_grid.get((gx + i, gy + j), ()) if m != n_ and m not in NET[n_]]
+        if near:
+            m = min(near, key=lambda m: math.dist(m, n_))
+            if math.dist(m, n_) <= 0.4:
+                d_ = math.dist(m, n_)
+                NET[n_][m] = d_; NET[m][n_] = d_
+
+    def net_path(p0, k0, p1, k1, cutoff=4.0):
+        """Shortest way from p0 (on segment k0) to p1 (on segment k1), as xy points; None if not within cutoff."""
+        if k0 == k1:
+            return [p0, p1], math.dist(p0, p1)
+        a0, b0 = (nkey(q) for q in road_segs[k0]); a1, b1 = (nkey(q) for q in road_segs[k1])
+        goal = {a1: math.dist(a1, p1), b1: math.dist(b1, p1)}
+        dist_, prev_, pq = {}, {}, []
+        for n_ in (a0, b0):
+            if n_ in NET:
+                dist_[n_] = math.dist(p0, n_); heapq.heappush(pq, (dist_[n_], n_))
+        best_, end_ = float("inf"), None
+        while pq:
+            d_, u = heapq.heappop(pq)
+            if d_ > dist_.get(u, 1e9) or d_ > cutoff or d_ >= best_:
+                continue
+            if u in goal and d_ + goal[u] < best_:
+                best_, end_ = d_ + goal[u], u
+            for v, w in NET.get(u, {}).items():
+                nd = d_ + w
+                if nd < dist_.get(v, 1e9):
+                    dist_[v], prev_[v] = nd, u; heapq.heappush(pq, (nd, v))
+        if end_ is None:
+            return None, None
+        chain_ = [end_]
+        while chain_[-1] in prev_:
+            chain_.append(prev_[chain_[-1]])
+        return [p0] + chain_[::-1] + [p1], best_
+
+    def net_walk(p0, k0, heading, km_):
+        """Follow the ways from p0 for km_ along the heading (the most straight-ahead way at each junction)."""
+        a0, b0 = (nkey(q) for q in road_segs[k0])
+        hx, hy = math.sin(heading), math.cos(heading)
+        u = max((a0, b0), key=lambda n_: (n_[0] - p0[0]) * hx + (n_[1] - p0[1]) * hy)
+        pts_, left, prev_n, cur = [p0], km_, None, p0
+        for _ in range(400):
+            step = math.dist(cur, u)
+            if step >= left:
+                f_ = left / step if step else 0
+                pts_.append((cur[0] + (u[0] - cur[0]) * f_, cur[1] + (u[1] - cur[1]) * f_)); return pts_
+            left -= step; pts_.append(u)
+            dx_, dy_ = u[0] - cur[0], u[1] - cur[1]; nrm = math.hypot(dx_, dy_) or 1
+            hx, hy = dx_ / nrm, dy_ / nrm
+            opts = [v for v in NET.get(u, {}) if v != cur and v != prev_n] or [v for v in NET.get(u, {}) if v != cur]
+            if not opts:
+                return pts_
+            nxt = max(opts, key=lambda v: ((v[0] - u[0]) * hx + (v[1] - u[1]) * hy) / (math.dist(u, v) or 1))
+            prev_n, cur, u = cur, u, nxt
+        return pts_
+
+    def along(pts_, s_):
+        for a_, b_ in zip(pts_, pts_[1:]):
+            d_ = math.dist(a_, b_)
+            if s_ <= d_:
+                f_ = s_ / d_ if d_ else 0
+                return (a_[0] + (b_[0] - a_[0]) * f_, a_[1] + (b_[1] - a_[1]) * f_)
+            s_ -= d_
+        return pts_[-1]
+    snap_seg, shown = {}, {}
     uav = None    # predictive UAV
     naive = None  # comparison: UAV sent to the fix at CUE time and held there
     retargets = 0
@@ -1092,10 +1177,33 @@ def run(sc, layout, mode):
             # a boat at sea (outside the land AOI on the coast field) is not map-matched
             at_sea = site["id"] == "blacksea" and not in_land(to_ll(dxy))
             sxy = snap_road(dxy) if road_segs and not at_sea else None
+            via = None
+            if sxy is not None:
+                k_new, old = snap_seg.get("trk"), shown.get("trk")
+                if old and k_new is not None:
+                    pth, dnet = net_path(old[0], old[1], sxy, k_new)
+                    if pth is None or dnet > 2.5 * math.dist(old[0], sxy) + 0.6:
+                        # no sensible way between the two fixes: the estimate hopped to another road, hold it
+                        sxy, k_new, pth = old[0], old[1], None
+                        snap_prev["trk"] = sxy
+                    via = [to_ll(q) for q in pth] if pth else None
+                shown["trk"] = (sxy, k_new)
+                spd = math.hypot(*st["v"])  # km/min
+                if spd > 0.05 and k_new is not None:
+                    walk = net_walk(sxy, k_new, math.atan2(st["v"][0], st["v"][1]), spd * 15)
+                    path = [to_ll(along(walk, spd * tau)) for tau in range(0, 16)]
+                    for q in preds:
+                        q["pos"] = path[q["t_min"]]; q["how"] = "road"
+                else:  # stopped (or no way to follow): it stays where it is on the way
+                    path = [to_ll(sxy)] * 16
+                    for q in preds:
+                        q["pos"] = path[0]; q["how"] = "road"
+            else:
+                shown.pop("trk", None)
             track_out = {"pos": to_ll(sxy or dxy), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
                          "heading_deg": round(math.degrees(math.atan2(st["v"][0], st["v"][1])) % 360),
                          "sigma_km": round(st["sp"], 2), "pred": preds, "path": path, "fixes": st["n"],
-                         "source": source if meas else "coasting"}
+                         "source": source if meas else "coasting", **({"via": [[round(x, 5), round(y, 5)] for x, y in via]} if via else {})}
 
         new_cue = [c for c in changed_to_cue if c["id"] not in tasked_cells]
         # a task stays open while its UAV is still on the target: new cue cells along the same pursuit join it

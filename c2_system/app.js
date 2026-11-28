@@ -1334,7 +1334,7 @@
       right.push(L.latLng(p.lat - dx * r, p.lng + dy * r / Math.cos(p.lat * Math.PI / 180)));
     });
     L.polygon([...left, ...right.reverse()], { stroke: false, fillColor: C.hostile, fillOpacity: 0.10, interactive: false }).addTo(predLayer);
-    L.polyline(path, { color: C.hostile, weight: 2, dashArray: '6 6' }).bindTooltip(`Predicted path (${tr.pred[0].how === 'track' ? 'follows the T1 track' : 'straight line'}), ${tr.speed_kmh} km/h, heading ${tr.heading_deg}°`).addTo(predLayer);
+    L.polyline(path, { color: C.hostile, weight: 2, dashArray: '6 6' }).bindTooltip(`Predicted path (${tr.pred[0].how === 'road' ? 'follows the roads and known channels' : tr.pred[0].how === 'track' ? 'follows the T1 track' : 'straight line'}), ${tr.speed_kmh} km/h, heading ${tr.heading_deg}°`).addTo(predLayer);
     if (tr.source !== 'uav') tr.pred.forEach((q, qi) => {
       const ll = L.latLng(q.pos[1], q.pos[0]);
       L.circle(ll, { radius: q.r_km * 1000, color: C.hostile, weight: 1, fill: false, opacity: 0.5, interactive: false }).addTo(predLayer);
@@ -1987,11 +1987,16 @@
     if (a.loc && b.loc) { o.loc = lerpDeep(a.loc, b.loc, t); o.loc_poly = lerpDeep(a.loc_poly, b.loc_poly, t); }
     if (a.track && b.track) {
       o.track = lerpDeep(a.track, b.track, t);
-      // a road-matched track moves along the road between samples, not across the bend
-      for (const R of Object.values(ROUTES)) {
-        const sa = routeS(R, a.track.pos[0], a.track.pos[1]), sb = sa == null ? null : routeS(R, b.track.pos[0], b.track.pos[1], sa);
-        if (sb != null && sb - sa < 0.008) { o.track.pos = routeAt(R, sa + (sb - sa) * t); break; }
+      // the simulator gives the way between the two samples (via): the vehicle moves along it, never across
+      const v = b.track.via;
+      if (v && v.length > 1) {
+        const k = Math.cos(v[0][1] * Math.PI / 180), seg = [];
+        let tot = 0; for (let j = 1; j < v.length; j++) { const d = Math.hypot((v[j][0] - v[j - 1][0]) * k, v[j][1] - v[j - 1][1]); seg.push(d); tot += d; }
+        let s = tot * t, j = 0; while (j < seg.length - 1 && s > seg[j]) { s -= seg[j]; j++; }
+        const u = seg[j] ? Math.min(1, s / seg[j]) : 0;
+        o.track.pos = [v[j][0] + (v[j + 1][0] - v[j][0]) * u, v[j][1] + (v[j + 1][1] - v[j][1]) * u];
       }
+    }
     }
     if (a.uav && b.uav) o.uav = { ...a.uav, pos: lerpDeep(a.uav.pos, b.uav.pos, t) };
     // bearings: rotate smoothly towards the next measurement
