@@ -24,7 +24,7 @@ python3 c2_system/sim/simulate.py
 | Sentinel-1/2 passes panel | Real acquisition times over each field from the CDSE catalogue (`sim/cdse_passes.py`, no login) |
 | Galileo sky panel | Real satellite positions and broadcast health for Day 0 from the IGS broadcast ephemeris (`sim/galileo_sky.py`, no login). Per-satellite C/N0 is modelled (36 + 12·sin(el) dB-Hz minus the post's simulated jamming drop, assumed) |
 | Land cover around posts | Real: ESA WorldCover 10 m 2021, made from Sentinel-1/2 (`sim/landcover.py`) |
-| T1 change detection (Sentinel-2) | Real, Strandzha: forest loss Aug 2025 to Aug 2026 from Sentinel-2 L2A NDVI difference (`sim/t1_ndvi.py`, public AWS archive, 20 m, must persist in two after-scenes). Not ground-truthed. The scenario's T1 track is still the placeholder. The archive starts in 2017, so the 2014-2017 fence cannot be validated from it |
+| T1 change detection (Sentinel-2) | Real, all four fields (Podlasie: early summer 2025 to 2026, cloudier scenes): forest loss Aug 2025 to Aug 2026 from Sentinel-2 L2A NDVI difference (`sim/t1_ndvi.py`, public AWS archive, 20 m, must persist in two after-scenes). Not ground-truthed. The scenario's T1 track is still the placeholder. The archive starts in 2017, so the 2014-2017 fence cannot be validated from it |
 
 ## Fields of operations
 

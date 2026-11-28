@@ -7,7 +7,7 @@ Method (simple and explainable):
   loss where NDVI(old) > 0.65 and NDVI(old) - NDVI(new) > 0.3, only on forest (ESA WorldCover tree class),
   connected areas of >= MIN_PX pixels become change polygons (convex hull), tagged linear when elongated.
 Only the overview tiles of each COG are downloaded (HTTP range requests into a sparse local file).
-Writes data/<field>/t1_real.geojson. Usage: python3 sim/t1_ndvi.py <cache_dir> [worldcover_cache_dir]
+Writes data/<field>/t1_real.geojson. Usage: python3 sim/t1_ndvi.py <cache_dir> [worldcover_cache_dir] [field,field]
 """
 import json, math, os, struct, sys, urllib.request
 from PIL import Image, ImageMath
@@ -16,11 +16,27 @@ Image.MAX_IMAGE_PIXELS = None
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 STAC = "https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/"
-FIELD = "strandzha"
-# (before, [after scenes]): a pixel only counts as loss when it shows in every "after" scene, which removes
-# one-off haze, shadow and wet/dry flukes and keeps persistent clearings
-PAIRS = [("S2C_35TMG_20250822_0_L2A", ["S2B_35TMG_20260822_0_L2A", "S2C_35TMG_20260817_0_L2A"]),
-         ("S2A_35TNG_20250821_0_L2A", ["S2A_35TNG_20260806_0_L2A", "S2C_35TNG_20260824_0_L2A"])]
+SEARCH = "https://earth-search.aws.element84.com/v1/search"
+# per field: (MGRS tile, before date, [after dates]), same season a year apart, picked for low cloud.
+# A pixel only counts as loss when it shows in every "after" scene, which removes one-off haze, shadow and
+# wet/dry flukes and keeps persistent clearings.
+CONFIG = {
+    "strandzha": [("35TMG", "2025-08-22", ["2026-08-22", "2026-08-17"]), ("35TNG", "2025-08-21", ["2026-08-06", "2026-08-24"])],
+    "blacksea": [("35TNH", "2025-08-21", ["2026-08-24", "2026-09-05"])],
+    "evros": [("35TMG", "2025-08-22", ["2026-08-22", "2026-08-17"]), ("35TMF", "2025-08-22", ["2026-08-22", "2026-08-12"])],
+    "podlasie": [("34UFD", "2025-07-02", ["2026-06-27", "2026-07-26"]), ("34UFE", "2025-07-02", ["2026-06-27", "2026-08-06"])],
+}
+
+
+def scene_id(tile, day):
+    """The scene of that tile on that day with the fewest no-data pixels."""
+    body = {"collections": ["sentinel-2-l2a"], "datetime": f"{day}T00:00:00Z/{day}T23:59:59Z",
+            "query": {"grid:code": {"eq": "MGRS-" + tile}}, "limit": 10}
+    r = urllib.request.Request(SEARCH, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    fs = json.load(urllib.request.urlopen(r, timeout=60))["features"]
+    if not fs:
+        raise SystemExit(f"no scene for {tile} on {day}")
+    return min(fs, key=lambda f: (f["properties"].get("s2:nodata_pixel_percentage", 0), f["properties"]["eo:cloud_cover"]))["id"]
 MIN_PX = 6          # 6 x 20 m pixels = 0.24 ha
 NDVI_OLD = 0.65
 D_NDVI = 0.3
@@ -131,8 +147,15 @@ def walk(c):
             yield from walk(x)
 
 
-def main(cache, wc_cache):
+def main(cache, wc_cache, fields):
+    for f in fields:
+        run_field(f, cache, wc_cache)
+
+
+def run_field(FIELD, cache, wc_cache):
     os.makedirs(cache, exist_ok=True)
+    PAIRS = [(scene_id(t, b), [scene_id(t, a) for a in afters]) for t, b, afters in CONFIG[FIELD]]
+    print(FIELD, PAIRS)
     aoi = json.load(open(os.path.join(ROOT, "data", FIELD, "aoi.geojson")))
     pts = [p for f in aoi["features"] for p in walk(f["geometry"]["coordinates"])]
     W_, S_, E_, N_ = min(p[0] for p in pts) - 0.05, min(p[1] for p in pts) - 0.05, max(p[0] for p in pts) + 0.05, max(p[1] for p in pts) + 0.05
@@ -208,9 +231,10 @@ def main(cache, wc_cache):
         "method": f"NDVI(before) > {NDVI_OLD}, NDVI drop > {D_NDVI} in every after-scene, SCL 4/5 on all dates, forest >= 50% (WorldCover), >= {MIN_PX} px at 20 m",
         "attribution": "Contains modified Copernicus Sentinel data 2025-2026 (Sentinel-2 L2A via AWS open data); forest mask ESA WorldCover 2021"}}
     json.dump(out, open(os.path.join(ROOT, "data", FIELD, "t1_real.geojson"), "w"))
-    print("written", len(feats), "change polygons")
+    print(FIELD, "written", len(feats), "change polygons")
 
 
 if __name__ == "__main__":
     main(sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/.cache/lineguard/s2"),
-         sys.argv[2] if len(sys.argv) > 2 else "/tmp/worldcover")
+         sys.argv[2] if len(sys.argv) > 2 else "/tmp/worldcover",
+         sys.argv[3].split(",") if len(sys.argv) > 3 else list(CONFIG))
