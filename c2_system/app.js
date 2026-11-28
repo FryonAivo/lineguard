@@ -883,25 +883,43 @@
   }
   const holoKick = () => { if (!HOLO.raf) HOLO.raf = requestAnimationFrame(holoLoop); };
   function drawHolo(cv, t, HOLO) {
-    const g = cv.getContext('2d'), W = cv.width, H = cv.height;
-    g.clearRect(0, 0, W, H);
-    const yaw = t * 0.6, pitch = 0.55 + 0.06 * Math.sin(t * 0.7), S = H / 19, cx = W / 2, cy = H / 2 + H / 9;
-    const bob = HOLO.landed ? 0 : Math.sin(t * 1.8) * 0.25;
-    const P = ([x, y, z]) => { // y up; rotate about y (yaw) then x (pitch), simple perspective
+    // crisp at any screen density, like the boot globe: draw in CSS pixels on a devicePixelRatio-sized canvas
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    // fixed three-quarter view (no turntable): the image holds still and only flickers slightly
+    const fw = HOLO.type === 'fw', yaw = fw ? -0.42 : -0.62, pitch = fw ? 0.62 : 0.5, S = Math.min(H / 18, W / 26) * (fw ? 0.85 : 1), cx = W / 2, cy = H / 2 + H / 7;
+    const P = ([x, y, z]) => {
       const x1 = x * Math.cos(yaw) - z * Math.sin(yaw), z1 = x * Math.sin(yaw) + z * Math.cos(yaw);
-      const y2 = (y + bob) * Math.cos(pitch) - z1 * Math.sin(pitch), z2 = (y + bob) * Math.sin(pitch) + z1 * Math.cos(pitch);
-      const k = 1 / (1 + z2 * 0.035);
-      return [cx + x1 * S * k, cy - y2 * S * k];
+      const y2 = y * Math.cos(pitch) - z1 * Math.sin(pitch), z2 = y * Math.sin(pitch) + z1 * Math.cos(pitch);
+      const k = 1 / (1 + z2 * 0.03);
+      return [cx + x1 * S * k, cy - y2 * S * k, z2];
     };
-    const flick = 0.82 + 0.18 * Math.sin(t * 23) * Math.sin(t * 7.1);
-    const base = HOLO.lock ? 1 : 0.8;
-    g.lineCap = 'round';
+    // subtle flicker: a faint shimmer plus a short dip every few seconds
+    const glitch = (t % 4.3) < 0.07 ? 0.55 : 1;
+    const flick = (0.94 + 0.06 * Math.sin(t * 31) * Math.sin(t * 9.7)) * glitch;
+    const base = HOLO.lock ? 1 : 0.88;
+    const jit = glitch < 1 ? 1.2 : 0; // tiny horizontal tear during the dip
+    // halo behind the model
+    const hg = g.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.55);
+    hg.addColorStop(0, 'rgba(255,255,255,0.07)'); hg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = hg; g.fillRect(0, 0, W, H);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    const lw = Math.max(0.6, S / 9); // line weight scales with the model
+    // segments shaded by depth: near side bright, far side faint (as on the globe)
     const seg = (pts, a = 1, w = 1.4, close = false) => {
-      g.beginPath(); pts.map(P).forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); if (close) g.closePath();
-      g.strokeStyle = `rgba(255,255,255,${(a * base * flick).toFixed(3)})`; g.lineWidth = w; g.stroke();
+      const q = pts.map(P); if (close) q.push(q[0]);
+      for (let k = 1; k < q.length; k++) {
+        const z = (q[k - 1][2] + q[k][2]) / 2, depth = Math.max(0.3, Math.min(1, 0.65 - z * 0.06));
+        g.beginPath(); g.moveTo(q[k - 1][0] + jit, q[k - 1][1]); g.lineTo(q[k][0] + jit, q[k][1]);
+        g.strokeStyle = `rgba(255,255,255,${(a * base * flick * depth).toFixed(3)})`; g.lineWidth = w * lw * 0.62; g.stroke();
+      }
     };
     const ring = (c, r, y, n = 28) => Array.from({ length: n + 1 }, (_, k) => [c[0] + r * Math.cos(k / n * 2 * Math.PI), y, c[1] + r * Math.sin(k / n * 2 * Math.PI)]);
-    g.shadowColor = 'rgba(255,255,255,0.9)'; g.shadowBlur = 8;
+    const spinning = !(HOLO.idle || HOLO.landed);
+    g.shadowColor = 'rgba(255,255,255,0.6)'; g.shadowBlur = 2.5;
     // ground grid + shadow disc
     for (let k = -3; k <= 3; k++) { seg([[k * 3, -4.5, -9], [k * 3, -4.5, 9]], 0.12, 1); seg([[-9, -4.5, k * 3], [9, -4.5, k * 3]], 0.12, 1); }
     seg(ring([0, 0], 6.5, -4.5, 40), 0.25, 1);
@@ -919,7 +937,7 @@
       seg([[x * 0.3, -0.1, z * 0.3], [x, 0.1, z]], 0.35, 1);
       seg(ring([x, z], 0.45, 0.5, 10), 0.9, 1.2); seg(ring([x, z], 0.45, 1.1, 10), 0.9, 1.2);
       seg(ring([x, z], 2.6, 1.3, 32), 0.28, 1); // rotor disc
-      const sp = (HOLO.idle || HOLO.landed ? t * 1.5 : t * 26) * (k % 2 ? -1 : 1) + k;
+      const sp = (spinning ? t * 26 : 0.6) * (k % 2 ? -1 : 1) + k * 0.8;
       seg([[x + 2.5 * Math.cos(sp), 1.3, z + 2.5 * Math.sin(sp)], [x - 2.5 * Math.cos(sp), 1.3, z - 2.5 * Math.sin(sp)]], 1, 1.8);
       seg([[x, -0.8, z], [x * 1.05, -2.2, z * 1.05]], 0.5, 1); // legs
     });
@@ -939,19 +957,16 @@
     [-3.6, 3.6].forEach((x) => seg([[x, 0.4, 4.2], [x, 0.4, -4.6]], 0.9, 1.6)); // booms
     [[-3.6, 4.2], [-3.6, -4.6], [3.6, 4.2], [3.6, -4.6]].forEach(([x, z], k) => {
       seg(ring([x, z], 1.9, 0.9, 28), 0.28, 1);
-      const sp = (o.idle || o.landed ? t * 1.5 : t * 26) * (k % 2 ? -1 : 1) + k;
+      const sp = (o.idle || o.landed ? 0.6 : t * 26) * (k % 2 ? -1 : 1) + k * 0.8;
       seg([[x + 1.8 * Math.cos(sp), 0.9, z + 1.8 * Math.sin(sp)], [x - 1.8 * Math.cos(sp), 0.9, z - 1.8 * Math.sin(sp)]], 1, 1.6);
     });
-    const pp = t * (o.idle || o.landed ? 2 : 30); seg([[1.2 * Math.cos(pp), 0.2 + 1.2 * Math.sin(pp), -6.6], [-1.2 * Math.cos(pp), 0.2 - 1.2 * Math.sin(pp), -6.6]], 1, 1.6); // pusher
+    const pp = o.idle || o.landed ? 0.4 : t * 30; seg([[1.2 * Math.cos(pp), 0.2 + 1.2 * Math.sin(pp), -6.6], [-1.2 * Math.cos(pp), 0.2 - 1.2 * Math.sin(pp), -6.6]], 1, 1.6); // pusher
     seg(ring([0, 2.5], 0.6, -0.9, 12), 1, 1.2); // gimbal
   }
   function finishHolo(g, W, H, t) {
     g.shadowBlur = 0;
     // scanlines + sweep
-    g.fillStyle = 'rgba(0,0,0,0.28)'; for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
-    const sy = ((t * 60) % (H + 40)) - 20; const gr = g.createLinearGradient(0, sy - 20, 0, sy + 20);
-    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.10)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.fillRect(0, sy - 20, W, 40);
+    g.fillStyle = 'rgba(0,0,0,0.16)'; for (let y = 0; y < H; y += 2) g.fillRect(0, y, W, 0.5); // fine scanlines
   }
   // operating range from the assumed endurance: out-and-back radius keeping the reserve
   const uavRange = (dr) => { const e = dr.endurance_min || 90, r = dr.reserve_pct ?? 20; return { e, r, radius: dr.cruise_kmh * e * (1 - r / 100) / 60 / 2 }; };
