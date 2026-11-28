@@ -2286,9 +2286,16 @@
     setAside(shown);
   }
   await breathe();
-  show(0, false);
+  // Demo start: the recording opens live, one minute before the first jamming detection, and plays in
+  // real time, so the first threat appears straight away. Everything earlier is still in the recording.
+  const firstThreat = events.filter((e) => ['jamming', 'spoofing', 'osnma_fail'].includes(e.properties.type) && e.ms >= t0).reduce((m, e) => Math.min(m, e.ms), Infinity);
+  const DEMO_START = Number.isFinite(firstThreat) ? Math.max(t0, firstThreat - 60e3) : t0;
+  const i0 = Math.floor((DEMO_START - t0) / stepMs);
+  simMs = t0 + i0 * stepMs; liveMs = simMs;
+  show(i0, false);
   updateDvr();
   updateScale();
+  if (!new URLSearchParams(location.search).get('t')) { lastAlertMs = liveMs - 1; startLive(); setPlaying(true); }
   {
     // keep the boot screen up until every visible tile layer has drawn its first screen, so the map never
     // appears black; show progress per layer, give up waiting after 15 s
