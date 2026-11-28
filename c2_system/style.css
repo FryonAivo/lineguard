@@ -569,3 +569,12 @@ body.noaside .leaflet-right { right: calc(var(--gap) + 34px) !important; }
 #uavkv dd.warn { color: #ffb347; }
 .uavfoot { margin-top: 4px; font-size: 10px; color: var(--muted); }
 #uavkv .sub { display: block; }
+
+/* drone info: collapsible; sensor view close button */
+.uavtoggle { display: flex; width: 100%; align-items: center; justify-content: space-between; margin: 8px 0 0; padding: 4px 8px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); color: var(--muted); font: inherit; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+.uavtoggle:hover { color: var(--text); border-color: rgba(255,255,255,.3); }
+.uavtoggle i::before { content: '✕ hide'; font-style: normal; font-size: 10px; }
+.uavtoggle:has(+ .uavstat.closed) i::before { content: '▾ show'; }
+.uavtoggle + .uavstat { margin-top: 0; border-top: 0; }
+.uavstat.closed { display: none; }
+#modal-close { font-size: 14px; padding: 4px 10px; cursor: pointer; }

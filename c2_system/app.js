@@ -718,7 +718,7 @@
         return `<div class="card${conf ? ' done' : ''}">
           <div class="row"><b>${d.id}: ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
           <p>${conf ? conf.properties.details.finding : d.reason}</p>
-          ${d.chosen === 'drone' ? UAV_CARD : ''}
+          ${d.chosen === 'drone' ? UAV_CARD() : ''}
           ${thumb}
           ${payload}
           <details><summary>Details</summary>
@@ -751,14 +751,20 @@
     renderFeed2(u);
     updateSens(f);
 
+    droneTask = tkd ? tkd.d : null;
+    renderDrone(u);
+  }
+  let droneTask = null;
+  function renderDrone(u) {
     // UAVs (positions come from the simulator)
     droneLayer.clearLayers();
-    const tk = state.find((x) => x.d.chosen === 'drone');
-    if (tk && u) {
-      const d = tk.d;
+    if (droneTask && u) {
+      const d = droneTask;
       const base = L.latLng(d.drone.base[1], d.drone.base[0]);
       const pos = L.latLng(u.pos[1], u.pos[0]);
       L.marker(base, { icon: baseIcon }).bindTooltip(`UAV base: ${d.drone.base_name} (assumed)`).addTo(droneLayer);
+      const R = uavRange(d.drone);
+      L.circle(base, { radius: R.radius * 1000, color: '#ffffff', weight: 1.2, opacity: 0.45, dashArray: '2 6', fill: false }).bindTooltip(`UAV operating radius ~${Math.round(R.radius)} km (assumed: ${R.e} min endurance at ${d.drone.cruise_kmh} km/h, out and back, ${R.r}% reserve)`, { sticky: true }).addTo(droneLayer);
       if (u.intercept && !u.acquired) {
         const ip = L.latLng(u.intercept[1], u.intercept[0]);
         L.polyline([pos, ip], { color: '#ffffff', weight: 2, dashArray: '2 7', opacity: 0.9 }).addTo(droneLayer);
@@ -772,7 +778,15 @@
   }
 
   // UAV status block in the T3 card: wireframe model + live stats (all from the simulator; airframe and figures assumed)
-  const UAV_CARD = `<div class="uavstat">
+  let uavInfoOpen = true;
+  try { uavInfoOpen = localStorage.getItem('lg-uavinfo') !== '0'; } catch (e) { /* storage blocked */ }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.uavtoggle'); if (!b) return;
+    uavInfoOpen = !uavInfoOpen;
+    try { localStorage.setItem('lg-uavinfo', uavInfoOpen ? '1' : '0'); } catch (err) { /* ignore */ }
+    document.querySelectorAll('.uavstat').forEach((el) => el.classList.toggle('closed', !uavInfoOpen));
+  });
+  const UAV_CARD = () => `<button class="uavtoggle" aria-label="Show or hide drone info"><span>Drone info</span><i></i></button><div class="uavstat${uavInfoOpen ? '' : ' closed'}">
     <div class="holo"><canvas class="uavmodel" width="480" height="220"></canvas><span class="hololbl">HOLO · LG-UAV</span></div>
     <div class="uavspec"><div class="uavname">LG-UAV · VTOL quadcopter <span class="sim">assumed airframe</span></div><dl id="uavkv"></dl><div class="uavfoot">Simulated. * assumed values, not a product spec.</div></div>
   </div>`;
@@ -833,6 +847,8 @@
     gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.10)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr; g.fillRect(0, sy - 20, W, 40);
   }
+  // operating range from the assumed endurance: out-and-back radius keeping the reserve
+  const uavRange = (dr) => { const e = dr.endurance_min || 90, r = dr.reserve_pct ?? 20; return { e, r, radius: dr.cruise_kmh * e * (1 - r / 100) / 60 / 2 }; };
   function renderUavStat(u, f, d, nowMs) {
     const el = document.getElementById('uavkv'); if (!el || !u || !d) return;
     if (!HOLO.raf) HOLO.raf = requestAnimationFrame(holoLoop);
@@ -849,6 +865,8 @@
       row('Status', phase, u.acquired && u.lock && !u.rtb ? 'ok' : ''),
       row('Control', `${ctrl} <span class="sub">· manual takeover available</span>`),
       row('Battery', batt, bcls),
+      (() => { const R = uavRange(d.drone), left = Math.max(0, (bp - R.r) / 100 * R.e * d.drone.cruise_kmh / 60), home = kmBetween(d.drone.base, u.pos), spare = left - home;
+        return row('Range', `${Math.round(R.radius)} km radius* <span class="sub">${Math.round(left)} km flight left · ${spare >= 0 ? `${Math.round(spare)} km spare after return` : 'must return now'}</span>`, spare < 5 ? 'warn' : ''); })(),
       row('Ground speed', ground ? '—' : `${Math.round(gs)} km/h`),
       row('Altitude', ground ? '—' : '~300 m AGL*'),
       row('Flight time', air > 0 ? mmss(air) : '—'),
@@ -1048,7 +1066,10 @@
       : mode === 'thermal' && occluded ? ' The vehicle is under tree cover, so thermal loses it; the system switches to LiDAR.' : '';
     note.textContent = `${spec}${why} Imagery is a stand-in (Esri basemap${mode === 'thermal' ? ' filtered to look thermal' : ''}${mode === 'lidar' ? '; LiDAR is a synthetic point cloud' : ''}), not a capture.`;
   }
-  document.getElementById('modal-close').onclick = () => { document.getElementById('modal').hidden = true; sensOpen = false; };
+  const closeSens = () => { document.getElementById('modal').hidden = true; sensOpen = false; };
+  document.getElementById('modal-close').onclick = closeSens;
+  document.getElementById('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeSens(); }); // click outside the box
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('modal').hidden) closeSens(); });
 
   // --------------------------------------------------------- render ---
   let lastCells = {};
@@ -1133,7 +1154,7 @@
   const QC = 35; // visual scale factor (exaggerated, like the 1.8x altitude)
   function quadcopter(u, base) {
     const [lon, lat] = u.pos;
-    if (uavPrev) { const dx = (lon - uavPrev[0]) * Math.cos(lat * Math.PI / 180), dy = lat - uavPrev[1]; if (Math.hypot(dx, dy) > 1e-6) uavHdg = Math.atan2(dx, dy); }
+    if (uavPrev) { const dx = (lon - uavPrev[0]) * Math.cos(lat * Math.PI / 180), dy = lat - uavPrev[1]; if (Math.hypot(dx, dy) > 1e-7) { const tgt = Math.atan2(dx, dy), d = Math.atan2(Math.sin(tgt - uavHdg), Math.cos(tgt - uavHdg)); uavHdg += d * 0.2; } } // eased heading
     uavPrev = [lon, lat];
     const mx = 1 / (111320 * Math.cos(lat * Math.PI / 180)), my = 1 / 111320;
     const P = (x, y) => { const c = Math.cos(uavHdg), s_ = Math.sin(uavHdg); return [lon + (x * c + y * s_) * QC * mx, lat + (-x * s_ + y * c) * QC * my]; }; // x right, y forward (metres before scale)
@@ -1350,6 +1371,60 @@
     });
     lastCells = f.cells;
 
+    renderMotion(f);
+    // which post-fix filters applied (text, per frame)
+    const SRC = f.track ? f.track.source : 'posts';
+    const srcTxt = { uav: 'Position source: UAV auto-track (thermal, ~25 m, assumed). Ground posts are secondary.', posts: 'Position source: ground posts.', coasting: 'Position source: none right now, track coasting on prediction.' }[SRC];
+    document.getElementById('fix').innerHTML = `<b class="src src-${SRC}">${srcTxt}</b> ` + (f.loc
+      ? `Post fix from ${f.loc.n_posts} posts, uncertainty ${f.loc.area_km2 ?? '–'} km².`
+      : 'No post fix: fewer than 2 posts hear a jammer.');
+    // settlement-interference filters applied to this fix (simulated)
+    const cx = f.ctx;
+    document.getElementById('fix').insertAdjacentHTML('beforeend', cx ? `<span class="ctxline${cx.factor < 1 ? ' damped' : ''}">Filters: ${[
+      cx.settlement ? `inside ${cx.settlement} settlement mask ×${cx.mask_f}` : 'outside settlements',
+      `${cx.move}${cx.move_f < 1 ? ` ×${cx.move_f}` : ''}`,
+      `${cx.border_km} km from the line`,
+    ].join(' · ')}${cx.factor < 1 ? ` → score ×${cx.factor}` : ', no reduction'}</span>` : '');
+
+    renderFeed(nowMs, flash);
+    if (!liveOn) renderAlerts(nowMs);
+    renderCards(nowMs, f);
+    updateKnownPaths(nowMs);
+    scrub.value = i;
+  }
+
+  // Everything that moves (rays, fix, track, friendlies, UAV, 3D) is redrawn from an interpolated frame
+  // on every animation frame, so motion glides between the 30 s simulator steps instead of jumping.
+  const ANG = (a, b, t) => { const d = ((b - a + 540) % 360) - 180; return (a + d * t + 360) % 360; };
+  function lerpDeep(a, b, t, key) {
+    if (typeof a === 'number' && typeof b === 'number') return /heading_deg|angle_deg/.test(key || '') ? ANG(a, b, t) : a + (b - a) * t;
+    if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return a.map((v, k) => lerpDeep(v, b[k], t));
+    if (a && b && typeof a === 'object' && !Array.isArray(a) && typeof b === 'object') { const o = {}; for (const k in a) o[k] = k in b ? lerpDeep(a[k], b[k], t, k) : a[k]; return o; }
+    return a;
+  }
+  function lerpFrame(i, t) {
+    const a = frames[i], b = frames[i + 1];
+    if (!b || t <= 0) return a;
+    const o = { ...a };
+    ['actors', 'friendlies'].forEach((k) => { if (a[k] && b[k]) o[k] = a[k].map((x) => { const y = b[k].find((z) => z.id === x.id); return y ? lerpDeep(x, y, t) : x; }); });
+    if (a.loc && b.loc) { o.loc = lerpDeep(a.loc, b.loc, t); o.loc_poly = lerpDeep(a.loc_poly, b.loc_poly, t); }
+    if (a.track && b.track) o.track = lerpDeep(a.track, b.track, t);
+    if (a.uav && b.uav) o.uav = { ...a.uav, pos: lerpDeep(a.uav.pos, b.uav.pos, t) };
+    // bearings: rotate smoothly towards the next measurement
+    o.posts = a.posts.map((r, k) => { const q = b.posts[k]; if (r[6] == null || q[6] == null) return r; const n = r.slice(); n[6] = ANG(r[6], q[6], t); n[7] = r[7] + (q[7] - r[7]) * t; return n; });
+    return o;
+  }
+  let motionTs = 0;
+  function smoothTo(ms, ts) {
+    // throttle: ~30 fps in 2D, ~15 fps in 3D (the 3D mirror is heavier)
+    const gap = document.body.classList.contains('is3d') ? 66 : 33;
+    if (ts - motionTs < gap) return;
+    motionTs = ts;
+    const x = (ms - t0) / stepMs, i = Math.max(0, Math.min(frames.length - 1, Math.floor(x)));
+    if (i !== cur) return; // the full render for this step runs first
+    renderMotion(lerpFrame(i, x - i), true);
+  }
+  function renderMotion(f, partial) {
     // signal lines from each hearing post to the estimated source
     rayLayer.clearLayers();
     const SRC = f.track ? f.track.source : 'posts';
@@ -1374,18 +1449,6 @@
       L.marker(src, { icon: symIcon(SYM.unknown(C.unknown, 'rgba(0,0,0,.5)', 18), 18, 18), opacity: Math.max(dim, 0.4) }).addTo(rayLayer)
         .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts, uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
     }
-    const srcTxt = { uav: 'Position source: UAV auto-track (thermal, ~25 m, assumed). Ground posts are secondary.', posts: 'Position source: ground posts.', coasting: 'Position source: none right now, track coasting on prediction.' }[SRC];
-    document.getElementById('fix').innerHTML = `<b class="src src-${SRC}">${srcTxt}</b> ` + (f.loc
-      ? `Post fix from ${f.loc.n_posts} posts, uncertainty ${f.loc.area_km2 ?? '–'} km².`
-      : 'No post fix: fewer than 2 posts hear a jammer.');
-    // settlement-interference filters applied to this fix (simulated)
-    const cx = f.ctx;
-    document.getElementById('fix').insertAdjacentHTML('beforeend', cx ? `<span class="ctxline${cx.factor < 1 ? ' damped' : ''}">Filters: ${[
-      cx.settlement ? `inside ${cx.settlement} settlement mask ×${cx.mask_f}` : 'outside settlements',
-      `${cx.move}${cx.move_f < 1 ? ` ×${cx.move_f}` : ''}`,
-      `${cx.border_km} km from the line`,
-    ].join(' · ')}${cx.factor < 1 ? ` → score ×${cx.factor}` : ', no reduction'}</span>` : '');
-
     // localisation
     if (f.loc) {
       locPoly.setLatLngs(f.loc_poly.map(([x, y]) => [y, x]));
@@ -1397,14 +1460,10 @@
     }
 
 
-    renderFeed(nowMs, flash);
-    if (!liveOn) renderAlerts(nowMs);
     renderTrack(f);
     renderFriendlies(f);
+    if (partial) renderDrone(f.uav);
     update3d(f);
-    renderCards(nowMs, f);
-    updateKnownPaths(nowMs);
-    scrub.value = i;
   }
 
   // -------------------------------------------------------- playback ---
@@ -1464,6 +1523,7 @@
     let i = Math.floor((simMs - t0) / stepMs);
     if (i >= frames.length - 1) { i = frames.length - 1; setPlaying(false); }
     show(i, true);
+    smoothTo(simMs, ts);
     requestAnimationFrame(tick);
   }
   function setPlaying(p) {
