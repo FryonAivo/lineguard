@@ -1039,7 +1039,6 @@
   // patrol markers are kept and moved; they are rebuilt only when their look changes (no flicker)
   const friendMk = new Map();
   function renderFriendlies(f) {
-    friendLayer.eachLayer((l) => { if (!l._keepFriend) friendLayer.removeLayer(l); });
     const seen = new Set();
     (f.friendlies || []).forEach((x) => {
       const ll = L.latLng(x.pos[1], x.pos[0]);
@@ -1047,15 +1046,21 @@
       const tag = x.silent ? `SILENT since ${x.since}` : x.auth === 'UNAUTH' ? 'GNSS jammed: position unauthenticated' : x.cuas ? 'C-UAS on (declared)' : 'OSNMA OK';
       seen.add(x.id);
       const fkey = `${x.silent}|${x.auth}|${tag}`, old = friendMk.get(x.id);
-      if (old && old.key === fkey) { old.m.setLatLng(ll); if (x.cuas && !x.silent) L.circle(ll, { radius: 400, color: C.friend, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(friendLayer); return; }
-      if (old) friendLayer.removeLayer(old.m);
+      if (old && old.key === fkey) { old.m.setLatLng(ll); if (old.ring) old.ring.setLatLng(ll); return; }
+      if (old) { friendLayer.removeLayer(old.m); if (old.ring) friendLayer.removeLayer(old.ring); }
       const mk = L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.patrol(col, 'rgba(0,0,0,.55)', x.silent)}<span>${x.short || x.id} · ${tag}</span></div>`, iconSize: [230, (SQUARE ? 20 : 16) * APP6_K], iconAnchor: [10 * APP6_K, (SQUARE ? 10 : 8) * APP6_K] }) })
         .bindTooltip(`${x.label}<br>${x.silent ? `No report since ${x.since}; last known position` : `Signed position report, ${x.auth}`}${x.cuas ? '<br>Declared emitter: counter-UAS jammer ON' : ''}<br>(simulated)`).addTo(friendLayer);
-      mk._keepFriend = true; friendMk.set(x.id, { m: mk, key: fkey });
-      if (x.cuas && !x.silent) L.circle(ll, { radius: 400, color: C.friend, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(friendLayer);
+      const ring = x.cuas && !x.silent ? L.circle(ll, { radius: 400, color: C.friend, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(friendLayer) : null;
+      friendMk.set(x.id, { m: mk, key: fkey, ring });
     });
-    for (const [id, o] of friendMk) if (!seen.has(id)) { friendLayer.removeLayer(o.m); friendMk.delete(id); }
+    for (const [id, o] of friendMk) if (!seen.has(id)) { friendLayer.removeLayer(o.m); if (o.ring) friendLayer.removeLayer(o.ring); friendMk.delete(id); }
     const b = f.bft;
+    const fr0 = b && (f.friendlies || []).find((x) => x.id === b.friendly);
+    const bKey = b && f.loc ? `${b.class}|${b.friendly}|${f.loc.lat},${f.loc.lon}|${fr0 ? fr0.pos : ''}` : '';
+    if (bKey === renderFriendlies.bKey) return;
+    renderFriendlies.bKey = bKey;
+    (renderFriendlies.bft || []).forEach((l) => friendLayer.removeLayer(l));
+    const keep = new Set(friendLayer.getLayers());
     if (b && f.loc) {
       const fl = L.latLng(f.loc.lat, f.loc.lon);
       const fr = (f.friendlies || []).find((x) => x.id === b.friendly);
@@ -1069,6 +1074,7 @@
         L.marker(fl, { icon: L.divIcon({ className: '', html: `<div class="bftnote hostile">UNKNOWN JAMMER NEAR ${b.friendly} · crew alerted</div>`, iconSize: [240, 14], iconAnchor: [-14, 20] }), interactive: false }).addTo(friendLayer);
       }
     }
+    renderFriendlies.bft = friendLayer.getLayers().filter((l) => !keep.has(l));
   }
 
   let cardKey = '';
@@ -1220,28 +1226,54 @@
     const track = f.track && f.track.source === 'uav' ? { ...f.track, source: 'coasting' } : f.track;
     return { ...f, uav, track };
   }
+  // UAV layers are kept and moved in place (no clear-and-recreate at 10 Hz: fewer DOM nodes and 3D markers rebuilt)
+  const DR = { stat: '', trail: null, det: null, mk: null, mkKey: '', tip: '', ix: '', ixLine: null, ixMk: null };
   function renderDrone(u, ms) {
     // UAVs (positions come from the simulator)
-    droneLayer.clearLayers();
-    if (droneTask && u) {
-      const d = droneTask;
-      const base = L.latLng(d.drone.base[1], d.drone.base[0]);
-      const fp = flightPos(u, ms ?? Date.parse(frames[cur]?.t || frames[0].t)) || { pos: u.pos, mode: 'transit' };
-      const pos = L.latLng(fp.pos[1], fp.pos[0]);
-      const trail = flightTrail(ms ?? Date.parse(frames[cur]?.t || frames[0].t)).filter((q) => q.alt > 0).map((q) => [q.pos[1], q.pos[0]]);
-      if (trail.length > 1) L.polyline([...trail, pos], { color: '#ffffff', weight: 1.6, opacity: 0.55, interactive: false }).addTo(droneLayer);
+    if (!(droneTask && u)) { if (DR.stat) { droneLayer.clearLayers(); Object.assign(DR, { stat: '', trail: null, det: null, mk: null, mkKey: '', tip: '', ix: '', ixLine: null, ixMk: null }); } return; }
+    const d = droneTask;
+    const base = L.latLng(d.drone.base[1], d.drone.base[0]);
+    const statKey = `${d.drone.base}|${d.drone.cruise_kmh}|${FSITE ? 1 : 0}`;
+    if (statKey !== DR.stat) {
+      droneLayer.clearLayers(); Object.assign(DR, { trail: null, det: null, mk: null, mkKey: '', tip: '', ix: '', ixLine: null, ixMk: null });
+      DR.stat = statKey;
       if (!FSITE) L.marker(base, { icon: baseIcon }).bindTooltip(`UAV base: ${d.drone.base_name} (assumed)`).addTo(droneLayer);
       const R = uavRange(d.drone);
       L.circle(base, { radius: R.radius * 1000, color: '#ffffff', weight: 1.2, opacity: 0.45, dashArray: '2 6', fill: false }).bindTooltip(`UAV operating radius ~${Math.round(R.radius)} km (assumed: ${R.e} min endurance at ${d.drone.cruise_kmh} km/h, out and back, ${R.r}% reserve)`, { sticky: true }).addTo(droneLayer);
-      if (u.intercept && !u.acquired) {
+    }
+    const t = ms ?? Date.parse(frames[cur]?.t || frames[0].t);
+    const fp = flightPos(u, t) || { pos: u.pos, mode: 'transit' };
+    const pos = L.latLng(fp.pos[1], fp.pos[0]);
+    const trail = flightTrail(t).filter((q) => q.alt > 0).map((q) => [q.pos[1], q.pos[0]]);
+    if (trail.length > 1) {
+      if (!DR.trail) DR.trail = L.polyline([], { color: '#ffffff', weight: 1.6, opacity: 0.55, interactive: false }).addTo(droneLayer);
+      DR.trail.setLatLngs([...trail, pos]);
+    } else if (DR.trail) { droneLayer.removeLayer(DR.trail); DR.trail = null; }
+    // intercept leg: rebuilt only when the intercept point or its label changes; the line follows the UAV
+    const ixKey = u.intercept && !u.acquired ? `${u.intercept}|${u.intercept_eta}|${u.intercept_r_km}|${u.retargets}` : '';
+    if (ixKey !== DR.ix) {
+      if (DR.ixLine) droneLayer.removeLayer(DR.ixLine);
+      if (DR.ixMk) droneLayer.removeLayer(DR.ixMk);
+      DR.ixLine = DR.ixMk = null; DR.ix = ixKey;
+      if (ixKey) {
         const ip = L.latLng(u.intercept[1], u.intercept[0]);
-        L.polyline([pos, ip], { color: '#ffffff', weight: 2, dashArray: '2 7', opacity: 0.9 }).addTo(droneLayer);
-        L.marker(ip, { icon: symIcon(SYM.intercept('#ffffff'), 18, 18, `INTERCEPT ${u.intercept_eta ? hhmm(u.intercept_eta) : ''}`) })
+        DR.ixLine = L.polyline([pos, ip], { color: '#ffffff', weight: 2, dashArray: '2 7', opacity: 0.9 }).addTo(droneLayer);
+        DR.ixMk = L.marker(ip, { icon: symIcon(SYM.intercept('#ffffff'), 18, 18, `INTERCEPT ${u.intercept_eta ? hhmm(u.intercept_eta) : ''}`) })
           .bindTooltip(`Intercept point on the predicted path<br>±${u.intercept_r_km} km (2σ), retargeted ${u.retargets}×`).addTo(droneLayer);
       }
-      const col = C.friend;
-      if (!u.rtb) L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
-      L.marker(pos, { icon: uavIcon(u.acquired ? 'ok' : '') }).bindTooltip(`UAV ${u.phase} · flight: ${fp.mode}${u.sensor ? `<br>Sensor: ${u.sensor_why}` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`).addTo(droneLayer);
+    } else if (DR.ixLine) DR.ixLine.setLatLngs([pos, DR.ixMk.getLatLng()]);
+    const col = C.friend;
+    if (!u.rtb) {
+      if (!DR.det) DR.det = L.circle(pos, { radius: 1000, color: col, weight: 1, dashArray: '3 4', fillOpacity: 0.05 }).bindTooltip('Assumed night detection radius ~1 km (EO/IR)').addTo(droneLayer);
+      else DR.det.setLatLng(pos);
+    } else if (DR.det) { droneLayer.removeLayer(DR.det); DR.det = null; }
+    const mkKey = u.acquired ? 'ok' : '';
+    const tip = `UAV ${u.phase} · flight: ${fp.mode}${u.sensor ? `<br>Sensor: ${u.sensor_why}` : ''}<br>GNSS ${u.gnss === 'DENIED' ? 'denied by the jammer: navigating visual-inertial' : 'OK'}`;
+    if (!DR.mk) { DR.mk = L.marker(pos, { icon: uavIcon(mkKey) }).bindTooltip(tip).addTo(droneLayer); DR.mkKey = mkKey; DR.tip = tip; }
+    else {
+      DR.mk.setLatLng(pos);
+      if (DR.mkKey !== mkKey) { DR.mkKey = mkKey; DR.mk.setIcon(uavIcon(mkKey)); }
+      if (DR.tip !== tip) { DR.tip = tip; DR.mk.setTooltipContent(tip); }
     }
   }
 
@@ -1253,7 +1285,9 @@
     uavInfoOpen = !uavInfoOpen;
     try { localStorage.setItem('lg-uavinfo', uavInfoOpen ? '1' : '0'); } catch (err) { /* ignore */ }
     document.querySelectorAll('.uavstat').forEach((el) => el.classList.toggle('closed', !uavInfoOpen));
+    holoKick();
   });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) holoKick(); });
   const UAV_CARD = () => `<button class="uavtoggle" aria-label="Show or hide drone info"><span>Drone info</span><i></i></button><div class="uavstat${uavInfoOpen ? '' : ' closed'}">
     <div class="holo"><canvas class="uavmodel" width="480" height="220"></canvas><span class="hololbl">HOLO · LG-UAV</span></div>
     <div class="uavspec"><div class="uavname">LG-UAV · VTOL quadcopter <span class="sim">assumed airframe</span></div><dl id="uavkv"></dl><div class="uavfoot">Simulated. * assumed values, not a product spec.</div></div>
@@ -1263,7 +1297,7 @@
   function holoLoop(ts) {
     HOLO.raf = 0;
     const cvs = [...document.querySelectorAll('canvas.uavmodel, canvas.holocv')].filter((c) => c.offsetParent);
-    if (!document.querySelector('canvas.uavmodel, canvas.holocv')) return;
+    if (!cvs.length || document.hidden) return;  // nothing on screen: stop; holoKick restarts it
     HOLO.raf = requestAnimationFrame(holoLoop);
     cvs.forEach((cv, n) => drawHolo(cv, ts / 1000 + n * 1.7, cv.classList.contains('uavmodel') ? HOLO
       : { type: cv.dataset.type, lock: false, idle: cv.dataset.spin !== 'fast', landed: cv.dataset.spin === 'off' }));
@@ -1964,10 +1998,7 @@
       }
     };
     MIRROR_TIERS()[tier].forEach((g) => { if (g && map.hasLayer(g)) walk(g); });
-    m3.getSource(tier + 'fill').setData(fc(fills));
-    m3.getSource(tier + 'line').setData(fc(lines));
-    m3.getSource(tier + 'dash').setData(fc(dashes));
-    m3.getSource(tier + 'dot').setData(fc(dots));
+    [['fill', fills], ['line', lines], ['dash', dashes], ['dot', dots]].forEach(([k, v]) => setData3(tier + k, v));
     // DOM markers with the same symbols as 2D
     const m3markers = m3mk[tier];
     for (const [id, x] of m3markers) if (!mks.has(id)) { x.marker.remove(); m3markers.delete(id); }
@@ -1986,6 +2017,14 @@
     }
   }
   // tiers: 'all' (entering 3D, overlay toggles), 'step' (a new simulation step), 'motion' (animation frame)
+  // MapLibre re-tiles a GeoJSON source on every setData: skip it when the features are the same as last time
+  const m3sent = new Map();
+  function setData3(id, feats) {
+    const src = m3 && m3.getSource(id); if (!src) return;
+    const j = JSON.stringify(feats);
+    if (m3sent.get(id) === j && src._lgSent) return;
+    m3sent.set(id, j); src._lgSent = true; src.setData(fc(feats));
+  }
   function update3d(f, what = 'all') {
     last3 = f;
     if (!m3 || !m3ready || document.getElementById('map3d').hidden) return;
@@ -2002,9 +2041,9 @@
     // trail of floating markers at the altitude flown, fading with age
     const tr = fs ? flightTrail(ms).filter((q) => q.alt > 0) : [];
     const crumbs = tr.slice(-80).map((q, k, arr) => sq(q.pos, 26, { c: '#ffffff', b: UAV_AGL * UAV_VIS * q.alt - 4, h: UAV_AGL * UAV_VIS * q.alt + 4, o: 0.15 + 0.6 * (k / arr.length) }));
-    m3.getSource('uavmast').setData(fc(fs && H > 20 ? [sq(fs.pos, 14, { h: H })] : []));
-    m3.getSource('uavbody').setData(fc(fs ? [...crumbs.map((c) => ({ ...c, properties: { ...c.properties, c: (() => { const v = Math.round(70 + 185 * c.properties.o).toString(16).padStart(2, '0'); return `#${v}${v}${v}`; })() } })), ...quadcopter(f.uav, H + 8, fs)] : []));
-    m3.getSource('uavfoot').setData(fc(fs && fs.alt > 0.3 && !f.uav.rtb ? uavFootprint({ ...f.uav, pos: fs.pos }) : []));
+    setData3('uavmast', (fs && H > 20 ? [sq(fs.pos, 14, { h: H })] : []));
+    setData3('uavbody', (fs ? [...crumbs.map((c) => ({ ...c, properties: { ...c.properties, c: (() => { const v = Math.round(70 + 185 * c.properties.o).toString(16).padStart(2, '0'); return `#${v}${v}${v}`; })() } })), ...quadcopter(f.uav, H + 8, fs)] : []));
+    setData3('uavfoot', (fs && fs.alt > 0.3 && !f.uav.rtb ? uavFootprint({ ...f.uav, pos: fs.pos }) : []));
     // follow camera: behind the UAV, looking along its heading
     if (FOLLOW && fs) {
       const b = (fs.hdg * 180 / Math.PI + 360) % 360, cam = m3.getBearing(), db = ((b - cam + 540) % 360) - 180;
@@ -2127,6 +2166,8 @@
     liveChip.hidden = !airborne;
     if (airborne) liveChip.querySelector('b').textContent = u.rtb ? 'UAV returning' : u.acquired ? 'UAV on target' : 'UAV airborne';
   }
+  // write innerHTML only when the string changed (saves layout and style work on every tick)
+  const setHTML = (el, html) => { if (el && el._h !== html) { el._h = html; el.innerHTML = html; } };
   function render(i, flash) {
     const f = withRecall(frames[i]);
     renderLiveChip(f);
@@ -2165,11 +2206,11 @@
       m.setTooltipContent(`<b>${TL.posts[k].id}</b>${BB ? ' · Lineguard RF add-on' : ''} <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}${GAL ? (() => { const g = galTrack(galAt(Date.parse(f.t)).sats, cn0); return `<br><span style="color:#7dffb0">real</span> Galileo in view ${g.length}, tracking ${g.filter((x) => x.tracked).length} (orbits from the broadcast ephemeris)`; })() : ''}${LC.posts && LC.posts[TL.posts[k].id] ? `<br><span style="color:#7dffb0">real</span> land cover within 1 km: ${Object.entries(LC.posts[TL.posts[k].id]).slice(0, 3).map(([c, v]) => `${c} ${Math.round(v)}%`).join(', ')} <span class="muted">(ESA WorldCover, Sentinel-1/2)</span>` : ''}`);
       if (rf) m.rf.addTo(rfLayer);
       const tds = rows[k].children;
-      tds[0].innerHTML = `${TL.posts[k].id}${DFUP.has(TL.posts[k].id) ? '<span class="flag" title="ROADMAP: steered antenna array (simulated)">DF</span>' : ''}${spoof === 2 ? '<span class="flag">SPOOF</span>' : ''}`;
-      tds[1].innerHTML = rf ? `<span class="bar rfbar" style="width:${Math.round(Math.max(0, rf + 117) / 40 * 40)}px"></span>${rf}` : '<span class="muted">–</span>';
-      tds[2].innerHTML = `<span class="bar" style="width:${Math.round(ji / 255 * 40)}px"></span>${ji}`;
+      setHTML(tds[0], `${TL.posts[k].id}${DFUP.has(TL.posts[k].id) ? '<span class="flag" title="ROADMAP: steered antenna array (simulated)">DF</span>' : ''}${spoof === 2 ? '<span class="flag">SPOOF</span>' : ''}`);
+      setHTML(tds[1], rf ? `<span class="bar rfbar" style="width:${Math.round(Math.max(0, rf + 117) / 40 * 40)}px"></span>${rf}` : '<span class="muted">–</span>');
+      setHTML(tds[2], `<span class="bar" style="width:${Math.round(ji / 255 * 40)}px"></span>${ji}`);
       tds[3].textContent = cn0.toFixed(1);
-      tds[4].innerHTML = `<span class="osnma-${osnma}">${osnma === 'NO_DATA' ? 'no data' : osnma}</span>`;
+      setHTML(tds[4], `<span class="osnma-${osnma}">${osnma === 'NO_DATA' ? 'no data' : osnma}</span>`);
       tds[5].textContent = drift == null ? 'no fix' : drift;
       tds[6].textContent = r[6] != null ? `${String(Math.round(r[6])).padStart(3, '0')}° ±${Math.round(r[7])}°` : '';
       rows[k].classList.toggle('hot', ji >= 40 || spoof === 2 || osnma !== 'OK' || !!rf);
@@ -2199,24 +2240,24 @@
     // which post-fix filters applied (text, per frame)
     const SRC = f.track ? f.track.source : 'posts';
     const srcTxt = { uav: 'Position source: UAV auto-track (thermal, ~25 m, assumed). Ground posts are secondary.', posts: 'Position source: ground posts.', coasting: 'Position source: none right now, track coasting on prediction.' }[SRC];
-    document.getElementById('fix').innerHTML = `<b class="src src-${SRC}">${srcTxt}</b> ` + (f.loc
-      ? `Post fix from ${f.loc.n_posts} posts, uncertainty ${f.loc.area_km2 ?? '–'} km².`
-      : 'No post fix: fewer than 2 posts hear a jammer.');
-    // settlement-interference filters applied to this fix (simulated)
     const cx = f.ctx;
-    document.getElementById('fix').insertAdjacentHTML('beforeend', cx ? `<span class="ctxline${cx.factor < 1 ? ' damped' : ''}">Filters: ${[
+    setHTML(document.getElementById('fix'), `<b class="src src-${SRC}">${srcTxt}</b> ` + (f.loc
+      ? `Post fix from ${f.loc.n_posts} posts, uncertainty ${f.loc.area_km2 ?? '–'} km².`
+      : 'No post fix: fewer than 2 posts hear a jammer.')
+    // settlement-interference filters applied to this fix (simulated)
+    + (cx ? `<span class="ctxline${cx.factor < 1 ? ' damped' : ''}">Filters: ${[
       cx.settlement ? `inside ${cx.settlement} settlement mask ×${cx.mask_f}` : 'outside settlements',
       `${cx.move}${cx.move_f < 1 ? ` ×${cx.move_f}` : ''}`,
       `${cx.border_km} km from the line`,
-    ].join(' · ')}${cx.factor < 1 ? ` → score ×${cx.factor}` : ', no reduction'}</span>` : '');
+    ].join(' · ')}${cx.factor < 1 ? ` → score ×${cx.factor}` : ', no reduction'}</span>` : ''));
 
     renderFeed(nowMs, flash);
     playheadMs = nowMs;
     renderAlerts();
     { const fp = fpAlert(nowMs), el = document.getElementById('fpline');
-      el.hidden = !fp; if (fp) el.innerHTML = `<b>Force protection · ${fp.sev}</b> ${fp.title}`; }
+      el.hidden = !fp; if (fp) setHTML(el, `<b>Force protection · ${fp.sev}</b> ${fp.title}`); }
     renderCards(nowMs, f);
-    document.getElementById('statusline').innerHTML = threatNote(threatTop, f, nowMs);
+    setHTML(document.getElementById('statusline'), threatNote(threatTop, f, nowMs));
     update3d(f, 'step');
     renderSky(f);
     fleetNow = { ms: nowMs, f }; renderFleet();
@@ -2342,10 +2383,13 @@
     const now = performance.now(), slow = !partial || now - slowTs > 250;
     if (slow) slowTs = now;
     if (slow) {
-    // signal lines from each hearing post to the estimated source
-    rayLayer.clearLayers();
+    // signal lines from each hearing post to the estimated source (rebuilt only when the fix or the readings change)
     const SRC = f.track ? f.track.source : 'posts';
     const dim = SRC === 'uav' ? 0.25 : 1; // posts become secondary once the UAV is auto-tracking
+    const rayKey = f.loc ? `${dim}|${f.loc.lat},${f.loc.lon},${f.loc.kind}|${f.posts.map((r) => `${r[0]},${r[5]},${r[6]},${r[7]}`).join(';')}` : '';
+    if (rayKey !== renderMotion.rayKey) {
+    renderMotion.rayKey = rayKey;
+    rayLayer.clearLayers();
     if (f.loc) {
       const src = [f.loc.lat, f.loc.lon];
       const rfFix = f.loc.kind === 'rf' || f.loc.kind === 'uas';
@@ -2366,6 +2410,7 @@
       });
       L.marker(src, { icon: symIcon(SYM.unknown(C.unknown, 'rgba(0,0,0,.5)', 18), 18, 18), opacity: Math.max(dim, 0.4) }).addTo(rayLayer)
         .bindTooltip(f.loc.kind ? `Estimated ${f.loc.kind === 'uas' ? 'drone link (ROADMAP)' : 'radio / phone'} position (rough, simulated)<br>${f.loc.n_posts} post(s): ${f.loc.method}<br>${(f.loc.bands || []).join(', ')}, ±${f.loc.a_km} km` : `Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts, uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
+    }
     }
     // localisation (not drawn for a Blue Border radar fix: that is a precise radar contact, shown by the tracked-by line)
     if (f.loc && f.loc.kind !== 'bb') {
