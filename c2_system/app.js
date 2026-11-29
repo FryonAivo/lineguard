@@ -611,7 +611,7 @@
     const bits = {
       jamming: `jamInd ${d.jamInd}/255, C/N0 ${d.cn0} dB-Hz, OSNMA ${d.osnma}`,
       rf_activity: `${d.band}, ${d.rx_dbm} dBm. ${d.label || ''}`,
-      localisation: `${d.method || 'RSSI least squares'}${d.bands ? `; ${d.bands.join(', ')}` : ''}${d.eirp_est_dbm != null ? `; est. EIRP ${d.eirp_est_dbm} dBm` : ''}`,
+      localisation: `${(d.method || 'RSSI least squares').replace(/^Blue Border radar \(([^)]*)\)$/, 'radar post $1')}${d.bands && d.bands.length ? `; ${d.bands.join(', ')}` : ''}${d.eirp_est_dbm != null ? `; est. EIRP ${d.eirp_est_dbm} dBm` : ''}`,
       bb_radar: `${d.post} ${d.post_name || ''}, range ${d.range_km} km. ${d.note || ''}`,
       uas: `${d.band}. ${d.note || ''}`,
       learning: `${d.applied}. ROADMAP: ${d.roadmap} ${d.note || ''}`,
@@ -641,12 +641,13 @@
       const p = e.properties;
       const day = p.tier === 1 ? p.time.slice(5, 10) : p.time.slice(11, 16);
       const key = p.type === 'tasking' || p.type === 'confirmation' || (p.type === 'bft' && d0(p).kind !== 'friendly_emitter') ? ' key' : '';
-      return `<li class="tier${p.tier}${key}${flash && i < added ? ' new' : ''}${openIds.has(p.id) ? ' open' : ''}" data-id="${p.id}" title="Click for details"><span class="t">${day}</span><span>${describe(p)}<small class="fdet">${describeDetail(p)}</small></span></li>`;
+      return `<li class="tier${p.tier}${key}${flash && i < added ? ' new' : ''}${openIds.has(p.id) ? ' open' : ''}" data-id="${p.id}" title="Click for details"><span class="t">${day}</span><span>${describe(p)}${openIds.has(p.id) ? `<small class="fdet"> — ${describeDetail(p)}</small>` : ''}</span></li>`;
     }).join('');
     feed.querySelectorAll('li').forEach((li) => li.addEventListener('click', () => {
       const e = events.find((x) => x.properties.id === li.dataset.id);
       if (openIds.has(li.dataset.id)) openIds.delete(li.dataset.id); else openIds.add(li.dataset.id);
       li.classList.toggle('open');
+      { const sp = li.querySelector('span:last-child'), sm = sp.querySelector('small.fdet'); if (sm) sm.remove(); else sp.insertAdjacentHTML('beforeend', `<small class="fdet"> — ${describeDetail(e.properties)}</small>`); }
       map.setView(geomCenter(e.geometry), 12);
     }));
   }

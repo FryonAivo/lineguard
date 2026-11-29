@@ -1366,7 +1366,7 @@ def run(sc, layout, mode):
                 del score[cid]
 
         if loc and (last_loc_ev is None or (t - last_loc_ev) >= timedelta(minutes=2)):
-            ev(2, "localisation", t, min(0.9, 0.3 + 0.15 * loc["n_posts"]), ("fusion: RF fix" if loc.get("kind") else "fusion: RSSI least-squares"),
+            ev(2, "localisation", t, min(0.9, 0.3 + 0.15 * loc["n_posts"]), ("fusion: Blue Border radar track (mock)" if loc.get("kind") == "bb" else "fusion: RF fix" if loc.get("kind") else "fusion: RSSI least-squares"),
                {"type": "Polygon", "coordinates": [ellipse_polygon(loc)]},
                {"n_posts": loc["n_posts"], "a_km": loc["a_km"], "b_km": loc["b_km"],
                 "eirp_est_dbm": loc["eirp_est_dbm"], "note": "rough estimate",
