@@ -420,7 +420,7 @@
 
   [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, t1RealLayer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
   // Existing system on a sea field: Blue Border (notional post positions; fed by scenario events through a demo connector)
-  const BB = await load(`data/${FIELD.id}/blue_border.json`).catch(() => null);
+  const BB = TL.meta.site.id === 'blacksea' ? await load(`data/${FIELD.id}/blue_border.json`).catch(() => null) : null;  // sea field only
   const bbLayer = L.layerGroup();
   if (BB) {
     const bbIcon = (lbl) => L.divIcon({ className: '', html: `<div class="bbpost"><svg width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#05080b" stroke-width="4"><path d="M4 20h16M12 20V9"/><path d="M5 6a10 10 0 0 1 14 0M8 9a6 6 0 0 1 8 0"/></g><g stroke="#e8edf1" stroke-width="2"><path d="M4 20h16M12 20V9"/><path d="M5 6a10 10 0 0 1 14 0M8 9a6 6 0 0 1 8 0"/></g></g></svg>${lbl ? `<span class="lbl">${lbl}</span>` : ''}</div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
@@ -1450,7 +1450,33 @@
   }
 
   // UAV sensor view: live view from the UAV, by sensor (auto = what the system picked)
-  let sm, sensSel = 'cam3d', sensOpen = false, sensFrame = null, lidarKey = '';
+  // The 2D sensor view opens at once; the 3D camera starts in parallel and its tab is offered only if it
+  // draws a frame within 2 s (no WebGL, a headless browser or a projector laptop must never hang the modal)
+  let sm, sensSel = 'auto', sensOpen = false, sensFrame = null, lidarKey = '';
+  let cam3dState = 'idle'; // idle | starting | ready | failed
+  const tab3d = document.querySelector('#senstabs button[data-s="cam3d"]');
+  const hasWebGL = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } })();
+  const fail3d = (why) => {
+    cam3dState = 'failed'; tab3d.hidden = true;
+    if (sensSel === 'cam3d') sensSel = 'auto';
+    document.getElementById('sensauto').textContent = `3D unavailable (${why}): showing the 2D sensor view.`;
+    if (sensFrame) updateSens(sensFrame, true);
+  };
+  function start3d() {
+    if (cam3dState !== 'idle') return;
+    if (!hasWebGL) { fail3d('no WebGL'); return; }
+    cam3dState = 'starting'; tab3d.disabled = true; tab3d.textContent = 'Live 3D camera (starting…)';
+    const timer = setTimeout(() => { if (cam3dState === 'starting') fail3d('no frame within 2 s'); }, 2000);
+    loadML().then(() => {
+      try { initCam(); } catch (e) { clearTimeout(timer); fail3d('camera could not start'); return; }
+      if (!cam) { clearTimeout(timer); fail3d('camera could not start'); return; }
+      cam.once('render', () => {
+        if (cam3dState !== 'starting') return;
+        clearTimeout(timer); cam3dState = 'ready'; tab3d.disabled = false; tab3d.textContent = 'Live 3D camera';
+      });
+      cam.on('error', () => { if (cam3dState === 'starting') { clearTimeout(timer); fail3d('camera error'); } });
+    }).catch(() => { clearTimeout(timer); fail3d('3D library did not load'); });
+  }
   const SENS_LABEL = { eo: 'EO DAY CAMERA', thermal: 'THERMAL IR', lidar: 'LIDAR' };
   document.querySelectorAll('#senstabs button').forEach((b) => b.addEventListener('click', () => { sensSel = b.dataset.s; lidarKey = ''; if (sensFrame) updateSens(sensFrame); }));
   function openT3() {
@@ -1459,8 +1485,11 @@
     if (!sm) {
       sm = L.map('sensmap', { zoomControl: true, attributionControl: true, minZoom: 14, maxZoom: 19 });
       sm.on('zoomend', () => { sizeMarks(); lidarKey = ''; if (sensFrame) updateSens(sensFrame); });
-      L.tileLayer(ESRI, { attribution: 'Esri World Imagery (stand-in for the UAV camera)', maxZoom: 19, maxNativeZoom: 18 }).addTo(sm);
+      const tl = L.tileLayer(ESRI, { attribution: 'Esri World Imagery (stand-in for the UAV camera)', maxZoom: 19, maxNativeZoom: 18 }).addTo(sm);
+      document.getElementById('sensmap').dataset.loading = '1'; // placeholder text until the first imagery tile arrives
+      tl.on('load tileload', () => { delete document.getElementById('sensmap').dataset.loading; });
     }
+    start3d();
     setTimeout(() => { sm.invalidateSize(); if (cam) cam.resize(); if (sensFrame) updateSens(sensFrame, true); }, 50);
   }
   // Everything in the sensor view is sized in metres on the ground, so the target, lock box and
@@ -1577,11 +1606,12 @@
   }
   function updateSens(f, recenter) {
     sensFrame = f;
-    if (sensOpen && sensSel === 'cam3d') {
+    if (sensOpen && sensSel === 'cam3d' && cam3dState === 'ready') {
       document.querySelectorAll('#senstabs button').forEach((b) => b.classList.toggle('on', b.dataset.s === sensSel));
-      if (!cam) { document.getElementById('senswrap').className = 'cam3d'; document.getElementById('senshud').textContent = 'Starting 3D camera…'; loadML().then(() => { initCam(); }); return; }
+      document.getElementById('senswrap').className = 'cam3d';
       return updateCam(f);
     }
+    if (sensSel === 'cam3d') sensSel = 'auto';  // 3D not ready: stay on the 2D view
     if (!sensOpen || !sm) return;
     const u = f.uav, tr = f.track;
     const wrap = document.getElementById('senswrap'), hud = document.getElementById('senshud'), note = document.getElementById('sensnote');
@@ -1597,7 +1627,7 @@
     const ctr = sees && tr ? L.latLng(tr.pos[1], tr.pos[0]) : L.latLng(u.pos[1], u.pos[0]);
     sm.setView(ctr, recenter ? 18 : sm.getZoom() || 18, { animate: false });
     wrap.className = mode + (mode === 'eo' && night ? ' dark' : '') + (sees ? ' lock' : '');
-    document.getElementById('sensauto').textContent = `Auto pick now: ${SENS_LABEL[u.sensor] || '–'}${u.sensor_why ? ` (${u.sensor_why})` : ''}`;
+    document.getElementById('sensauto').textContent = `Auto pick now: ${SENS_LABEL[u.sensor] || '–'}${u.sensor_why ? ` (${u.sensor_why})` : ''}${cam3dState === 'failed' ? ' · 3D unavailable: showing the 2D sensor view' : ''}`;
     sizeMarks();
     if (mode === 'lidar') {
       const key = `${sees}:${sm.getZoom()}`;
