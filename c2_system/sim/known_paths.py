@@ -159,7 +159,7 @@ def build(field, a, rng):
                            ('b', t1_s, 'Inland along the T1-detected track')]:
         c = track(rng, border, s0, 6, 22, n=14, drift_km=16)
         feats.append(feature('Polygon', [band(c, 2.5)], {
-            'id': f'mig-{name}', 'kind': 'migration', 'name': f'Migration corridor {name.upper()}',
+            'id': f'mig-{name}', 'kind': 'migration', 'name': f'Illustrative route {name.upper()} (invented)',
             'provenance': 'approximate', 'width_km': 5,
             'source': f'General direction from public reporting ({ROUTE_NOTE[field.id]}). Corridor geometry is invented for the demo.',
             'note': note,

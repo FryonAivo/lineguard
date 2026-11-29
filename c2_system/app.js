@@ -377,7 +377,7 @@
   const kpPopup = (p) => {
     const row = (k, v) => (v == null || v === '' ? '' : `<tr><th>${k}</th><td>${v}</td></tr>`);
     const tag = `<span class="itag stand">${p.provenance}</span>`;
-    if (p.kind === 'migration') return `<div class="kp"><b>${p.name}</b> ${tag}<table>${row('Type', 'Migration corridor')}${row('Width', `about ${p.width_km} km`)}${row('Direction', p.note)}</table><p>${p.source}</p></div>`;
+    if (p.kind === 'migration') return `<div class="kp"><b>${p.name}</b> ${tag}<table>${row('Type', 'Illustrative route (invented)')}${row('Width', `about ${p.width_km} km`)}${row('Direction', p.note)}</table><p>${p.source}</p></div>`;
     const ago = Math.round((kpDay0 - Date.parse(p.date)) / 864e5);
     return `<div class="kp"><b>${p.name}</b> ${tag}<table>${row('Date', `${p.date.replace('T', ' ').slice(0, 16)}${ago > 0 ? `, ${ago} days before ${DAY0_LABEL}` : ''}`)}${row('Outcome', `<span style="color:${OUT_COL[p.outcome]}">${p.outcome}</span>`)}${row('Peak jamInd', p.peak_jamInd)}${row('Posts heard', p.posts_heard)}${row('Duration', p.duration_min && `${p.duration_min} min`)}${row('On T1 corridor', p.on_t1_corridor ? 'yes' : 'no')}</table><p>${p.note}</p></div>`;
   };
@@ -398,7 +398,7 @@
     kpLayer.clearLayers(); kpLayer.addData(vis);
     const n = (k) => vis.filter((f) => f.properties.kind === k).length;
     const el = document.querySelector('[data-live="kpcount"]');
-    if (el) el.textContent = `${n('jamming')} jamming tracks, ${n('migration')} corridors shown`;
+    if (el) el.textContent = `${n('jamming')} jamming tracks, ${n('migration')} illustrative routes (invented) shown`;
   }
   t1.features.forEach((f) => {
     const ll = f.geometry.coordinates.map(([x, y]) => [y, x]);
@@ -2708,12 +2708,12 @@
         short: `<span data-live="kpcount">${kp.feats.length} entries</span>`,
         filters: `<div class="ifilt">
             <label><input type="checkbox" data-kind="jamming" checked> Jamming tracks</label>
-            <label><input type="checkbox" data-kind="migration" checked> Migration corridors</label>
+            <label><input type="checkbox" data-kind="migration" checked> Illustrative routes (invented)</label>
             <label class="since">Since <select aria-label="Show incidents since"><option value="0">all (12 months)</option><option value="180">6 months</option><option value="90">3 months</option><option value="30">1 month</option></select></label>
             <p class="ikey"><i style="background:${C.hostile}"></i>Confirmed <i style="background:${C.neutral}"></i>Cleared <i style="background:${C.unknown}"></i>Unresolved. Older tracks are fainter.</p>
           </div>`,
         layer: kp.layer, set: kp.setOpacity,
-        rows: [['Contents', `${kp.feats.filter((f) => f.properties.kind === 'jamming' && !f.properties.valid_from).length} past jamming incidents over the last year, ${kp.feats.filter((f) => f.properties.kind === 'migration').length} migration corridors. Tonight's route joins once T3 confirms it.`],
+        rows: [['Contents', `${kp.feats.filter((f) => f.properties.kind === 'jamming' && !f.properties.valid_from).length} past jamming incidents over the last year, ${kp.feats.filter((f) => f.properties.kind === 'migration').length} illustrative routes (invented geometry). Tonight's route joins once T3 confirms it.`],
           ['Source', 'Simulated by sim/known_paths.py (fixed seed). Not real incident records.'],
           ['Corridors', `Approximate. Direction follows public reporting (${kp.routeNote || 'no route note'}); the geometry is invented.`],
           ['Use', 'Click a track for date, outcome and readings. Not yet fed into the T1 prior.']],
