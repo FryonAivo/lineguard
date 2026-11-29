@@ -710,7 +710,7 @@ details.why[open] > summary::before { content: '▾ '; }
 
 .bbpost { position: relative; }
 .bbpost svg { display: block; overflow: visible; }
-.bbpost .lbl { position: absolute; left: calc(100% + 3px); top: 50%; transform: translateY(-50%); white-space: nowrap; font: 500 10px/13px var(--mono); color: #e8edf1; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+.bbpost .lbl { position: absolute; left: calc(100% + 3px); top: 50%; transform: translateY(-50%); white-space: nowrap; font: 500 10px/13px var(--mono); color: #5fd3ff; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
 #connectors summary { cursor: pointer; list-style: none; }
 #connectors .conn { margin: 8px 0; padding: 6px 8px; border: 1px solid rgba(255,255,255,.12); }
 #connectors .conn .row { display: flex; justify-content: space-between; gap: 8px; }
@@ -720,3 +720,10 @@ details.why[open] > summary::before { content: '▾ '; }
 
 #sensmap[data-loading]::after { content: 'Loading imagery… (stand-in for the UAV camera)'; position: absolute; inset: 0; display: grid; place-items: center; font: 500 12px var(--mono); color: #8a9299; background: #0b0f12; z-index: 500; pointer-events: none; }
 #senstabs button:disabled { opacity: .5; cursor: progress; }
+
+.bbboat svg, .bbops { display: block; }
+.bbops { position: relative; color: #5fd3ff; font: 700 13px/14px var(--sans); text-shadow: 0 0 3px #000; }
+.bbops .lbl { position: absolute; left: calc(100% + 3px); top: 0; white-space: nowrap; font: 500 10px/13px var(--mono); color: #5fd3ff; }
+.conntab { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
+.conntab th, .conntab td { text-align: left; padding: 3px 4px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.conntab td.cst { font: 600 10px var(--mono); color: var(--t2); }

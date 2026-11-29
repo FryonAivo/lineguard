@@ -7003,44 +7003,136 @@
     "road_km": 0.6
   },
   "blue_border": {
-    "label": "Blue Border (existing)",
+    "label": "Blue Border (mock)",
     "source_note": "Existing Bulgarian maritime surveillance system, from the team's open-source research (TODO: verify against a public source): 12 fixed posts, 2 mobile ground units, 12 boats, surface radar specified to 24 nm for large vessels and 12 nm for smaller craft, FLIR thermal, AIS, ops centres at Sozopol, Galata, Burgas and Sofia, EUROSUR feed; a ~EUR 20M EU upgrade (radars, long-range thermal/day cameras) is under way. Post positions in this demo are NOTIONAL (spread evenly along the field's coast); the real sites are not used.",
-    "posts": 12,
+    "posts": [
+      {
+        "id": "BB01",
+        "name": "Kaliakra",
+        "lat": 43.36,
+        "lon": 28.47,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB02",
+        "name": "Kavarna",
+        "lat": 43.41,
+        "lon": 28.34,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB03",
+        "name": "Balchik",
+        "lat": 43.4,
+        "lon": 28.16,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB04",
+        "name": "Varna",
+        "lat": 43.2,
+        "lon": 27.92,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB05",
+        "name": "Galata",
+        "lat": 43.17,
+        "lon": 27.94,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB06",
+        "name": "Byala",
+        "lat": 42.87,
+        "lon": 27.89,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB07",
+        "name": "Obzor",
+        "lat": 42.82,
+        "lon": 27.88,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB08",
+        "name": "Nesebar",
+        "lat": 42.66,
+        "lon": 27.74,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB09",
+        "name": "Pomorie",
+        "lat": 42.56,
+        "lon": 27.64,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB10",
+        "name": "Sozopol",
+        "lat": 42.42,
+        "lon": 27.7,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB11",
+        "name": "Tsarevo",
+        "lat": 42.17,
+        "lon": 27.85,
+        "radar_nm": 24
+      },
+      {
+        "id": "BB12",
+        "name": "Rezovo",
+        "lat": 41.98,
+        "lon": 28.03,
+        "radar_nm": 24
+      }
+    ],
     "radar_small_nm": 12,
     "eoir_km": 10,
     "eoir_note": "EO/IR detection range for a small boat at night: ASSUMED 10 km (no public figure used)",
     "ais_gap_min": 10,
     "ops_centres": [
       {
-        "name": "Burgas ops centre",
+        "name": "Sozopol",
         "pos": [
-          27.47,
-          42.5
+          27.7,
+          42.42
         ]
       },
       {
-        "name": "Galata ops centre (Varna)",
+        "name": "Galata",
         "pos": [
-          27.94,
-          43.17
+          27.87,
+          43.18
+        ]
+      },
+      {
+        "name": "Burgas",
+        "pos": [
+          27.47,
+          42.5
         ]
       }
     ],
     "responders": [
       {
-        "id": "bb-boat",
-        "label": "Blue Border patrol boat (Burgas)",
+        "id": "cutter-sozopol",
+        "label": "Cutter Sozopol 1 (Blue Border, MOCK)",
         "kind": "boat",
         "base": [
-          27.49,
-          42.48
+          27.7,
+          42.42
         ],
         "kmh": 45,
-        "note": "existing Blue Border boat; base and speed ASSUMED (~24 kt)"
+        "note": "existing Blue Border boat; base from the brief, speed ASSUMED (~24 kt)"
       },
       {
         "id": "land-patrol",
-        "label": "Border Police land patrol (Nesebar)",
+        "label": "Border Police land patrol (Nesebar, MOCK)",
         "kind": "car",
         "base": [
           27.73,
@@ -7052,6 +7144,82 @@
     ],
     "copy": {
       "confirmed": "Operator confirmed: boat beached; group and vehicle on the shore road (SIMULATED result)"
-    }
+    },
+    "mock": true,
+    "posts_note": "APPROXIMATE positions at the named coastal towns (MOCK); the real post sites are not used",
+    "boats": [
+      {
+        "id": "BB-B1",
+        "name": "Sozopol 1",
+        "lat": 42.42,
+        "lon": 27.7
+      },
+      {
+        "id": "BB-B2",
+        "name": "Sozopol 2",
+        "lat": 42.42,
+        "lon": 27.7
+      },
+      {
+        "id": "BB-B3",
+        "name": "Sozopol 3",
+        "lat": 42.42,
+        "lon": 27.7
+      },
+      {
+        "id": "BB-B4",
+        "name": "Sozopol 4",
+        "lat": 42.42,
+        "lon": 27.7
+      },
+      {
+        "id": "BB-B5",
+        "name": "Burgas 1",
+        "lat": 42.5,
+        "lon": 27.47
+      },
+      {
+        "id": "BB-B6",
+        "name": "Burgas 2",
+        "lat": 42.5,
+        "lon": 27.47
+      },
+      {
+        "id": "BB-B7",
+        "name": "Burgas 3",
+        "lat": 42.5,
+        "lon": 27.47
+      },
+      {
+        "id": "BB-B8",
+        "name": "Burgas 4",
+        "lat": 42.5,
+        "lon": 27.47
+      },
+      {
+        "id": "BB-B9",
+        "name": "Varna 1",
+        "lat": 43.19,
+        "lon": 27.92
+      },
+      {
+        "id": "BB-B10",
+        "name": "Varna 2",
+        "lat": 43.19,
+        "lon": 27.92
+      },
+      {
+        "id": "BB-B11",
+        "name": "Varna 3",
+        "lat": 43.19,
+        "lon": 27.92
+      },
+      {
+        "id": "BB-B12",
+        "name": "Varna 4",
+        "lat": 43.19,
+        "lon": 27.92
+      }
+    ]
   }
 }

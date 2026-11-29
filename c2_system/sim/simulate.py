@@ -611,12 +611,7 @@ def run(sc, layout, mode):
     bbc = sc.get("blue_border")
     bb_posts, bb = [], {"first": None, "last_ev": None, "ais_ev": False, "eoir_ev": False, "landed": False, "phase": None}
     if bbc:
-        for i_ in range(bbc["posts"]):
-            tt_ = pc["t_from"] + (pc["t_to"] - pc["t_from"]) * (i_ + 0.5) / bbc["posts"]
-            e_ = edge.at(tt_)
-            if e_ is not None:
-                q_ = edge.inward(edge.pt(tt_, e_), 0.3)
-                bb_posts.append({"id": f"BB{i_ + 1:02d}", "pos": [round(q_[0], 5), round(q_[1], 5)]})
+        bb_posts = [{"id": q_["id"], "name": q_["name"], "pos": [q_["lon"], q_["lat"]]} for q_ in bbc["posts"]]
         sea_of = __import__("roadnet").sea_test(site["id"])
     score = {}      # cell id -> score
     state = {}      # cell id -> NONE/WATCH/CUE/CONFIRMED/CLEARED
@@ -1038,7 +1033,7 @@ def run(sc, layout, mode):
 
             base_k = baseline[k][t.hour]
             dev = max(0, ji - base_k)  # (1) alert on deviation from the learned normal for this hour
-            if ji >= 40 and dev < 40 and not mit_state.get(("base", k)) and mit_state.get("base_n", 0) < 3:
+            if ji >= 40 and dev < 40 and not bbc and not mit_state.get(("base", k)) and mit_state.get("base_n", 0) < 3:
                 mit_state[("base", k)] = True
                 mit_state["base_n"] = mit_state.get("base_n", 0) + 1
                 ev(2, "mitigation", t, 0.5, "learned baseline", {"type": "Point", "coordinates": p["pos"]},
@@ -1153,23 +1148,23 @@ def run(sc, layout, mode):
                 bb["prev"] = ap
                 bb_fix = {"lon": round(ap[0] + rng.gauss(0, 0.0006), 5), "lat": round(ap[1] + rng.gauss(0, 0.0004), 5),
                           "a_km": 0.15, "b_km": 0.15, "angle_deg": 0.0, "n_posts": 1, "eirp_est_dbm": None, "kind": "bb",
-                          "method": f"Blue Border radar ({near_p['id']})", "bands": []}
+                          "method": f"Blue Border radar ({near_p['id']} {near_p['name']})", "bands": []}
                 if bb["first"] is None:
                     bb["first"] = t
                 if bb["last_ev"] is None or (t - bb["last_ev"]) >= timedelta(minutes=10):
                     bb["last_ev"] = t
-                    ev(2, "bb_radar", t, 0.6, "Blue Border radar (demo connector)", {"type": "Point", "coordinates": [bb_fix["lon"], bb_fix["lat"]]},
-                       {"post": near_p["id"], "speed_kt": kt, "range_km": round(dkm, 1), "ais": "dark",
+                    ev(2, "bb_radar", t, 0.6, "Blue Border (mock)", {"type": "Point", "coordinates": [bb_fix["lon"], bb_fix["lat"]]},
+                       {"post": near_p["id"], "post_name": near_p["name"], "speed_kt": kt, "range_km": round(dkm, 1), "ais": "dark",
                         "label": f"Blue Border radar track: small craft{f', {kt:.0f} kt' if kt else ''}, AIS dark",
                         "note": "Existing system feed via the Blue Border connector (simulated contact)"})
                 if not bb["ais_ev"] and t - bb["first"] >= timedelta(minutes=bbc["ais_gap_min"]):
                     bb["ais_ev"] = True
-                    ev(2, "bb_ais_gap", t, 0.6, "AIS (demo connector)", {"type": "Point", "coordinates": [bb_fix["lon"], bb_fix["lat"]]},
+                    ev(2, "bb_ais_gap", t, 0.6, "Blue Border (mock)", {"type": "Point", "coordinates": [bb_fix["lon"], bb_fix["lat"]]},
                        {"minutes": bbc["ais_gap_min"], "label": f"AIS gap: no identity for the radar track, {bbc['ais_gap_min']} min"})
                 if not bb["eoir_ev"] and dkm <= bbc["eoir_km"]:
                     bb["eoir_ev"] = True
-                    ev(2, "bb_eoir", t, 0.8, "Blue Border EO/IR (demo connector)", {"type": "Point", "coordinates": [bb_fix["lon"], bb_fix["lat"]]},
-                       {"post": near_p["id"], "label": f"Blue Border EO/IR cue: {near_p['id']} thermal, small craft with people aboard"})
+                    ev(2, "bb_eoir", t, 0.8, "Blue Border (mock)", {"type": "Point", "coordinates": [bb_fix["lon"], bb_fix["lat"]]},
+                       {"post": near_p["id"], "post_name": near_p["name"], "label": f"Blue Border EO/IR cue: {near_p['id']} {near_p['name']}, thermal: small craft with people aboard"})
             if bb_fix and not loc:
                 loc = bb_fix
 
@@ -1527,6 +1522,12 @@ def run(sc, layout, mode):
                 card["choice_reason"] = (f"Night ({t.strftime('%H:%M')}) and moving target: the UAV is sent to an intercept point on the predicted path, "
                                          f"~{card['time_to_eyes_min']} min out. An optical VHR satellite needs daylight and a scheduled pass, hours away.")
             taskings.append({"card": card, "due": eta, "cells": [c["id"] for c in new_cue]})
+            if card.get("responders"):
+                ev(3, "bb_fusion", t, round(maxs, 2), "Lineguard fusion", {"type": "Point", "coordinates": card["aoi_center"]},
+                   {"label": f"Lineguard fusion: {' + '.join(bb.get('chain', []))}{' + RF' if rf_dets else ''} = CUE"})
+                pr_ = min(card["responders"], key=lambda r_: r_["eta_min"])
+                ev(3, "bb_task", t, 0.9, "Blue Border (mock)", {"type": "Point", "coordinates": pr_["base"]},
+                   {"label": f"Tasking: {pr_['label'].replace(' (MOCK)', '').replace(', MOCK', '')}, ETA {pr_['eta_min']} min; UAV to verify", "responder": pr_["id"]})
             ev(3, "tasking", t, round(maxs, 2), "fusion", {"type": "Polygon", "coordinates": [card["aoi"]]}, card)
 
         uav_out = naive_out = None
@@ -1715,7 +1716,7 @@ def run(sc, layout, mode):
     dump("aoi.geojson", {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {
         "name": site["name"], "simulated": False}, "geometry": {"type": "Polygon", "coordinates": [aoi_ring]}}]})
     if bbc:  # the existing system's layer (notional positions) for the map
-        dump("blue_border.json", {"label": bbc["label"], "source_note": bbc["source_note"], "radar_small_km": round(bbc["radar_small_nm"] * 1.852, 1),
+        dump("blueborder.json", {"mock": True, "label": bbc["label"], "posts_note": bbc.get("posts_note"), "boats": bbc.get("boats", []), "radar_large_km": round(24 * 1.852, 1), "source_note": bbc["source_note"], "radar_small_km": round(bbc["radar_small_nm"] * 1.852, 1),
                                   "eoir_km": bbc["eoir_km"], "eoir_note": bbc["eoir_note"], "posts": bb_posts,
                                   "ops_centres": bbc["ops_centres"], "responders": bbc["responders"],
                                   "connector": {"name": "Blue Border", "status": "demo connector, not a live integration",

@@ -112,6 +112,10 @@ Friendly patrols (F1 Border Police, F2 Frontex) send signed, encrypted position 
 
 The sea field shows Lineguard as a fusion layer on top of the existing system, **Blue Border** (from the team's research, TODO verify: 12 fixed posts, 2 mobile ground units, 12 boats, radar to 24 nm for large vessels and 12 nm for small craft, FLIR thermal, AIS, ops centres Sozopol / Galata / Burgas / Sofia, EUROSUR feed). Post positions on the map are notional. The chain: Blue Border radar track (small craft, AIS dark) 21:30 → AIS gap 21:40 → EO/IR cue 21:46 → Lineguard fusion (radar + AIS gap + EO/IR, inside the T1 corridor) = CUE 21:46 → primary responder: Border Police land patrol (Nesebar, ETA ~32 min) or the Blue Border patrol boat (Burgas, ETA ~69 min), UAV for verification → beach landing near Banya 22:00 → on foot → pickup vehicle 22:34. Lineguard's own posts are labelled "RF add-on". The connector panel lists the Blue Border feeds (radar, AIS, EO/IR, boat AVL, ops-centre link / EUROSUR) as a demo connector, not a live integration. Responder bases, speeds and the EO/IR range are assumptions.
 
+## Mock connectors
+
+Everything Blue Border in the demo is a **MOCK**, labelled so on screen: `data/blacksea/blueborder.json` (12 posts at approximate town positions Kaliakra … Rezovo, 12 boats at Sozopol / Burgas / Varna, ops centres Sozopol / Galata / Burgas, the radar track). There is no radar or AIS parser, no radar propagation model and no live connection; the radar / AIS / EO/IR events are produced by the simulator from the scenario. The "Connected systems" panel lists the feeds and formats an integration would use (radar track ASTERIX/NMEA, AIS NMEA 0183/2000, EO/IR ONVIF/RTSP, boat AVL NMEA, ops centres, EUROSUR export), all MOCK; the Lineguard RF add-on is SIMULATED. Land fields show "No connector mapped".
+
 ## Demo script (90 seconds)
 
 1. Open `http://<host>:8080/?field=strandzha` (or `?field=blacksea` for the Blue Border story). The demo opens 6 min before the first CUE and plays.
