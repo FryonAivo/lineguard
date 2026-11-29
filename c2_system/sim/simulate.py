@@ -1438,14 +1438,20 @@ def run(sc, layout, mode):
             if NET and not at_sea:
                 stt = drawn["state"]
                 reach = VMAX_KMPM * sc["step_s"] / 60 + 0.2
-                if stt is not None and drawn["gen"] == st["gen"] and drawn["stuck"] < 2:
-                    stt, pth = net_step(stt, dxy, reach)
+                same = stt is not None and (drawn["gen"] == st["gen"] or math.dist(stt[0], dxy) <= 3.0)  # a restarted track nearby is the same target
+                if same:
+                    # normally one step's reach; when the network near the estimate is cut off, search further along
+                    # the ways (never jump across forest while a way leads there)
+                    r_ = reach if drawn["stuck"] < 2 else 4.0
+                    stt, pth = net_step(stt, dxy, r_)
                     if len(pth) > 1 and math.dist(pth[0], pth[-1]) > 1e-6:
                         via = [to_ll(q) for q in pth]
-                    # no way on towards an estimate that keeps away: the network here is cut off, re-place
                     moved = sum(math.dist(p_, q_) for p_, q_ in zip(pth, pth[1:]))
                     drawn["stuck"] = drawn["stuck"] + 1 if moved < 0.02 and math.dist(stt[0], dxy) > 0.6 else 0
-                else:  # a new track (another incident), or stuck: place it afresh on the network
+                    if drawn["stuck"] >= 4:  # no way leads there at all: re-place once
+                        loc_ = net_locate(dxy)
+                        stt, drawn["stuck"], via = ((loc_[0], loc_[1]) if loc_ else stt), 0, None
+                else:  # another incident far away: place it afresh on the network
                     drawn["stuck"] = 0
                     loc_ = net_locate(dxy)
                     stt = (loc_[0], loc_[1]) if loc_ else None

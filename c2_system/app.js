@@ -1199,6 +1199,10 @@
   // Abort / Recall: from the recall moment the UAV flies straight back to its base at cruise speed and lands
   // (computed here, on top of the recorded flight); the target is then held by the ground posts only.
   function withRecall(f) {
+    if (f && !f.track) {  // a track that drops out for a step or two stays on the map (coasting) instead of vanishing
+      const k = Math.floor(((f.ms ?? Date.parse(f.t)) - t0) / stepMs);
+      for (let b = 1; b <= 3; b++) { const p = frames[k - b]; if (p && p.track) { f = { ...f, track: { ...p.track, source: 'coasting', via: undefined } }; break; } }
+    }
     if (!OP.recallMs || !f || !f.uav || !droneTask) return f;
     const ms = f.ms ?? Date.parse(f.t);
     if (ms < OP.recallMs) return f;
