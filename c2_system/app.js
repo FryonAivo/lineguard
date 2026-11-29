@@ -513,7 +513,17 @@
     return d;
   };
   legend.addTo(map);
-  lockTo(map, aoiLayer.getBounds());
+  {
+    // sea field: the operating picture reaches well out to sea (Blue Border radar range and the inbound boat),
+    // so the coastline is not pinned to the edge of the map
+    const fb = aoiLayer.getBounds();
+    if (TL.meta.site.id === 'blacksea') {
+      TL.meta.actors.forEach((x) => (x.route || []).forEach(([lon, lat]) => fb.extend([lat, lon])));
+      fb.extend([fb.getCenter().lat, fb.getEast() + (BB ? BB.radar_small_km / 80 : 0.3)]);
+    }
+    lockTo(map, fb);
+    map._demBounds = aoiLayer.getBounds().pad(0.15); // terrain tiles exist for the land field only
+  }
 
   // ------------------------------------------------------------ panels ---
   const ladder = document.getElementById('ladder');
@@ -1540,7 +1550,7 @@
   let cam = null, camReady = false, camMk = null, camHdg = null;
   function initCam() {
     if (cam || !window.maplibregl) return;
-    const b = map.options.maxBounds;
+    const b = map._demBounds || map.options.maxBounds;
     cam = new maplibregl.Map({
       container: 'senscam', interactive: false, attributionControl: { compact: true }, fadeDuration: 0, maxPitch: 85,
       pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), center: map.getCenter(), zoom: 14, pitch: 60,
@@ -1670,7 +1680,7 @@
           shade: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 16, attribution: 'Esri World Hillshade' },
           topo: { type: 'raster', tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://b.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://c.tile.opentopomap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 17, attribution: '© OpenStreetMap, SRTM, © OpenTopoMap' },
           // Copernicus DEM GLO-30, cut into local terrain tiles by sim/copdem_tiles.py (served from data/dem)
-          dem: { type: 'raster-dem', tiles: [new URL('data/dem/{z}/{x}/{y}.png', location.href).href.replace(/%7B/g, '{').replace(/%7D/g, '}')], encoding: 'terrarium', tileSize: 256, minzoom: 8, maxzoom: 11, bounds: [map.options.maxBounds.getWest(), map.options.maxBounds.getSouth(), map.options.maxBounds.getEast(), map.options.maxBounds.getNorth()], attribution: 'Terrain: Copernicus DEM GLO-30 © DLR, Airbus DS, provided under COPERNICUS by the EU and ESA' },
+          dem: { type: 'raster-dem', tiles: [new URL('data/dem/{z}/{x}/{y}.png', location.href).href.replace(/%7B/g, '{').replace(/%7D/g, '}')], encoding: 'terrarium', tileSize: 256, minzoom: 8, maxzoom: 11, bounds: [map._demBounds.getWest(), map._demBounds.getSouth(), map._demBounds.getEast(), map._demBounds.getNorth()], attribution: 'Terrain: Copernicus DEM GLO-30 © DLR, Airbus DS, provided under COPERNICUS by the EU and ESA' },
         },
         layers: [
           { id: 'bg', type: 'background', paint: { 'background-color': '#05080b' } },
