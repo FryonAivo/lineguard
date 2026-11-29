@@ -2121,7 +2121,7 @@
   liveChip.id = 'livechip'; liveChip.hidden = true;
   liveChip.innerHTML = '<span class="dot"></span><b>UAV airborne</b><span>Watch live footage</span>';
   liveChip.onclick = () => openT3();
-  document.body.appendChild(liveChip);
+  document.getElementById('fleetbtn').before(liveChip);  // in the header, next to Fleet
   function renderLiveChip(f) {
     const u = f.uav, airborne = !!(u && u.phase !== 'launching' && !u.landed);
     liveChip.hidden = !airborne;

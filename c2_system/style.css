@@ -781,7 +781,7 @@ body:not(.z11) .bbpost .lbl, body:not(.z11) .bbops .lbl { display: none; }
 body.is3d .btn3d:not(.btnfocus), .btnovl.on { color: var(--friend) !important; border-color: var(--friend) !important; background: rgba(74, 163, 255, .14) !important; }
 .btnfocus.on { color: var(--t2) !important; border-color: var(--t2) !important; background: rgba(255, 176, 0, .14) !important; }
 /* live footage chip (alert style) */
-#livechip { position: fixed; bottom: calc(var(--foot-h) + var(--gap) + 10px); left: 50%; transform: translateX(-50%); z-index: 1100; display: flex; align-items: center; gap: 8px; padding: 7px 14px; font: 500 12px var(--sans); color: #e8edf1; background: rgba(5, 8, 11, .88); border: 1px solid var(--hostile); box-shadow: 0 4px 18px rgba(0,0,0,.45); cursor: pointer; }
+#livechip { position: static; margin-left: auto; margin-right: 10px; align-self: center; display: flex; align-items: center; gap: 8px; padding: 5px 12px; font: 500 12px var(--sans); color: #e8edf1; background: rgba(60, 12, 10, .55); border: 1px solid var(--hostile); cursor: pointer; white-space: nowrap; }
 #livechip[hidden] { display: none; }
 #livechip b { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--hostile); }
 #livechip span:last-child { text-decoration: underline; text-underline-offset: 3px; }
