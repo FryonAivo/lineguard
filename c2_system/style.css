@@ -727,3 +727,5 @@ details.why[open] > summary::before { content: '▾ '; }
 .conntab { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
 .conntab th, .conntab td { text-align: left; padding: 3px 4px; border-bottom: 1px solid rgba(255,255,255,.08); }
 .conntab td.cst { font: 600 10px var(--mono); color: var(--t2); }
+
+.card p.tti { margin: 4px 0; font-size: 12px; }

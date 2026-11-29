@@ -568,6 +568,7 @@
       case 'bb_eoir': return d.label;
       case 'bb_landing': return d.label;
       case 'bb_fusion': return d.label;
+      case 'patrol': return d.label;
       case 'bb_task': return d.label;
       case 'uas': return `ROADMAP · drone link heard: ${d.band} (${d.n_posts} post${d.n_posts > 1 ? 's' : ''})`;
       case 'learning': return `Learning loop: ${d.label} logged as a training label; ${d.applied}`;
@@ -632,6 +633,8 @@
       } else if (p.type === 'bb_eoir' || p.type === 'bb_ais_gap') {
         const open = ALERTS.find((x) => x.kind === 'bb' && x.status === 'active');
         if (open) { open.last = e.ms; open.sev = p.type === 'bb_eoir' ? 'high' : open.sev; open.note = d.label; }
+      } else if (p.type === 'patrol' && d.stage !== 'dispatched') {
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'patrol', ms: e.ms, last: e.ms, at, sev: 'info', status: 'active', posts: [], title: d.label, note: 'Interception (simulated)' });
       } else if (p.type === 'bb_landing') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'landing', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: d.label, note: 'Target phase: boat → beach → on foot' });
       } else if (p.type === 'uas') {
@@ -1023,6 +1026,7 @@
         return `<div class="card${conf ? ' done' : ''}">
           <div class="row"><b>${d.id}: ${d.responders ? 'Patrol + UAV' : d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
           <p>${conf ? conf.properties.details.finding : d.reason}</p>
+          <p class="tti" id="tti"></p>
           ${d.responders ? `<ul class="resp">${d.responders.slice().sort((a, b) => a.eta_min - b.eta_min).map((r, k) => `<li><b>${k ? 'Also' : 'Primary'}:</b> ${r.label}, ETA ~${r.eta_min} min</li>`).join('')}<li><b>Verification:</b> UAV (below)</li></ul><p class="muted">${d.responder_note}</p>` : ''}
           ${d.chosen === 'drone' ? UAV_CARD() : ''}
           ${thumb}
@@ -1947,8 +1951,24 @@
   }
 
   const peakScore = [];
+  const patrolLayer = L.layerGroup().addTo(map);
+  function renderPatrol(f) {
+    patrolLayer.clearLayers();
+    const p = f.patrol, el = document.getElementById('tti');
+    const cue = events.find((e) => e.properties.type === 'tasking');
+    if (el) {
+      if (!p) el.textContent = '';
+      else if (p.stage === 'en route') el.innerHTML = `<b>Interception:</b> ${p.label.replace(/ \(MOCK\)|, MOCK/, '')} en route, ETA ~${p.eta_min} min`;
+      else { const m = cue ? Math.round((Date.parse(p.on_scene) - cue.ms) / 6e4) : null; el.innerHTML = `<b>Time to interdiction:</b> ${m != null ? `${m} min from CUE` : ''} (patrol ${p.stage})`; }
+    }
+    if (!p) return;
+    if (p.path && p.path.length) L.polyline([[p.pos[1], p.pos[0]], ...p.path.map(([x, y]) => [y, x])], { color: C.friend, weight: 1.6, dashArray: '4 5', opacity: 0.8, interactive: false }).addTo(patrolLayer);
+    L.marker([p.pos[1], p.pos[0]], { icon: symIcon(p.kind === 'boat' ? SYM.hboat(C.friend, 'none') : SYM.patrol(C.friend, 'none'), 18, 18, p.stage === 'en route' ? `PATROL ETA ${p.eta_min}′` : 'PATROL ON SCENE') })
+      .bindTooltip(`${p.label}: ${p.stage} (interception, simulated)`).addTo(patrolLayer);
+  }
   function render(i, flash) {
     const f = frames[i];
+    renderPatrol(f);
     const nowMs = Date.parse(f.t);
     setClock(Date.parse(f.t));
     document.getElementById('clock').title = `UTC${f.t.slice(19)}`;

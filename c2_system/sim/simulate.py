@@ -746,6 +746,34 @@ def run(sc, layout, mode):
         return pts_[-1]
     VMAX_KMPM = 100 / 60  # the drawn vehicle never moves faster than 100 km/h along the ways
     drawn = {"state": None, "gen": None, "stuck": 0}
+
+    def net_route(a_xy, b_xy):
+        """Shortest way on the network from a to b (km frame); None if either is off the network."""
+        la, lb = net_locate(a_xy, 2.0), net_locate(b_xy, 2.0)
+        if not la or not lb:
+            return None
+        (pa, (ua, va)), (pb, (ub, vb)) = la, lb
+        dist_, prev_, pq = {}, {}, []
+        for n_ in (ua, va):
+            dist_[n_] = math.dist(pa, n_); heapq.heappush(pq, (dist_[n_], n_))
+        goal = {ub, vb}
+        end_ = None
+        while pq:
+            d_, u = heapq.heappop(pq)
+            if d_ > dist_.get(u, 1e9):
+                continue
+            if u in goal:
+                end_ = u; break
+            for v, w in NET.get(u, {}).items():
+                if d_ + w < dist_.get(v, 1e9):
+                    dist_[v], prev_[v] = d_ + w, u; heapq.heappush(pq, (d_ + w, v))
+        if end_ is None:
+            return None
+        ch = [end_]
+        while ch[-1] in prev_:
+            ch.append(prev_[ch[-1]])
+        return [pa] + ch[::-1] + [pb]
+    patrol = None  # the interception: dispatched after CONFIRMED (simulated)
     uav = None    # predictive UAV
     naive = None  # comparison: UAV sent to the fix at CUE time and held there
     retargets = 0
@@ -1618,6 +1646,15 @@ def run(sc, layout, mode):
                    {"task": tk["card"]["id"], "result": "CONFIRMED",
                     "finding": (bbc or {}).get("copy", {}).get("confirmed", "Operator confirmed from the auto-tracked feed: group and pickup vehicle (SIMULATED result)"),
                     "retargets": retargets, "prior_feedback": "+0.1 on confirmed cells"})
+                # interception: the primary responder (sea field) or a ground patrol from the UAV's base town
+                resp = min(tk["card"]["responders"], key=lambda r_: r_["eta_min"]) if tk["card"].get("responders") else \
+                    {"id": "ground-patrol", "label": f"Border Police ground patrol ({tk['card']['drone']['base_name'].replace(' (assumed base)', '')})",
+                     "kind": "car", "base": tk["card"]["drone"]["base"], "kmh": 60, "note": "base and road speed ASSUMED"}
+                patrol = {"resp": resp, "xy": to_xy(resp["base"]), "path": [], "replan": None, "dispatched": t, "on_scene": None,
+                          "handover": None, "kmpm": resp["kmh"] / 60, "task": tk["card"]["id"]}
+                uav["release"] = None  # the UAV stays on the target until the patrol has handed over
+                ev(3, "patrol", t, 0.9, "tasking (simulated)", {"type": "Point", "coordinates": resp["base"]},
+                   {"stage": "dispatched", "label": f"{resp['label'].replace(' (MOCK)', '').replace(', MOCK', '')} dispatched to intercept", "responder": resp["id"]})
                 ev(3, "learning", t, 1.0, "learning loop (simulated)", {"type": "Point", "coordinates": to_ll(uav["xy"])},
                    {"label": "CONFIRMED", "task": tk["card"]["id"], "cells": tk["cells"],
                     "evidence": tk["card"].get("reason", ""),
@@ -1667,8 +1704,42 @@ def run(sc, layout, mode):
             if st != "NONE" or s >= 0.05:
                 frame_cells[c["id"]] = [round(s, 2), st]
 
+        patrol_out = None
+        if patrol:
+            tgt = drawn["state"][0] if drawn["state"] else (to_xy(track_out["pos"]) if track_out else None)
+            dt_ = sc["step_s"] / 60
+            if tgt is not None and not patrol["on_scene"]:
+                if patrol["replan"] is None or t - patrol["replan"] >= timedelta(minutes=2) or not patrol["path"]:
+                    patrol["replan"] = t
+                    rt = net_route(patrol["xy"], tgt) if patrol["resp"]["kind"] == "car" else None
+                    patrol["path"] = (rt or [patrol["xy"], tgt])[1:]
+                left = patrol["kmpm"] * dt_
+                while left > 0 and patrol["path"]:
+                    nxt = patrol["path"][0]; d_ = math.dist(patrol["xy"], nxt)
+                    if d_ <= left:
+                        patrol["xy"] = nxt; patrol["path"].pop(0); left -= d_
+                    else:
+                        f_ = left / d_; patrol["xy"] = (patrol["xy"][0] + (nxt[0] - patrol["xy"][0]) * f_, patrol["xy"][1] + (nxt[1] - patrol["xy"][1]) * f_); left = 0
+                if math.dist(patrol["xy"], tgt) <= 0.3:
+                    patrol["on_scene"] = t
+                    ev(3, "patrol", t, 0.95, "tasking (simulated)", {"type": "Point", "coordinates": [round(v, 5) for v in to_ll(patrol["xy"])]},
+                       {"stage": "on_scene", "label": f"Patrol on scene, {round((t - patrol['dispatched']).total_seconds() / 60)} min after dispatch",
+                        "minutes": round((t - patrol["dispatched"]).total_seconds() / 60)})
+            if patrol["on_scene"] and not patrol["handover"] and t - patrol["on_scene"] >= timedelta(minutes=2):
+                patrol["handover"] = t
+                ev(3, "patrol", t, 1.0, "tasking (simulated)", {"type": "Point", "coordinates": [round(v, 5) for v in to_ll(patrol["xy"])]},
+                   {"stage": "handover", "label": "Handover: the patrol has the group and the vehicle; UAV released"})
+                if uav and not uav.get("rtb"):
+                    uav["release"] = {"at": t.strftime("%H:%M"), "reason": "ground patrol on scene, incident handed over"}
+            rem = sum(math.dist(p_, q_) for p_, q_ in zip([patrol["xy"]] + patrol["path"], patrol["path"])) if not patrol["on_scene"] else 0
+            patrol_out = {"id": patrol["resp"]["id"], "label": patrol["resp"]["label"], "kind": patrol["resp"]["kind"],
+                          "pos": [round(v, 5) for v in to_ll(patrol["xy"])], "stage": "handover" if patrol["handover"] else "on scene" if patrol["on_scene"] else "en route",
+                          "eta_min": round(rem / patrol["kmpm"]) if not patrol["on_scene"] else 0, "task": patrol["task"],
+                          "dispatched": clock.iso(patrol["dispatched"]), "on_scene": clock.iso(patrol["on_scene"]) if patrol["on_scene"] else None,
+                          "path": [[round(v, 5) for v in to_ll(q_)] for q_ in patrol["path"][::3]] if not patrol["on_scene"] else []}
         frames.append({
             "t": clock.iso(t),
+            "patrol": patrol_out,
             "actors": actors_now,
             "posts": readings,
             "loc": loc,
