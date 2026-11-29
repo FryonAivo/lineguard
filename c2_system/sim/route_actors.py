@@ -253,7 +253,8 @@ def route_actor(fid, NET, a, t1=None):
 WAIT_MIN = 15        # the group waits at the road for the van (assumed)
 WALK_KMH = 4.0       # guided group on foot (assumed)
 VAN_KMH = 40.0       # pickup van on forest and minor roads (assumed)
-BOAT_KMH = 40.0
+BOAT_KMH = 11.1   # 6 kt: low-freeboard rubber boat (from the team's research)
+LAND_AT_MIN = 30  # the boat lands 30 min after the scenario start (22:00)
 CROSS_AT_MIN = 10    # the group reaches the border 10 min after the scenario start (21:40)
 PICKUP_MIN_KM = 1.0  # the pickup is at least this far inside the border
 
@@ -299,7 +300,9 @@ def main_event(fid, NET, sc, a, chosen, lead):
     R = road_near(ln[w], 3.0) or ln[w]
     # the group: from ~0.6 km outside the border (or the boat's landing) along the channel to the pickup road
     if lead:
-        boat = stamp([tuple(p) for p in lead] + [ln[0]], 0, BOAT_KMH)
+        sea_pts = [tuple(p) for p in lead] + [ln[0]]
+        sea_km = sum(km(p, q) for p, q in zip(sea_pts, sea_pts[1:]))
+        boat = stamp(sea_pts, LAND_AT_MIN - sea_km / BOAT_KMH * 60, BOAT_KMH)  # under way long before the window opens
         k0 = 0
     else:
         k0, back = k, 0.0
@@ -340,7 +343,7 @@ def main_event(fid, NET, sc, a, chosen, lead):
              "track": [[round(x, 6), round(y, 6), t_] for x, y, t_ in track], "depart": hhmm(st0, track[0][2]),
              "route": [[round(x, 6), round(y, 6)] for x, y, _ in track], "speed_kmh": WALK_KMH,
              # radio checks while walking; a two-way exchange with the driver for the last 15 min; a phone call at the end
-             "emitters": [radio("guide-radio", CROSS_AT_MIN - 5, t_arr - 10), radio("guide-radio-talk", t_arr - 10, t_pick, 30),
+             "emitters": [radio("guide-radio", (LAND_AT_MIN - 1) if boat else CROSS_AT_MIN - 5, t_arr - 10), radio("guide-radio-talk", t_arr - 10, t_pick, 30),
                           phone("guide-phone", t_arr - 5, t_pick)],
              "route_note": f"On foot along documented illegal channel {cid} (simulated history) from {'the landing' if boat else 'just outside the border'} "
                            f"to the first road {inside[w]:.1f} km inside; {('by boat, then ' if boat else '')}{WALK_KMH:.0f} km/h walking (assumed).",

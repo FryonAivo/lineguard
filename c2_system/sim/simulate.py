@@ -1174,7 +1174,8 @@ def run(sc, layout, mode):
                 prev_ = bb.get("prev")
                 kt = round(dist_km(prev_, ap) / (sc["step_s"] / 3600) / 1.852, 1) if prev_ else None
                 bb["prev"] = ap
-                bb_fix = {"lon": round(ap[0] + rng.gauss(0, 0.0006), 5), "lat": round(ap[1] + rng.gauss(0, 0.0004), 5),
+                bb_fix = {"sensor": near_p["id"], "sensor_name": near_p["name"], "sensor_pos": near_p["pos"],
+                          "lon": round(ap[0] + rng.gauss(0, 0.0006), 5), "lat": round(ap[1] + rng.gauss(0, 0.0004), 5),
                           "a_km": 0.15, "b_km": 0.15, "angle_deg": 0.0, "n_posts": 1, "eirp_est_dbm": None, "kind": "bb",
                           "method": f"Blue Border radar ({near_p['id']} {near_p['name']})", "bands": []}
                 if bb["first"] is None:
@@ -1335,7 +1336,7 @@ def run(sc, layout, mode):
             # Blue Border chain into the core: radar track (0.5) + AIS gap (0.2) + EO/IR (0.3) = strength; the
             # landing cells (land cells nearest the boat) take it, weighted by their T1 prior
             s_bb = 0.5 + (0.2 if bb["ais_ev"] else 0) + (0.3 if bb["eoir_ev"] else 0)
-            ag_bb = 1.0 if bb["eoir_ev"] else 0.6
+            ag_bb = 1.0 if (bb["eoir_ev"] and bb["ais_ev"]) else 0.6  # camera and AIS gap both confirm the radar contact
             bp = [bb_fix["lon"], bb_fix["lat"]]
             land_c = sorted(cells, key=lambda c: dist_km(c["c"], bp))[:4]
             for c in land_c:

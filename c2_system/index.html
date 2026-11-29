@@ -40,7 +40,7 @@
     <label class="fieldsel"><span class="sr">Field of operations</span><select id="field" aria-label="Field of operations"></select></label>
   </div>
   <div class="provenance" title="Only T1 is meant to be real Copernicus data. Its change geometry is a placeholder until the CDSE export is in.">
-    <span class="tier t1"><b>T1</b> Satellite, placeholder</span>
+    <span class="tier t1"><b>T1</b> Sentinel-2, real</span>
     <span class="tier t2"><b>T2</b> Posts, simulated</span>
     <span class="tier t3"><b>T3</b> Tasking, simulated</span>
   </div>
@@ -53,6 +53,7 @@
     <div class="ladder" id="ladder" hidden>
       <span data-s="NONE">None</span><span data-s="WATCH">Watch</span><span data-s="CUE">Cue</span><span data-s="CONFIRMED">Confirmed</span>
     </div>
+    <p id="trackedby" class="trackedby" hidden></p>
     <p id="fpline" class="fpline" hidden title="Force protection: blue-force and electronic-warfare alerts, separate from the threat state of the grid cells"></p>
     <p id="statusline" class="action">All quiet.</p>
     <details class="why"><summary>Why</summary><p id="scoreline" class="muted"></p><p id="fix" class="muted"></p></details>

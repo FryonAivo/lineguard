@@ -46,7 +46,7 @@ Each field has its own network and scenario (`sim/scenarios/<id>.json`, real lin
 | Field | Posts | First CUE | CONFIRMED | Depth |
 | --- | --- | --- | --- | --- |
 | strandzha | 52 | 22:32 | 23:01 | deep (the land RF add-on story) |
-| blacksea | 22 (Lineguard RF add-on) + 12 Blue Border (notional sites) | 21:46 | 22:02 | sea: the Blue Border integration proof |
+| blacksea | 22 (Lineguard RF add-on) + 12 Blue Border (MOCK) | 21:40 | 21:56 | sea: the Blue Border integration proof |
 | evros | 34 | 21:50 | 22:06 | config preset |
 | podlasie | 57 | 22:08 | 22:34 | config preset |
 
@@ -110,11 +110,11 @@ Friendly patrols (F1 Border Police, F2 Frontex) send signed, encrypted position 
 
 ## Black Sea: the Blue Border integration proof (simulated)
 
-The sea field shows Lineguard as a fusion layer on top of the existing system, **Blue Border** (from the team's research, TODO verify: 12 fixed posts, 2 mobile ground units, 12 boats, radar to 24 nm for large vessels and 12 nm for small craft, FLIR thermal, AIS, ops centres Sozopol / Galata / Burgas / Sofia, EUROSUR feed). Post positions on the map are notional. The chain: Blue Border radar track (small craft, AIS dark) 21:30 → AIS gap 21:40 → EO/IR cue 21:46 → Lineguard fusion (radar + AIS gap + EO/IR, inside the T1 corridor) = CUE 21:46 → primary responder: Border Police land patrol (Nesebar, ETA ~32 min) or the Blue Border patrol boat (Burgas, ETA ~69 min), UAV for verification → beach landing near Banya 22:00 → on foot → pickup vehicle 22:34. Lineguard's own posts are labelled "RF add-on". The connector panel lists the Blue Border feeds (radar, AIS, EO/IR, boat AVL, ops-centre link / EUROSUR) as a demo connector, not a live integration. Responder bases, speeds and the EO/IR range are assumptions.
+The sea field shows Lineguard as a fusion layer on top of the existing system, **Blue Border** (from the team's research, TODO verify: 12 fixed posts, 2 mobile ground units, 12 boats, radar to 24 nm for large vessels and 12 nm for small craft, FLIR thermal, AIS, ops centres Sozopol / Galata / Burgas / Sofia, EUROSUR feed). Post positions on the map are notional. The chain: a low-freeboard rubber boat at 6 kt (the team's research) is a Blue Border radar track (small craft, AIS dark) from 21:30 → EO/IR cue at BB07 Obzor 21:36 (assumed 10 km camera range) → AIS gap 21:40 → Lineguard fusion (radar + camera + AIS gap, inside the T1 corridor) = CUE 21:40 → primary responder: Border Police land patrol (Nesebar, MOCK) or cutter Sozopol 1, UAV for verification → UAV has the boat 21:55, confirmed 21:56 → beach landing near Banya 21:57, where the Lineguard RF add-on posts hear the group's radios → on foot → pickup van → patrol on scene 22:23. The map's dotted cyan "tracked by" line shows which sensor holds the target at each moment (radar post, then UAV or RF posts). Lineguard's own posts are labelled "RF add-on". The connector panel lists the Blue Border feeds (radar, AIS, EO/IR, boat AVL, ops-centre link / EUROSUR) as a demo connector, not a live integration. Responder bases, speeds and the EO/IR range are assumptions.
 
 ## Interception (simulated)
 
-After CONFIRMED the response is dispatched: on the sea field the fastest Blue Border / Border Police responder (land patrol Nesebar, MOCK), on land a Border Police ground patrol from the UAV's base town (assumed, 60 km/h). It drives the shared road network to the drawn target, re-planning every 2 min; "on scene" within 300 m, "handover" 2 min later, which releases the UAV. The T3 card shows the ETA, then the time to interdiction from the CUE. Times per field (CONFIRMED → on scene): Strandzha 23:01 → 23:28, Black Sea 22:10 → 22:44, Evros 22:06 → 22:32, Podlasie 22:34 → 23:01.
+After CONFIRMED the response is dispatched: on the sea field the fastest Blue Border / Border Police responder (land patrol Nesebar, MOCK), on land a Border Police ground patrol from the UAV's base town (assumed, 60 km/h). It drives the shared road network to the drawn target, re-planning every 2 min; "on scene" within 300 m, "handover" 2 min later, which releases the UAV. The T3 card shows the ETA, then the time to interdiction from the CUE. Times per field (CONFIRMED → on scene): Strandzha 23:01 → 23:28, Black Sea 21:56 → 22:23, Evros 22:06 → 22:32, Podlasie 22:34 → 23:01.
 
 ## Mock connectors
 
@@ -124,8 +124,8 @@ Everything Blue Border in the demo is a **MOCK**, labelled so on screen: `data/b
 
 1. Open `http://<host>:8080/?field=strandzha` (or `?field=blacksea` for the Blue Border story). The demo opens 6 min before the first CUE and plays.
 2. Set the speed (bottom right) to 30× and pause with ▶/❚❚ (or space) wherever you want to talk:
-   - at **CUE** (Strandzha 22:32: the radio exchange at the pickup inside a known corridor; Black Sea 21:46: Blue Border radar + AIS gap + EO/IR fused, patrol tasked, UAV to verify): the tasking card and the "DF" posts' crossed bearings.
-   - at **CONFIRMED** (Strandzha 23:01, Black Sea 22:02): the UAV's thermal view finds the target; the feed logs a learning label.
+   - at **CUE** (Strandzha 22:32: the radio exchange at the pickup inside a known corridor; Black Sea 21:40: Blue Border radar + camera + AIS gap fused, patrol tasked, UAV to verify): the tasking card and the "DF" posts' crossed bearings.
+   - at **CONFIRMED** (Strandzha 23:01, Black Sea 21:56): the UAV's thermal view finds the target; the feed logs a learning label.
 3. Press **Contrast event**: the same radio and phone activity in a low-prior area stays on WATCH. That is why T1 matters.
 4. **↺** (next to play) restarts the demo from its start for the next audience.
 

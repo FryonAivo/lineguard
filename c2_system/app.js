@@ -1472,6 +1472,7 @@
     if (!slow && trkMk && key === trkKey) return;
     // rebuild the prediction cone, but keep the target marker itself: recreating it every tick made it flicker
     predLayer.eachLayer((l) => { if (l !== trkMk) predLayer.removeLayer(l); });
+    const radarOnly = f.loc && f.loc.kind === 'bb';  // only the existing radar holds it: no Lineguard cone yet
     const path = tr.path.map(([x, y]) => L.latLng(y, x));
     const rAt = (i) => { const p = [{ t: 0, r: tr.sigma_km * 2 }, ...tr.pred.map((q) => ({ t: q.t_min, r: q.r_km }))]; for (let k = 1; k < p.length; k++) if (i <= p[k].t) { const a = p[k - 1], b = p[k]; return a.r + (b.r - a.r) * (i - a.t) / (b.t - a.t); } return p[p.length - 1].r; };
     const left = [], right = [];
@@ -1483,9 +1484,9 @@
       left.push(L.latLng(p.lat + dx * r, p.lng - dy * r / Math.cos(p.lat * Math.PI / 180)));
       right.push(L.latLng(p.lat - dx * r, p.lng + dy * r / Math.cos(p.lat * Math.PI / 180)));
     });
-    L.polygon([...left, ...right.reverse()], { stroke: false, fillColor: C.hostile, fillOpacity: 0.10, interactive: false }).addTo(predLayer);
+    if (!radarOnly) L.polygon([...left, ...right.reverse()], { stroke: false, fillColor: C.hostile, fillOpacity: 0.10, interactive: false }).addTo(predLayer);
     L.polyline(path, { color: C.hostile, weight: 2, dashArray: '6 6' }).bindTooltip(`Predicted path (${tr.pred[0].how === 'road' ? 'follows the roads and known channels' : tr.pred[0].how === 'track' ? 'follows the T1 track' : 'straight line'}), ${tr.speed_kmh} km/h, heading ${tr.heading_deg}°`).addTo(predLayer);
-    if (tr.source !== 'uav') tr.pred.forEach((q, qi) => {
+    if (tr.source !== 'uav' && !radarOnly) tr.pred.forEach((q, qi) => {
       const ll = L.latLng(q.pos[1], q.pos[0]);
       L.circle(ll, { radius: q.r_km * 1000, color: C.hostile, weight: 1, fill: false, opacity: 0.5, interactive: false }).addTo(predLayer);
       L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="sym">${SYM.pred(C.hostile)}${qi === tr.pred.length - 1 ? `<span class="lbl pm">+${q.t_min}′</span>` : ''}</div>`, iconSize: [10, 10], iconAnchor: [5, 5] }) })
@@ -2032,9 +2033,27 @@
     patrolMk = L.marker([p.pos[1], p.pos[0]], { icon: symIcon(p.kind === 'boat' ? SYM.hboat(C.friend, 'none') : SYM.patrol(C.friend, 'none'), 18, 18, lbl) })
       .bindTooltip(`${p.label}: ${p.stage} (interception, simulated)`).addTo(patrolLayer);
   }
+  const trackedLayer = L.layerGroup().addTo(map);
+  function renderTrackedBy(f) {
+    trackedLayer.clearLayers();
+    const el = document.getElementById('trackedby'), tr = f.track;
+    let who = null, from = [];
+    if (tr && tr.source === 'uav' && f.uav) { who = 'UAV, thermal camera (auto-track)'; from = [f.uav.pos]; }
+    else if (f.loc && f.loc.kind === 'bb') { who = `${f.loc.sensor} ${f.loc.sensor_name} radar (Blue Border, MOCK)`; from = [f.loc.sensor_pos]; }
+    else if (f.loc && (f.loc.kind === 'rf' || f.loc.kind === 'uas' || !f.loc.kind)) {
+      const ids = f.posts.map((r, k) => [r, k]).filter(([r]) => (f.loc.kind ? r[5] : r[0] >= 40)).map(([, k]) => k);
+      if (ids.length) { who = `Lineguard post${ids.length > 1 ? 's' : ''} ${ids.slice(0, 3).map((k) => TL.posts[k].id).join(', ')} (${f.loc.kind ? 'radio' : 'jamming'})`; from = ids.slice(0, 3).map((k) => TL.posts[k].pos); }
+    }
+    el.hidden = !who;
+    if (!who) return;
+    el.innerHTML = `<b>Tracked by</b> ${who}`;
+    const tgt = tr ? [tr.pos[1], tr.pos[0]] : f.loc ? [f.loc.lat, f.loc.lon] : null;
+    if (tgt) from.forEach((p) => L.polyline([[p[1], p[0]], tgt], { color: '#5fd3ff', weight: 1.4, opacity: 0.85, dashArray: '1 5', lineCap: 'round', interactive: false }).addTo(trackedLayer));
+  }
   function render(i, flash) {
     const f = frames[i];
     renderPatrol(f);
+    renderTrackedBy(f);
     const nowMs = Date.parse(f.t);
     setClock(Date.parse(f.t));
     document.getElementById('clock').title = `UTC${f.t.slice(19)}`;
@@ -2266,8 +2285,8 @@
       L.marker(src, { icon: symIcon(SYM.unknown(C.unknown, 'rgba(0,0,0,.5)', 18), 18, 18), opacity: Math.max(dim, 0.4) }).addTo(rayLayer)
         .bindTooltip(f.loc.kind ? `Estimated ${f.loc.kind === 'uas' ? 'drone link (ROADMAP)' : 'radio / phone'} position (rough, simulated)<br>${f.loc.n_posts} post(s): ${f.loc.method}<br>${(f.loc.bands || []).join(', ')}, ±${f.loc.a_km} km` : `Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts, uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
     }
-    // localisation
-    if (f.loc) {
+    // localisation (not drawn for a Blue Border radar fix: that is a precise radar contact, shown by the tracked-by line)
+    if (f.loc && f.loc.kind !== 'bb') {
       locPoly.setLatLngs(f.loc_poly.map(([x, y]) => [y, x]));
       locPoly.setTooltipContent(f.loc.kind ? `Rough RF fix (simulated)<br>${f.loc.method}<br>${f.loc.n_posts} post(s), ${f.loc.a_km}×${f.loc.b_km} km` : `Rough localisation (simulated)<br>${f.loc.n_posts} posts, ${f.loc.a_km}×${f.loc.b_km} km (2σ)<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
       locDot.setLatLng([f.loc.lat, f.loc.lon]);
