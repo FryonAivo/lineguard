@@ -44,6 +44,19 @@ svg text.t { font-family: var(--sans); font-stretch: 118%; font-weight: 800; fon
 svg text.s { fill: var(--muted); font-size: 16px; }
 svg text.tag { font-size: 13px; font-weight: 700; letter-spacing: .16em; }
 svg .tg-real { fill: var(--green); } svg .tg-sim { fill: var(--amber); } svg .tg-mock { fill: var(--blue); } svg .tg-next { fill: var(--violet); }
+.panes { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, 1fr); }
+.pane { display: flex; flex-direction: column; padding: 7% 8% 4%; border-left: 3px solid var(--ink); min-height: 0; }
+.pane:first-child { border-left: 0; }
+.pane:nth-child(2) { background: #e6e3dc; }
+.pane svg { flex: 1; min-height: 0; width: 100%; margin: .4em 0 .8em; }
+.srcs { list-style: none; font-size: .78em; }
+.srcs li { display: flex; justify-content: space-between; gap: .6em; padding: .35em 0; border-top: 1.5px solid var(--ink); font-weight: 600; }
+.tg { font-family: var(--mono); font-size: .75em; font-weight: 700; letter-spacing: .12em; white-space: nowrap; }
+.tg.real { color: var(--green); } .tg.sim { color: var(--amber); } .tg.mock { color: var(--blue); }
+.where { font-family: var(--mono); font-size: .65em; color: var(--muted); letter-spacing: .2em; text-transform: uppercase; margin-top: .6em; }
+.core { background: var(--ink); color: var(--paper); display: flex; align-items: center; gap: .7em; padding: 1.1em 5.5%; font-family: var(--sans); font-stretch: 118%; font-weight: 800; font-size: 1.1em; text-transform: uppercase; white-space: nowrap; }
+.core i { font-style: normal; opacity: .6; } .core b { border: 2px solid var(--paper); padding: .1em .45em; }
+.core em { margin-left: auto; font-style: normal; font-family: var(--mono); font-weight: 500; font-size: .55em; letter-spacing: .2em; opacity: .75; }
 .notes { display: none; }
 body.shownotes .slide.on .notes { display: block; position: absolute; left: 0; right: 0; bottom: 0; max-height: 40%; overflow: auto; background: #111; color: #eee; padding: 1em 5.5%; font-size: .8em; line-height: 1.5; font-family: var(--mono); }
 .notes::before { content: "SPEAKER NOTES"; display: block; color: #999; letter-spacing: .2em; font-size: .8em; margin-bottom: .4em; }
@@ -159,36 +172,74 @@ body.overview .counter { display: none; }
   <aside class="notes">~25 s. The documented pattern: a guided group on foot, a pickup car waiting on a road inside the border. At night the forest bands are near silent, so the radio or phone exchange at the rendezvous stands out. Satellites see the trails only afterwards; we use them as the prior (where to listen harder). GNSS jamming is the escalation case and an extrapolation, not the main story. TODO: source for "radio/phone contact at the pickup" before calling it documented.</aside>
 </section>
 
-<!-- 4 SOLUTION -->
-<section class="slide">
-  <div class="kicker"><b>03</b> &nbsp;Solution</div>
-  <h2 style="font-size:2em">Any sensor → LineGuard → one picture → tasking.</h2>
-  <div class="art">
-    <svg viewBox="0 0 1200 450" aria-label="Architecture: sensors feed LineGuard fusion, which makes one map and proposes tasking that a person approves">
-      <g transform="translate(60 60)"><use href="#i-sat" transform="scale(.8)"/></g><text x="115" y="58">SENTINEL-2</text><text x="115" y="78" class="tag tg-real">REAL</text>
-      <g transform="translate(60 150)"><use href="#i-post" transform="scale(.75)"/></g><text x="115" y="148">RF POSTS</text><text x="115" y="168" class="tag tg-sim">SIMULATED</text>
-      <g transform="translate(60 245)"><use href="#i-radar" transform="scale(.8)"/></g><text x="115" y="238">BLUE BORDER</text><text x="115" y="258" class="tag tg-mock">MOCK</text>
-      <g transform="translate(60 335)"><use href="#i-sat" transform="scale(.6)"/></g><text x="115" y="328">GALILEO</text><text x="115" y="348" class="tag tg-real">REAL</text>
-      <path d="M290 70C350 70 350 200 410 215M290 160C350 160 350 210 410 220M290 250C350 250 350 230 410 225M290 340C350 340 350 240 410 230" class="l thin" marker-end="url(#ah)"/>
-      <rect x="420" y="120" width="230" height="210" class="l" style="stroke-width:4"/>
-      <text x="535" y="170" text-anchor="middle" class="t">LINEGUARD</text>
-      <text x="535" y="205" text-anchor="middle" class="s">strength × agreement</text><text x="535" y="227" text-anchor="middle" class="s">× corridor prior</text>
-      <path d="M445 270h50" class="l grey" style="stroke-width:6"/><path d="M510 270h50" class="l amber" style="stroke-width:6"/><path d="M575 270h50" class="l red" style="stroke-width:6"/>
-      <text x="470" y="303" text-anchor="middle" class="tag" style="fill:var(--faint)">NONE</text><text x="535" y="303" text-anchor="middle" class="tag" style="fill:var(--amber)">WATCH</text><text x="600" y="303" text-anchor="middle" class="tag" style="fill:var(--red)">CUE</text>
-      <path d="M660 225H720" class="l" marker-end="url(#ah)"/>
-      <path d="M735 150l50 -18l50 18l50 -18v150l-50 18l-50 -18l-50 18z M785 132v150M835 150v150" class="l"/>
-      <circle cx="812" cy="215" r="14" class="l red"/>
-      <text x="810" y="345" text-anchor="middle">ONE PICTURE</text>
-      <path d="M900 225H960" class="l" marker-end="url(#ah)"/>
-      <use href="#i-human" transform="translate(1010 150)"/><text x="1040" y="160">APPROVES</text>
-      <use href="#i-uav" transform="translate(1010 260)"/><use href="#i-car" transform="translate(1110 270)"/>
-      <text x="1060" y="345" text-anchor="middle">TASKING</text>
-      <path d="M1060 370C900 440 640 430 545 340" class="l thin dash2" marker-end="url(#ah)"/>
-      <text x="800" y="445" text-anchor="middle" class="s">confirmed / cleared → updates the prior</text>
-    </svg>
+<!-- 4 SOLUTION: three terrains, one core -->
+<section class="slide" style="padding:0">
+  <div class="panes">
+    <div class="pane">
+      <div class="kicker"><b>03</b> &nbsp;Mountains · forest</div>
+      <svg viewBox="0 0 400 330" aria-label="Forested ridges: posts on the ridges hear a radio at the pickup, a UAV is tasked">
+        <path d="M0 250L70 150L120 200L190 90L260 190L310 140L400 250" class="l" style="stroke-width:4"/>
+        <path d="M0 290L90 230L150 260L230 210L300 250L400 230" class="l thin grey"/>
+        <use href="#i-tree" transform="translate(60 230) scale(.8)"/><use href="#i-tree" transform="translate(140 240) scale(.8)"/><use href="#i-tree" transform="translate(240 230) scale(.8)"/><use href="#i-tree" transform="translate(330 235) scale(.8)"/>
+        <use href="#i-post" transform="translate(190 52) scale(.8)"/><use href="#i-post" transform="translate(70 112) scale(.8)"/><use href="#i-post" transform="translate(310 102) scale(.8)"/>
+        <g transform="translate(200 285)"><use href="#i-walk" transform="scale(.8)"/><path d="M14 -30a20 20 0 0114 12M18 -40a32 32 0 0122 20" class="l red"/></g>
+        <path d="M190 80L205 245M80 135L192 250M300 128L212 250" class="l thin red dash2"/>
+        <use href="#i-sat" transform="translate(60 30) scale(.8)"/>
+        <use href="#i-uav" transform="translate(340 40) scale(.8)"/>
+      </svg>
+      <ul class="srcs">
+        <li>Sentinel-2 trails → corridor prior <span class="tg real">REAL</span></li>
+        <li>RF posts on the ridges <span class="tg sim">SIM</span></li>
+        <li>Galileo integrity, jamming <span class="tg sim">SIM</span></li>
+      </ul>
+      <div class="where">Strandzha</div>
+    </div>
+    <div class="pane">
+      <div class="kicker">Sea · coast</div>
+      <svg viewBox="0 0 400 330" aria-label="Coast: Blue Border radar and camera see a boat, LineGuard cues, a UAV and a patrol respond">
+        <path d="M150 0C120 80 175 140 140 210S110 300 130 330" class="l" style="stroke-width:4"/>
+        <path d="M230 120q12 -8 24 0t24 0M290 250q12 -8 24 0t24 0M200 300q12 -8 24 0t24 0" class="l thin grey"/>
+        <use href="#i-ship" transform="translate(320 190) scale(.8)"/>
+        <path d="M300 195L160 165" class="l red dash2" marker-end="url(#ahr)"/>
+        <use href="#i-radar" transform="translate(95 250) scale(.9)"/><path d="M110 240a150 150 0 01210 -60" class="l thin blue dash2"/>
+        <use href="#i-cam" transform="translate(110 70) scale(.9)"/><path d="M135 75L300 180" class="l thin blue dash2"/>
+        <use href="#i-post" transform="translate(60 150) scale(.7)"/>
+        <use href="#i-uav" transform="translate(60 40) scale(.8)"/>
+      </svg>
+      <ul class="srcs">
+        <li>Blue Border radar · EO/IR · AIS <span class="tg mock">MOCK</span></li>
+        <li>RF posts on the shore <span class="tg sim">SIM</span></li>
+        <li>Patrol boat + land patrol <span class="tg sim">SIM</span></li>
+      </ul>
+      <div class="where">Black Sea</div>
+    </div>
+    <div class="pane">
+      <div class="kicker">Flat · populated</div>
+      <svg viewBox="0 0 400 330" aria-label="Flat farmland with villages and roads: posts filter normal traffic, a patrol is tasked">
+        <path d="M0 250H400" class="l" style="stroke-width:4"/>
+        <path d="M0 290L400 270M60 250L30 330M200 250V330M330 250L370 330" class="l thin grey"/>
+        <path d="M0 160H400M128 55L150 250" class="l thin"/>
+        <g transform="translate(60 120)"><path d="M-18 0v-20l18 -14l18 14v20z" class="l"/></g><g transform="translate(95 125)"><path d="M-14 0v-16l14 -11l14 11v16z" class="l"/></g>
+        <g transform="translate(300 120)"><path d="M-18 0v-20l18 -14l18 14v20z" class="l"/></g><g transform="translate(340 128)"><path d="M-14 0v-16l14 -11l14 11v16z" class="l"/></g>
+        <use href="#i-post" transform="translate(210 200) scale(.75)"/><use href="#i-post" transform="translate(370 200) scale(.75)"/>
+        <use href="#i-car" transform="translate(240 160) scale(.8)"/>
+        <g transform="translate(260 300)"><use href="#i-walk" transform="scale(.8)"/><path d="M14 -30a20 20 0 0114 12" class="l red"/></g>
+        <path d="M215 175L255 275" class="l thin red dash2"/>
+        <text x="200" y="30" text-anchor="middle" class="s">villages · roads · phones</text>
+      </svg>
+      <ul class="srcs">
+        <li>RF posts + normal-traffic baseline <span class="tg sim">SIM</span></li>
+        <li>Patrol positions <span class="tg mock">MOCK</span></li>
+        <li>Sentinel-2 change <span class="tg real">REAL</span></li>
+      </ul>
+      <div class="where">Evros · Podlasie</div>
+    </div>
   </div>
-  <div class="foot"><span class="logo">LINEGUARD</span><span>04</span></div>
-  <aside class="notes">~25 s. Left to right in one breath. Inputs are whatever is already there; we only add cheap RF listening posts where nothing exists. Each 1 km cell is scored: strength × agreement × corridor prior. A person approves every launch and can abort or recall. Confirmed / cleared results feed back into the prior. Positioning: Frontex and the Copernicus Security Service own the eyes in space and in the air (T1/T3); we add the cheap real-time ground layer and the decision of where scarce assets go.</aside>
+  <div class="core">
+    <span>Any sensor</span><i>→</i><b>LINEGUARD</b><i>→</i><span>One picture</span><i>→</i><span>Tasking</span>
+    <em>Same core, any terrain</em>
+  </div>
+  <aside class="notes">~25 s. Same core, different sensors per terrain. Mountains (Strandzha): posts on the ridges listen for the radio at the pickup; Sentinel-2 trails set the prior. Sea (Black Sea): Blue Border radar, cameras and AIS already see the boat (mock connector); we fuse and task. Flat and populated (Evros, Podlasie, config presets in the demo): lots of normal RF, so the posts need a baseline of normal traffic and the patrol is the main responder. Fusion is the same everywhere: strength × agreement × corridor prior, NONE → WATCH → CUE, a person approves tasking, outcomes update the prior. TODO: the "normal-traffic baseline" for populated areas is a design idea, not built in the demo; say so if asked. Positioning: Frontex and the Copernicus Security Service own the eyes in space and in the air; we add the cheap ground layer and the decision of where scarce assets go.</aside>
 </section>
 
 <!-- 5 DEMO -->
