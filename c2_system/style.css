@@ -163,7 +163,7 @@ button.link:hover { color: var(--ink); }
 footer { position: fixed; z-index: 1000; left: var(--gap); right: calc(var(--panel-w) + var(--gap) * 2); bottom: var(--gap); height: var(--foot-h);
   display: flex; align-items: center; gap: 14px; padding: 0 14px 0 0;
   background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--hair); }
-#play { width: var(--foot-h); height: 100%; border: 0; border-right: 1px solid var(--hair); font-size: 14px; flex-shrink: 0; }
+#play, #restart { width: var(--foot-h); height: 100%; border: 0; border-right: 1px solid var(--hair); font-size: 14px; flex-shrink: 0; }
 #clock { font: 500 17px var(--mono); min-width: 118px; white-space: nowrap; }
 .scrubwrap { position: relative; flex: 1; min-width: 140px; height: 24px; }
 #ticks { position: absolute; inset: 0; pointer-events: none; }
@@ -311,7 +311,7 @@ body.placeholder .leaflet-bottom { bottom: var(--gap); }
   aside { position: static; width: auto; padding: 8px 16px 16px; overflow: visible; order: 2; }
   /* timeline sits right under the map instead of floating over the threat card */
   footer { position: relative; order: 0; flex-shrink: 0; }
-  #play { height: 44px; align-self: center; border-right: 0; }
+  #play, #restart { height: 44px; align-self: center; border-right: 0; }
   #hours { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -720,8 +720,3 @@ details.why[open] > summary::before { content: '▾ '; }
 
 #sensmap[data-loading]::after { content: 'Loading imagery… (stand-in for the UAV camera)'; position: absolute; inset: 0; display: grid; place-items: center; font: 500 12px var(--mono); color: #8a9299; background: #0b0f12; z-index: 500; pointer-events: none; }
 #senstabs button:disabled { opacity: .5; cursor: progress; }
-
-.rundemo { font-weight: 600; border: 1px solid var(--t2) !important; }
-.rundemo.on { background: var(--t2) !important; color: #05080b !important; }
-.democap { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1200; max-width: min(720px, calc(100vw - 32px)); display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: rgba(5, 8, 11, .92); border: 1px solid var(--t2); color: #e8edf1; font: 500 14px/1.35 var(--sans); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
-.democap button { flex: none; font: 600 12px var(--mono); padding: 6px 12px; background: var(--t2); color: #05080b; border: 0; cursor: pointer; }
