@@ -15,6 +15,7 @@ Usage: python3 sim/simulate.py [scenario.json]
 """
 import glob
 import heapq
+import zlib
 import json
 import math
 import os
@@ -124,6 +125,41 @@ def route_position(route, speed_kmh, t_since_depart_s):
             return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], True
         d -= seg
     return route[-1], False
+
+
+def track_position(track, t_min):
+    """Position on a time-stamped track [[lon, lat, minutes after scenario start], ...]; clamps to the ends."""
+    if t_min <= track[0][2]:
+        return list(track[0][:2]), False
+    for a, b in zip(track, track[1:]):
+        if t_min <= b[2]:
+            f = (t_min - a[2]) / (b[2] - a[2]) if b[2] > a[2] else 1.0
+            moving = (a[0], a[1]) != (b[0], b[1])
+            return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], moving
+    return list(track[-1][:2]), False
+
+
+def keyed(seed, actor_id, em, step_idx, step_s):
+    """Did this emitter send a burst during this step? Deterministic per (seed, actor, emitter, step):
+    a burst every period_s on average, so the chance per step is step_s / period_s (capped at 1)."""
+    h = zlib.crc32(f"{seed}|{actor_id}|{em['id']}|{step_idx}".encode()) / 2 ** 32
+    return h < min(1.0, step_s / em["period_s"])
+
+
+def rf_rx_dbm(em, d_km, rp):
+    """Received level of a handheld / phone burst: log-distance path loss for an antenna near the ground
+    in forest (exponent rp["n"], assumed), plus body and foliage loss (assumed). PL0 = free space at 1 m."""
+    pl0 = 20 * math.log10(4 * math.pi * em["freq_mhz"] * 1e6 / 3e8)
+    return em["eirp_dbm"] - rp["body_loss_db"] - pl0 - 10 * rp["n"] * math.log10(max(d_km * 1000.0, 10.0))
+
+
+def rf_range_km(em, rp):
+    pl0 = 20 * math.log10(4 * math.pi * em["freq_mhz"] * 1e6 / 3e8)
+    return 10 ** ((em["eirp_dbm"] - rp["body_loss_db"] - pl0 - rp["floor_dbm"]) / (10 * rp["n"])) / 1000.0
+
+
+RF_DEFAULT = {"comment": "ASSUMED RF-activity model for handheld radios and phones carried at ground level in forest: log-distance path loss with exponent n = 3.5, 10 dB body and foliage loss, an SDR energy detector with a -117 dBm floor in a narrow channel, 4 dB shadowing. Values are assumptions for the demo, not measurements.",
+              "n": 3.5, "body_loss_db": 10.0, "floor_dbm": -117.0, "shadow_sigma_db": 4.0, "window_min": 10}
 
 
 def active(window, now, clock):
@@ -361,6 +397,8 @@ def predict(st, tau_min, tracks_xy):
             for i, (a, b) in enumerate(zip(line, line[1:])):
                 bx, by = b[0] - a[0], b[1] - a[1]
                 L2 = bx * bx + by * by
+                if L2 == 0:
+                    continue
                 f = max(0, min(1, ((xy[0] - a[0]) * bx + (xy[1] - a[1]) * by) / L2))
                 px, py = a[0] + f * bx, a[1] + f * by
                 d = math.hypot(xy[0] - px, xy[1] - py)
@@ -530,6 +568,10 @@ def run(sc, layout, mode):
     prev_jam = [False] * len(posts)
     prev_spoof = [False] * len(posts)
     prev_rf = [False] * len(posts)
+    rfp = {**RF_DEFAULT, **sc.get("rf_propagation", {})}
+    rng_rf = random.Random(sc["seed"] + 7)
+    rf_hist = []         # (time, lonlat of the RF fix, set of bands heard) for the RF fusion window
+    last_rf_ev = {}      # post id -> time of its last rf_activity event
     score = {}      # cell id -> score
     state = {}      # cell id -> NONE/WATCH/CUE/CONFIRMED/CLEARED
     locked = {}     # cell id -> locked state (CUE until T3, CONFIRMED after)
@@ -863,23 +905,30 @@ def run(sc, layout, mode):
                 sp_ = friendly_pos(lead["fr"], t - timedelta(seconds=sh["lag_s"]))
                 actors_now.append({"id": sh["id"], "lon": round(sp_[0], 5), "lat": round(sp_[1], 5), "jam": True, "spoof": False, "rf": False})
                 jam_src.append((sp_, sh["jammer_eirp_dbm"]))
+        step_idx = int((t - t0).total_seconds() // sc["step_s"])
+        t_rel = (t - t0).total_seconds() / 60
         for a in sc["actors"]:
-            pos, moving = route_position(a["route"], a["speed_kmh"], (t - clock.at(a["depart"])).total_seconds())
-            visible = t >= clock.at(a["depart"]) - timedelta(minutes=2)
+            if a.get("track"):  # time-stamped track (walk, wait, drive): visible from its first to its last point
+                pos, moving = track_position(a["track"], t_rel)
+                visible = a["track"][0][2] - 2 <= t_rel <= a["track"][-1][2] + a.get("linger_min", 0)
+            else:
+                pos, moving = route_position(a["route"], a["speed_kmh"], (t - clock.at(a["depart"])).total_seconds())
+                visible = t >= clock.at(a["depart"]) - timedelta(minutes=2) and (
+                    t <= clock.at((a.get("jammer") or {}).get("off", sc["end"])) + timedelta(minutes=5))
             j_on = active(a.get("jammer"), t, clock)
             s_on = active(a.get("spoofer"), t, clock)
-            r_on = active(a.get("rf"), t, clock)
-            if visible and (t <= clock.at(a.get("jammer", {}).get("off", sc["end"])) + timedelta(minutes=5)):
+            ems = [em for em in a.get("emitters", []) if active(em, t, clock) and keyed(sc["seed"], a["id"], em, step_idx, sc["step_s"])]
+            if visible:
                 actors_now.append({"id": a["id"], "lon": round(pos[0], 5), "lat": round(pos[1], 5),
-                                   "jam": j_on, "spoof": s_on, "rf": r_on})
+                                   "jam": j_on, "spoof": s_on, "rf": bool(ems), "kind": a.get("kind", "vehicle")})
             if j_on:
                 jam_src.append((pos, a["jammer"]["eirp_dbm"]))
             if s_on:
                 spoof_src.append((pos, a["spoofer"]))
-            if r_on:
-                rf_src.append((pos, a["rf"]))
+            for em in ems:
+                rf_src.append((pos, em, a["id"]))
 
-        readings, dets = [], []
+        readings, dets, rf_dets = [], [], []
         for k, p in enumerate(posts):
             mw = 0.0
             for pos, eirp in jam_src:
@@ -912,7 +961,15 @@ def run(sc, layout, mode):
             else:
                 osnma = "OK"
             drift = None if (lost and not spoofed) else round(drift_acc[k] + abs(rng.gauss(0, 2)), 1)
-            rf = any(dist_km(pos, p["pos"]) <= r["range_km"] for pos, r in rf_src)
+            # RF activity: the strongest burst this post heard in this step (SDR energy detector, assumed floor)
+            rf_dbm, rf_em = None, None
+            for pos, em, aid in rf_src:
+                r_ = rf_rx_dbm(em, dist_km(pos, p["pos"]), rfp) + rng_rf.gauss(0, rfp["shadow_sigma_db"])
+                if r_ >= rfp["floor_dbm"] and (rf_dbm is None or r_ > rf_dbm):
+                    rf_dbm, rf_em = r_, em
+            rf = rf_dbm is not None
+            if rf:
+                rf_dets.append((p["pos"], rf_dbm, rf_em["band"]))
             brg = sig = None
             if df and jam_src and j > pp["jam_floor_dbm"]:
                 src = max(jam_src, key=lambda js: rx_dbm(js[1], dist_km(js[0], p["pos"]), pp))[0]
@@ -925,7 +982,7 @@ def run(sc, layout, mode):
                 sig = math.hypot(df["system_error_deg"], df["beamwidth_deg"] / (2 * math.sqrt(snr)))
                 brg = (bearing_deg(p["pos"], src) + rng_df.gauss(0, sig)) % 360
                 brg, sig = round(brg, 1), round(sig, 1)
-            readings.append([ji, round(cn0, 1), 2 if spoofed else 1, osnma, drift, 1 if rf else 0, brg, sig])
+            readings.append([ji, round(cn0, 1), 2 if spoofed else 1, osnma, drift, round(rf_dbm) if rf else 0, brg, sig])
 
             base_k = baseline[k][t.hour]
             dev = max(0, ji - base_k)  # (1) alert on deviation from the learned normal for this hour
@@ -947,9 +1004,11 @@ def run(sc, layout, mode):
                    {"post": p["id"], "spoofDetState": 2, "position_drift_m": drift})
                 ev(2, "osnma_fail", t, 0.9, f"post {p['id']}", {"type": "Point", "coordinates": p["pos"]},
                    {"post": p["id"], "osnma": "FAIL", "note": "navigation message failed authentication"})
-            if rf and not prev_rf[k]:
+            if rf and (t - last_rf_ev.get(p["id"], t0 - timedelta(hours=1))) >= timedelta(minutes=5):
+                last_rf_ev[p["id"]] = t
                 ev(2, "rf_activity", t, 0.5, f"post {p['id']}", {"type": "Point", "coordinates": p["pos"]},
-                   {"post": p["id"], "band": "2.4 GHz", "label": "drone control link signature"})
+                   {"post": p["id"], "band": rf_em["band"], "label": rf_em["label"], "rx_dbm": round(rf_dbm),
+                    "note": "burst on a band that is near silent here at night (simulated)"})
             prev_jam[k], prev_spoof[k], prev_rf[k] = jam_now, spoofed, rf
             if j > pp["jam_floor_dbm"] and (base_k == 0 or dev >= 15):
                 dets.append((p["pos"], j, dev, brg, sig))
@@ -969,6 +1028,40 @@ def run(sc, layout, mode):
                 truth = min(jam_src, key=lambda js: dist_km(js[0], [loc["lon"], loc["lat"]]))[0]
                 loc["err_km"] = round(dist_km(truth, [loc["lon"], loc["lat"]]), 2)
                 loc["area_km2"] = round(math.pi * loc["a_km"] * loc["b_km"], 1)
+
+        # RF fix (no jamming fix this step): power-weighted centre of the posts that heard a burst, with a wide
+        # circle: a handheld is heard only ~1 km away, so one or two posts hear it and the fix is rough
+        rf_fix = None
+        if rf_dets and not loc:
+            # group the hearing posts into separate sources: posts further apart than twice the longest
+            # detection range cannot have heard the same emitter
+            rmax = max((rf_range_km(em, rfp) for _, em, _ in rf_src), default=1.0)
+            clusters = []
+            for d in sorted(rf_dets, key=lambda d: -d[1]):
+                cl = next((c for c in clusters if dist_km(c[0][0], d[0]) <= 2 * rmax * 1.7), None)
+                (cl.append(d) if cl else clusters.append([d]))
+            fixes = []
+            for cl in clusters:
+                w = [dbm_to_mw(d[1]) for d in cl]
+                c_ = [sum(d[0][0] * wi for d, wi in zip(cl, w)) / sum(w), sum(d[0][1] * wi for d, wi in zip(cl, w)) / sum(w)]
+                r_ = max(rf_range_km(em, rfp) for _, em, _ in rf_src) if rf_src else 1.0
+                r_ = round(max(0.6, r_ / math.sqrt(len(cl))), 2)
+                fx = {"lon": round(c_[0], 5), "lat": round(c_[1], 5), "a_km": r_, "b_km": r_, "angle_deg": 0.0,
+                      "n_posts": len(cl), "eirp_est_dbm": None, "kind": "rf", "bands": sorted({d[2] for d in cl}),
+                      "dbm": max(d[1] for d in cl)}
+                if rf_src:
+                    truth = min(rf_src, key=lambda s_: dist_km(s_[0], c_))[0]
+                    fx["err_km"] = round(dist_km(truth, c_), 2)
+                    fx["area_km2"] = round(math.pi * r_ * r_, 1)
+                fixes.append(fx)
+            for fx in fixes:
+                rf_hist.append((t, [fx["lon"], fx["lat"]], set(fx["bands"]), len(fixes)))
+            rf_fix = max(fixes, key=lambda fx: (fx["n_posts"], fx["dbm"]))
+            rf_fix.pop("dbm", None)
+            if len(fixes) > 1:
+                rf_fix["other_sources"] = [[fx["lon"], fx["lat"]] for fx in fixes if fx is not rf_fix]
+            loc = rf_fix
+        rf_hist[:] = [h for h in rf_hist if t - h[0] <= timedelta(minutes=rfp["window_min"])]
 
         # blue force tracking: match the fix against friendlies' authenticated positions and declared emitters
         bft_out = None
@@ -1022,6 +1115,27 @@ def run(sc, layout, mode):
         strong = [d for d in dets if d[2] >= 40]
         strength = max((d[2] for d in strong), default=0) / 255.0
         agree = min(1.0, 0.5 + 0.25 * len(strong)) if strong else 0.0
+        rf_info = None
+        if not strong and rf_fix:
+            # RF evidence: persistence (bursts heard near this fix in the last window_min, where the band is
+            # near silent at night) and coordination (two kinds of emitter, e.g. a radio and a phone, or two
+            # parties converging). One burst alone stays low; persistent and coordinated activity in a T1
+            # corridor reaches CUE.
+            rmax = max((rf_range_km(em, rfp) for _, em, _ in rf_src), default=1.0)
+            sep = 2 * rmax * 1.7  # further apart than one emitter can be heard from, even with +2 sigma shadowing
+            near_h = [h for h in rf_hist if dist_km(h[1], [rf_fix["lon"], rf_fix["lat"]]) <= 3 * sep]
+            mine = [h for h in near_h if dist_km(h[1], [rf_fix["lon"], rf_fix["lat"]]) <= 3.0]
+            n_b = len(mine)
+            bands = set().union(*(h[2] for h in mine)) if mine else set()
+            # two parties: the band is keyed from two places too far apart for one emitter (a conversation)
+            two_places = any(dist_km(h[1], g[1]) > sep for h in mine for g in near_h)
+            strength = min(1.0, 0.3 + 0.1 * n_b)
+            # coordination: a two-way exchange (>= 8 bursts in the window), two kinds of emitter (radio and
+            # phone), or the band keyed from two places too far apart for one emitter
+            talk = n_b >= 8
+            agree = 1.0 if (len(bands) >= 2 or two_places or talk) else 0.45
+            strong = [d for d in rf_dets]  # the posts that heard it
+            rf_info = {"bursts": n_b, "bands": sorted(bands), "window_min": rfp["window_min"], "two_places": two_places, "exchange": talk}
         for cid in list(score):
             score[cid] *= decay
         ctx_out = None
@@ -1043,7 +1157,9 @@ def run(sc, layout, mode):
                 bx, by = b_[0] - a_[0], b_[1] - a_[1]
                 vx, vy = st_prev["v"]
                 aligned = abs(bx * vx + by * vy) / (math.hypot(bx, by) * math.hypot(vx, vy) + 1e-9) > 0.7
-            if (rd <= mit.get("road_km", 0.6) or sm) and aligned and ed > mit.get("border_km", 3.0):
+            if rf_info:
+                move, move_f = ("RF activity: settlement mask only (a pickup at a road is the pattern)", 1.0)
+            elif (rd <= mit.get("road_km", 0.6) or sm) and aligned and ed > mit.get("border_km", 3.0):
                 move, move_f = f"public road, away from the {LINE_WORD}", mit.get("road_factor", 0.5)
             elif ed <= mit.get("border_km", 3.0):
                 move, move_f = f"near the {LINE_WORD}", 1.0
@@ -1074,7 +1190,7 @@ def run(sc, layout, mode):
                 if move_f < 1:
                     why.append(f"on a public road {ed:.0f} km from the {LINE_WORD} (x{move_f})")
                 ev(2, "mitigation", t, 0.6, "settlement context", {"type": "Point", "coordinates": lp},
-                   {"kind": "context", "note": f"Jammer {' and '.join(why)}: score {raw_best:.2f} -> {raw_best * ctx_f:.2f}, kept below Watch. Still logged."})
+                   {"kind": "context", "note": f"{'RF source' if rf_info else 'Jammer'} {' and '.join(why)}: score {raw_best:.2f} -> {raw_best * ctx_f:.2f}, kept below Watch. Still logged."})
             if not ctx_f < 1:
                 mit_state.pop("ctx", None)
             for c in cells:
@@ -1122,7 +1238,11 @@ def run(sc, layout, mode):
         if uav and uav["acquired"] and not uav.get("rtb"):
             ll = uav["lock_loss"]
             occluded = ll and clock.at(ll["from"]) <= t < clock.at(ll["to"])
-            truth_now = next((a for a in actors_now if a["id"] == uav["truth"]), None) or uav.get("last_truth")
+            truth_now = next((a for a in actors_now if a["id"] == uav["truth"]), None)
+            if truth_now is None:
+                ho = next((a_.get("handoff") for a_ in sc["actors"] if a_["id"] == uav["truth"]), None)
+                truth_now = next((a for a in actors_now if a["id"] == ho), None) if ho else None
+            truth_now = truth_now or uav.get("last_truth")
             sg = uav["geo_sigma_km"]
             if occluded and truth_now:
                 # canopy hides the vehicle from the passive camera; switch to LiDAR, which sees through gaps
@@ -1226,12 +1346,15 @@ def run(sc, layout, mode):
                               "payload": dr.get("payload"), "endurance_min": dr.get("endurance_min", 90),
                               "reserve_pct": dr.get("reserve_pct", 20), "endurance_note": dr.get("endurance_note")},
                     "satellite": t3["satellite"],
-                    "reason": f"GNSS jamming seen by {len(strong)} posts (max jamInd {int(strength * 255)}) inside a T1 known-corridor cell (prior {max(c['prior'] for c in new_cue):.2f}); score {maxs:.2f} >= CUE {fu['cue']}",
+                    "reason": (f"Radio and phone activity at night where the bands are near silent: {rf_info['bursts']} bursts in {rf_info['window_min']} min ({', '.join(rf_info['bands'])}), "
+                               f"heard by {len(strong)} post(s), inside a T1 known-corridor cell (prior {max(c['prior'] for c in new_cue):.2f}); score {maxs:.2f} >= CUE {fu['cue']}"
+                               if rf_info else
+                               f"GNSS jamming seen by {len(strong)} posts (max jamInd {int(strength * 255)}) inside a T1 known-corridor cell (prior {max(c['prior'] for c in new_cue):.2f}); score {maxs:.2f} >= CUE {fu['cue']}"),
                     "asset": dr["label"] if chosen == "drone" else t3["satellite"]["label"],
                     "time_to_eyes_min": round(tte),
                     "time_to_eyes_note": "from assumed base, launch time and cruise speed (not sourced)"}
             if chosen == "drone":
-                truth_actor = min((a for a in actors_now if a["jam"]), key=lambda a: dist_km([a["lon"], a["lat"]], aoi_c), default=None)
+                truth_actor = min((a for a in actors_now if a["jam"] or a["rf"]), key=lambda a: dist_km([a["lon"], a["lat"]], aoi_c), default=None)
                 ready = now_min + dr["launch_min"]
                 kmpm = dr["cruise_kmh"] / 60
                 base_xy = to_xy(dr["base"])
@@ -1257,8 +1380,18 @@ def run(sc, layout, mode):
         uav_out = naive_out = None
         if uav:
             dt = sc["step_s"] / 60
-            truth = next((a for a in actors_now if a["id"] == uav["truth"]), None) or uav.get("last_truth")
+            truth = next((a for a in actors_now if a["id"] == uav["truth"]), None)
+            if truth is None:
+                ho = next((a_.get("handoff") for a_ in sc["actors"] if a_["id"] == uav["truth"]), None)
+                nxt = next((a for a in actors_now if a["id"] == ho), None) if ho else None
+                if nxt:  # the group boarded the pickup vehicle: the UAV follows the vehicle
+                    uav["truth"], truth = nxt["id"], nxt
+            truth = truth or uav.get("last_truth")
             uav["last_truth"] = truth
+            # a restarted track (the gate split it on a far RF fix) near the pursuit is still the same incident
+            if st and st["gen"] != uav["gen"] and not uav["acquired"] and uav.get("tgt") is not None \
+                    and math.hypot(st["xy"][0] - uav["tgt"][0], st["xy"][1] - uav["tgt"][1]) <= 8.0:
+                uav["gen"] = st["gen"]
             if st and st["n"] >= 2 and st["gen"] == uav["gen"] and not uav["acquired"]:
                 ip, tau, ir, how = intercept(st, now_min, uav["xy"], uav["ready"], uav["kmpm"], tracks_xy)
                 if uav.get("tgt") and math.hypot(ip[0] - uav["tgt"][0], ip[1] - uav["tgt"][1]) > 0.5:
@@ -1395,7 +1528,10 @@ def run(sc, layout, mode):
     # --- comparison stats per actor episode (A1 main, A2 contrast)
     stats = {}
     for a in sc["actors"]:
-        on, off = clock.at(a["jammer"]["on"]), clock.at(a["jammer"]["off"])
+        win = a.get("jammer") or (a.get("emitters") or [None])[0]
+        if not win:
+            continue
+        on, off = clock.at(min(e["on"] for e in ([a["jammer"]] if a.get("jammer") else a["emitters"]))), clock.at(max(e["off"] for e in ([a["jammer"]] if a.get("jammer") else a["emitters"])))
         ls = [f["loc"] for f in frames if f["loc"] and "err_km" in f["loc"]
               and on <= datetime.fromisoformat(f["t"][:19]) < off]
         errs = sorted(l["err_km"] for l in ls)

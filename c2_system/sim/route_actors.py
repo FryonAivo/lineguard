@@ -250,11 +250,116 @@ def route_actor(fid, NET, a, t1=None):
     return full, L, profile, chosen, kinds, len(lead) > 0
 
 
+WAIT_MIN = 15        # the group waits at the road for the van (assumed)
+WALK_KMH = 4.0       # guided group on foot (assumed)
+VAN_KMH = 40.0       # pickup van on forest and minor roads (assumed)
+BOAT_KMH = 40.0
+CROSS_AT_MIN = 10    # the group reaches the border 10 min after the scenario start (21:40)
+PICKUP_MIN_KM = 1.0  # the pickup is at least this far inside the border
+
+
+def hhmm(start, minutes):
+    h, m = map(int, start.split(":"))
+    tot = h * 60 + m + int(round(minutes))
+    return f"{tot // 60 % 24:02d}:{tot % 60:02d}"
+
+
+def stamp(points, t0, kmh):
+    """[[lon, lat, minutes], ...] for points driven/walked at kmh from minute t0."""
+    out, t = [[points[0][0], points[0][1], round(t0, 2)]], t0
+    for p, q in zip(points, points[1:]):
+        t += km(p, q) / kmh * 60
+        out.append([q[0], q[1], round(t, 2)])
+    return out
+
+
+def main_event(fid, NET, sc, a, chosen, lead):
+    """Rebuild the main event as the documented pattern: a guided group on foot crosses on the channel with
+    handheld radios, a pickup van comes to the first official road; guide and driver coordinate by radio and
+    phone around the pickup; the group boards and the van drives away inland."""
+    cid, ln, _, _ = chosen
+    bl = border_lines(fid)
+    k = next((i for i, (p, q) in enumerate(zip(ln, ln[1:])) if any(crosses(p, q, b0, b1) for b0, b1 in bl)), 0)
+    inside = [0.0] * len(ln)
+    for i in range(k + 1, len(ln)):
+        inside[i] = inside[i - 1] + km(ln[i - 1], ln[i])
+    official = {n for n in NET if roadnet.official(NET, n)}
+
+    ogrid = {}
+    for m in official:
+        ogrid.setdefault((int(m[0] * 100), int(m[1] * 100)), []).append(m)
+
+    def road_near(n, r_km=1.0):  # the nearest official road node within r_km of n
+        gx, gy = int(n[0] * 100), int(n[1] * 100)
+        c = [m for i in (-1, 0, 1) for j in (-1, 0, 1) for m in ogrid.get((gx + i, gy + j), ()) if km(m, n) <= r_km]
+        return min(c, key=lambda m: km(m, n)) if c else None
+    # the pickup: the first point on the channel, at least PICKUP_MIN_KM inside, within 1 km of an official road
+    start_i = 0 if lead else k
+    w = next((i for i in range(start_i + 1, len(ln)) if (inside[i] if not lead else sum(km(p, q) for p, q in zip(ln[:i], ln[1:i + 1]))) >= PICKUP_MIN_KM and road_near(ln[i])), len(ln) - 1)
+    R = road_near(ln[w], 3.0) or ln[w]
+    # the group: from ~0.6 km outside the border (or the boat's landing) along the channel to the pickup road
+    if lead:
+        boat = stamp([tuple(p) for p in lead] + [ln[0]], 0, BOAT_KMH)
+        k0 = 0
+    else:
+        k0, back = k, 0.0
+        while k0 > 0 and back < 0.6:
+            back += km(ln[k0 - 1], ln[k0]); k0 -= 1
+        boat = None
+    walk_pts = ln[k0:w + 1] + ([R] if R != ln[w] else [])
+    out_km = sum(km(p, q) for p, q in zip(ln[k0:k + 1], ln[k0 + 1:k + 1]))
+    t_start = (boat[-1][2] if boat else CROSS_AT_MIN - out_km / WALK_KMH * 60)
+    walk = stamp(walk_pts, t_start, WALK_KMH)
+    t_arr = walk[-1][2]
+    t_pick = t_arr + WAIT_MIN  # the group waits hidden by the road until the van comes
+    walk.append([walk[-1][0], walk[-1][1], round(t_pick, 2)])
+    track = (boat[:-1] if boat else []) + walk
+    # the van: from the inland end of the old route to the pickup road and back inland (car, else smuggler)
+    home = tuple(a["route"][-1])
+    def drive(u, v):
+        for prof in ("car", "smuggler"):
+            def cost(x, y, L, kind, prof=prof):
+                c = COST[prof].get(kind, 2.0)
+                return INF if c == INF else L * c
+            d_, p_ = dijkstra(NET, cost, u, targets=[v])
+            if v in d_:
+                return path_to(p_, u, v)
+        return [u, v]
+    sub_home = home if home in NET else nearest_node(NET, home)
+    vin, vout = drive(sub_home, R), drive(R, sub_home)
+    lin = sum(km(p, q) for p, q in zip(vin, vin[1:]))
+    van = stamp(vin, t_pick - 2 - lin / VAN_KMH * 60, VAN_KMH)
+    van.append([R[0], R[1], round(t_pick, 2)])  # the group boards
+    van += stamp(vout, t_pick, VAN_KMH)[1:]
+    st0 = sc["start"]
+    radio = lambda id_, on, off, period=150: {"id": id_, "label": "UHF handheld radio, 5 W (assumed)", "band": "UHF radio", "freq_mhz": 446,
+                                              "eirp_dbm": 37, "period_s": period, "on": hhmm(st0, on), "off": hhmm(st0, off)}
+    phone = lambda id_, on, off: {"id": id_, "label": "Phone uplink, up to 0.2 W (assumed)", "band": "cell uplink", "freq_mhz": 900,
+                                  "eirp_dbm": 23, "period_s": 60, "on": hhmm(st0, on), "off": hhmm(st0, off)}
+    group = {"id": "A1", "label": "Guided group on foot (main event)", "kind": "people", "handoff": "A1V",
+             "track": [[round(x, 6), round(y, 6), t_] for x, y, t_ in track], "depart": hhmm(st0, track[0][2]),
+             "route": [[round(x, 6), round(y, 6)] for x, y, _ in track], "speed_kmh": WALK_KMH,
+             # radio checks while walking; a two-way exchange with the driver for the last 15 min; a phone call at the end
+             "emitters": [radio("guide-radio", CROSS_AT_MIN - 5, t_arr - 10), radio("guide-radio-talk", t_arr - 10, t_pick, 30),
+                          phone("guide-phone", t_arr - 5, t_pick)],
+             "route_note": f"On foot along documented illegal channel {cid} (simulated history) from {'the landing' if boat else 'just outside the border'} "
+                           f"to the first road {inside[w]:.1f} km inside; {('by boat, then ' if boat else '')}{WALK_KMH:.0f} km/h walking (assumed).",
+             "route_drawn": a.get("route_drawn"), "pickup": {"pos": [round(R[0], 6), round(R[1], 6)], "at": hhmm(st0, t_pick)}}
+    vehicle = {"id": "A1V", "label": "Pickup van (main event)", "kind": "vehicle", "linger_min": 60,
+               "track": [[round(x, 6), round(y, 6), t_] for x, y, t_ in van], "depart": hhmm(st0, van[0][2]),
+               "route": [[round(x, 6), round(y, 6)] for x, y, _ in van], "speed_kmh": VAN_KMH,
+               "emitters": [radio("driver-radio", t_arr - 10, t_pick, 30), phone("driver-phone", t_arr - 5, t_pick)],
+               "route_note": f"Drives to the pickup road, waits, then back inland ({VAN_KMH:.0f} km/h, assumed)."}
+    return group, vehicle, t_pick
+
+
 def main(fields):
     for fid in fields:
         path = os.path.join(HERE, "scenarios", f"{fid}.json")
         sc = json.load(open(path))
         NET = roadnet.build(fid)
+        if sc["actors"][0].get("source_actor"):  # rebuild from the original definition every run
+            sc["actors"] = [sc["actors"][0]["source_actor"]] + [x for x in sc["actors"][1:] if x["id"] != "A1V"]
         t1 = next((t.get("line_drawn") or t.get("line") for t in sc.get("t1_changes", []) if t.get("line")), None)
         main_channel = None
         for ai, a in enumerate(sc["actors"]):
@@ -277,7 +382,33 @@ def main(fields):
                                + "Links are short unmapped connections. (c) OpenStreetMap contributors.")
             print(f"{fid} {a['id']}: {L:.1f} km (drawn {old:.1f}), {a['speed_kmh']} km/h, {ways}"
                   + (f", channel {chosen[0]} exit {chosen[3]:.1f} km in" if chosen else "") + (", boat lead kept" if boat else ""))
+        for x in sc["actors"]:
+            if x["id"] == "A2" and x.get("emitters"):  # rebuild with the current figures
+                x["jammer"] = x.pop("jammer_drawn")
+            if x["id"] == "A2" and x.get("jammer"):
+                j = x.pop("jammer")
+                x["jammer_drawn"] = j
+                x["label"] = "Radio and phone on a forest road, low-prior area (contrast event)"
+                x["emitters"] = [{"id": "radio", "label": "UHF handheld radio, 5 W (assumed)", "band": "UHF radio", "freq_mhz": 446, "eirp_dbm": 37, "period_s": 45, "on": j["on"], "off": j["off"]},
+                                 {"id": "phone", "label": "Phone uplink, up to 0.2 W (assumed)", "band": "cell uplink", "freq_mhz": 900, "eirp_dbm": 23, "period_s": 60, "on": j["on"], "off": j["off"]}]
+        for sh in sc.get("bft", {}).get("shadows", []):
+            sh["label"] = "Vehicle with a GNSS jammer shadowing patrol F1 (escalation case, an extrapolation: not documented on this border)"
+            sh["extrapolation"] = True
         a1 = sc["actors"][0]
+        if main_channel and not a1.get("track"):
+            lead = [p for p in a1["route"] if roadnet.sea_test(fid)(p)]
+            group, van, t_pick = main_event(fid, NET, sc, a1, main_channel, lead)
+            group["source_actor"] = a1
+            rest = [x for x in sc["actors"][1:] if x["id"] != "A1V"]
+            sc["actors"] = [group, van] + rest
+            d_ = sc["t3_assets"]["drone"]
+            d_.setdefault("release_drawn", d_.get("release"))
+            d_["release"] = {"at": hhmm(sc["start"], t_pick + 30), "reason": "ground patrol on scene and the incident handed over (scripted)"}
+            if d_.get("lock_loss"):
+                d_["lock_loss"].update({"from": hhmm(sc["start"], t_pick + 12), "to": hhmm(sc["start"], t_pick + 14),
+                                        "reason": "van under tree canopy (scripted to show the fallback to LiDAR and the posts)"})
+            print(f"{fid}: group crosses {hhmm(sc['start'], CROSS_AT_MIN)}, pickup {hhmm(sc['start'], t_pick)}, release {d_['release']['at']}")
+            a1 = group
         for t in sc.get("t1_changes", []):
             if not t.get("line"):
                 continue
@@ -295,7 +426,8 @@ def main(fields):
                 runs.append(cur)
             best = max(runs, key=len) if runs else []
             if len(best) >= 2:
-                t["line"] = a1["route"][best[0]:best[-1] + 1]
+                seg = a1["route"][best[0]:best[-1] + 1]
+                t["line"] = [p for i, p in enumerate(seg) if i == 0 or p != seg[i - 1]]
         json.dump(sc, open(path, "w"), indent=2, ensure_ascii=False)
 
 
