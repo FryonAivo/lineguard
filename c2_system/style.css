@@ -767,3 +767,8 @@ body:not(.z11) .bbpost .lbl, body:not(.z11) .bbops .lbl { display: none; }
 #modal.fs #senswrap { position: fixed; inset: 0; z-index: 3000; }
 #modal.fs #sensfull { position: fixed; top: 12px; right: 12px; z-index: 3001; }
 #senswrap:fullscreen #senshud, #modal.fs #senshud { font-size: 14px; }
+
+/* scrollable without a visible scrollbar (legend, side panels, lists) */
+.legend, .legend *, aside, #cards, #feed, #alerts, #fleet, .panel { scrollbar-width: none; -ms-overflow-style: none; }
+.legend::-webkit-scrollbar, .legend *::-webkit-scrollbar, aside::-webkit-scrollbar, #cards::-webkit-scrollbar, #feed::-webkit-scrollbar, #alerts::-webkit-scrollbar, #fleet::-webkit-scrollbar, .panel::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.legend .assume summary { cursor: pointer; font-size: 10.5px; color: var(--muted, #8a9299); }

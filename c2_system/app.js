@@ -541,7 +541,7 @@
     L.DomEvent.disableClickPropagation(d);
     let open = true; try { open = localStorage.getItem('lg-legend') !== 'closed'; } catch (e) { /* storage blocked */ }
     d.innerHTML = `<details ${open ? 'open' : ''}><summary>Legend</summary><div class="grp muted">Icon colour = affiliation / state</div>
-      <div class="grp muted" style="font-size:10.5px;line-height:1.35">Assumed signal model: handheld radio / phone at ground level in forest, path loss n = 3.5, 10 dB body loss, −117 dBm detector floor (5 W radio heard ~2.4 km, phone ~0.65 km); GNSS jammer at 1575 MHz, n = 2.7 (1 W heard ~7 km). Galileo OSNMA failing is a warning sign, not proof.</div>
+      <details class="grp assume"><summary>Assumed signal model</summary><div class="muted" style="font-size:10.5px;line-height:1.35"> handheld radio / phone at ground level in forest, path loss n = 3.5, 10 dB body loss, −117 dBm detector floor (5 W radio heard ~2.4 km, phone ~0.65 km); GNSS jammer at 1575 MHz, n = 2.7 (1 W heard ~7 km). Galileo OSNMA failing is a warning sign, not proof.</div></details>
       <div class="grp"><span>${SYM.post(C.friend, POST_FILL.ok)}Post OK</span><span>${SYM.post(C.friend, POST_FILL.jam)}Jammed</span><span>${SYM.post(C.friend, POST_FILL.nolock)}No lock</span><span>${SYM.post(C.friend, POST_FILL.spoof)}Spoofed</span></div>
       <div class="grp"><span>${SYM.patrol(C.friend, 'none')}Friendly patrol</span><span>${SYM.patrol(C.muted, 'none', true)}Silent friendly</span><span>${SYM.femitter(C.friend)}Own emitter</span></div>
       <div class="grp"><span>${SYM.uav(C.friend, 'none')}UAV</span><span>${SYM.base(C.friend, 'none')}UAV base</span><span>${SYM.intercept('#fff')}Intercept</span><span>${SYM.sat(C.friend)}VHR satellite</span></div>
