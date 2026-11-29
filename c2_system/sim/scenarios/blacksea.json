@@ -6933,7 +6933,7 @@
     "friendlies": [
       {
         "id": "F1",
-        "label": "BP Patrol 1",
+        "label": "Army anti-drone team",
         "param_frac": [
           0.45,
           0.7
@@ -6947,8 +6947,9 @@
           "off": "22:43",
           "note": "counter-UAS GNSS jammer, declared ON in its reports"
         },
-        "short": "BP Patrol 1",
-        "stop_min": 4
+        "short": "Army C-UAS",
+        "stop_min": 4,
+        "note": "Jamming is reserved to the armed forces in Bulgaria: the counter-UAS jammer belongs to an army team, not the Border Police"
       },
       {
         "id": "F2",
@@ -6968,7 +6969,7 @@
     "shadows": [
       {
         "id": "A3",
-        "label": "Vehicle with a GNSS jammer shadowing patrol F1 (escalation case, an extrapolation: not documented on this border)",
+        "label": "Vehicle with a GNSS jammer shadowing the army anti-drone team (F1) (escalation case, an extrapolation: not documented on this border)",
         "follows": "F1",
         "lag_s": 35,
         "jammer_eirp_dbm": 30,
