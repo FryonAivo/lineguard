@@ -741,3 +741,8 @@ body.focus .trkmk { z-index: 900 !important; }
 body.focus .trkmk .sym svg { transform: scale(1.45); filter: drop-shadow(0 0 4px rgba(255, 77, 64, .9)); }
 body.focus .trkmk .sym .lbl { font-weight: 700; }
 .btnfocus.on { color: #000; background: var(--t2); }
+
+body.seafield .pquiet { opacity: .35; }
+body.seafield.focus .pquiet { opacity: .3; }
+.prf .sym svg { filter: drop-shadow(0 0 5px var(--t2)) drop-shadow(0 0 2px var(--t2)); }
+.prf .sym .lbl { color: var(--t2); }

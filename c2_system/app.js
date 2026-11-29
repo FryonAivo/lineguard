@@ -437,7 +437,8 @@
   const taskLayer = L.layerGroup();
 
   [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, t1RealLayer, rfLayer, rayLayer].forEach((l) => l.addTo(map));
-  if (TL.meta.site.id !== 'blacksea') postLayer.addTo(map); // sea field: the existing system is primary; the RF add-on is off by default
+  postLayer.addTo(map); // sea field: the RF add-on posts are on, dimmed beside Blue Border until they hear something
+  if (TL.meta.site.id === 'blacksea') document.body.classList.add('seafield');
   // Existing system on a sea field: Blue Border (notional post positions; fed by scenario events through a demo connector)
   const BB = TL.meta.site.id === 'blacksea' ? await load(`data/${FIELD.id}/blueborder.json`).catch(() => null) : null;  // sea field only (MOCK)
   const bbLayer = L.layerGroup();
@@ -574,7 +575,7 @@
   const d0 = (p) => p.details || {};
   // Feed lines in operator language: what, where, how sure. Raw values (dBm, jamInd, method, provenance)
   // are in the detail line, shown when an entry is clicked.
-  const km1 = (v) => (v >= 1 ? v.toFixed(1) : v.toFixed(2)).replace(/0$/, '');
+  const km1 = (v) => String(parseFloat(v >= 1 ? v.toFixed(1) : v.toFixed(2)));
   function describe(p) {
     const d = p.details || {};
     switch (p.type) {
@@ -2062,9 +2063,9 @@
       if (spoof === 2) st = 'spoof';
       const key = st + (ji >= 40 ? '+' : '');
       if (m.state !== key) { m.state = key; m.setIcon(postIcon(st, ji >= 40)); }
-      { const el = m.getElement(); if (el) el.classList.toggle('pquiet', st === 'ok' && !rf); }
+      { const el = m.getElement(); if (el) { el.classList.toggle('pquiet', st === 'ok' && !rf); el.classList.toggle('prf', !!rf); } }
       const bl = TL.posts[k].baseline ? TL.posts[k].baseline[Number(f.t.slice(11, 13))] : 0;
-      m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}${GAL ? (() => { const g = galTrack(galAt(Date.parse(f.t)).sats, cn0); return `<br><span style="color:#7dffb0">real</span> Galileo in view ${g.length}, tracking ${g.filter((x) => x.tracked).length} (orbits from the broadcast ephemeris)`; })() : ''}${LC.posts && LC.posts[TL.posts[k].id] ? `<br><span style="color:#7dffb0">real</span> land cover within 1 km: ${Object.entries(LC.posts[TL.posts[k].id]).slice(0, 3).map(([c, v]) => `${c} ${Math.round(v)}%`).join(', ')} <span class="muted">(ESA WorldCover, Sentinel-1/2)</span>` : ''}`);
+      m.setTooltipContent(`<b>${TL.posts[k].id}</b>${BB ? ' · Lineguard RF add-on' : ''} <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}${GAL ? (() => { const g = galTrack(galAt(Date.parse(f.t)).sats, cn0); return `<br><span style="color:#7dffb0">real</span> Galileo in view ${g.length}, tracking ${g.filter((x) => x.tracked).length} (orbits from the broadcast ephemeris)`; })() : ''}${LC.posts && LC.posts[TL.posts[k].id] ? `<br><span style="color:#7dffb0">real</span> land cover within 1 km: ${Object.entries(LC.posts[TL.posts[k].id]).slice(0, 3).map(([c, v]) => `${c} ${Math.round(v)}%`).join(', ')} <span class="muted">(ESA WorldCover, Sentinel-1/2)</span>` : ''}`);
       if (rf) m.rf.addTo(rfLayer);
       const tds = rows[k].children;
       tds[0].innerHTML = `${TL.posts[k].id}${DFUP.has(TL.posts[k].id) ? '<span class="flag" title="ROADMAP: steered antenna array (simulated)">DF</span>' : ''}${spoof === 2 ? '<span class="flag">SPOOF</span>' : ''}`;
