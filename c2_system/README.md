@@ -1,6 +1,6 @@
-# Lineguard C2 mock-up (Strandzha)
+# Lineguard C2 mock-up
 
-Single-page map dashboard that plays back a precomputed, seeded scenario.
+Single-page map dashboard that plays back precomputed, seeded scenarios in four fields of operations. Tiers: T1 space-based change detection (Copernicus, real), T2 ground posts (radio activity and GNSS integrity, simulated), T3 tasking of a UAV or a VHR satellite with a confirmation loop (simulated). The main story is RF-first: a guided group crosses on foot with handheld radios and is collected by a pickup van; the posts hear the radio exchange at the pickup, the T1 corridor prior lifts it to CUE, a UAV confirms.
 
 ```bash
 ./serve.sh          # from the repo root; serves on 0.0.0.0:8080
@@ -9,22 +9,28 @@ Single-page map dashboard that plays back a precomputed, seeded scenario.
 Open `http://<fedora-ip>:8080` from any machine on the LAN. Re-generate the data after editing the scenario:
 
 ```bash
-python3 c2_system/sim/simulate.py
+python3 c2_system/sim/route_actors.py   # routes on the shared road network, rebuilds the main event
+python3 c2_system/sim/simulate.py       # all four fields, ~4 min
 ```
+
+Then set the new A1 route as `hist-day0` in `data/<field>/known_paths.geojson` (tonight's route in the history layer).
 
 ## What is real and what is simulated
 
 | Layer | Status |
 | --- | --- |
 | BG–TR border line | Real (Natural Earth 10 m, public domain) |
-| T1 change (new forest track, Day −10) | **Placeholder geometry**. Replace `t1_changes` in the scenario with Sentinel-1/2 change polygons from CDSE |
-| T2 posts, readings, localisation | Simulated |
+| T1 scenario prior (the `t1_changes` track that sets the corridor prior) | **Synthetic**: the stretch of the documented channel the main event uses (the channels themselves are simulated incident history) |
+| T2 posts, readings (RF activity, jamInd, C/N0, OSNMA, drift), localisation | Simulated |
+| Road network for routes and the drawn vehicle | Real OSM ways (ODbL) plus the simulated channels and the real S2 tracks |
+| T3 tasking, UAV, fleet, confirmation | Simulated; UAV, fleet and payload figures are assumptions |
+| Steered-array DF, drone-link detection, learning loop | ROADMAP features, simulated and labelled ROADMAP on screen |
 | T3 tasking and result | Simulated; the "T3 view" is Esri basemap imagery, not a capture |
 | 3D terrain | Real: Copernicus DEM GLO-30, cut into local tiles by `sim/copdem_tiles.py` (tiles are not in git: run it once) |
 | Sentinel-1/2 passes panel | Real acquisition times over each field from the CDSE catalogue (`sim/cdse_passes.py`, no login) |
 | Galileo sky panel | Real satellite positions and broadcast health for Day 0 from the IGS broadcast ephemeris (`sim/galileo_sky.py`, no login). Per-satellite C/N0 is modelled (36 + 12·sin(el) dB-Hz minus the post's simulated jamming drop, assumed) |
 | Land cover around posts | Real: ESA WorldCover 10 m 2021, made from Sentinel-1/2 (`sim/landcover.py`) |
-| T1 change detection (Sentinel-2) | Real, all four fields (Podlasie: early summer 2025 to 2026, cloudier scenes): forest loss Aug 2025 to Aug 2026 from Sentinel-2 L2A NDVI difference (`sim/t1_ndvi.py`, public AWS archive, 20 m, must persist in two after-scenes). Not ground-truthed. The scenario's T1 track is still the placeholder. The archive starts in 2017, so the 2014-2017 fence cannot be validated from it |
+| T1 change detection (Sentinel-2) | Real, all four fields (Podlasie: early summer 2025 to 2026, cloudier scenes): forest loss Aug 2025 to Aug 2026 from Sentinel-2 L2A NDVI difference (`sim/t1_ndvi.py`, public AWS archive, 20 m, must persist in two after-scenes). Not ground-truthed. The scenario prior track is synthetic (row above). The archive starts in 2017, so the 2014-2017 fence cannot be validated from it |
 
 ## Fields of operations
 
@@ -37,27 +43,34 @@ Each field has its own network and scenario (`sim/scenarios/<id>.json`, real lin
 | evros | GR–TR border | west | Orestiada |
 | podlasie | PL–BY border | west | Sokółka |
 
-Every site uses the same scenario pattern (simulated): T1 placeholder track behind the line, a jammer vehicle (a boat that lands, on the coast) crossing onto that track at night, a single-post false positive, and a contrast jammer in a low-prior area that only reaches Watch.
+| Field | Posts | First CUE | CONFIRMED | Depth |
+| --- | --- | --- | --- | --- |
+| strandzha | 52 | 22:32 | 23:01 | deep (the land RF add-on story) |
+| blacksea | 22 | 22:09 | 22:25 | sea scenario (Blue Border integration, see P0.2) |
+| evros | 34 | 21:50 | 22:06 | config preset |
+| podlasie | 57 | 22:08 | 22:34 | config preset |
+
+Every site uses the same scenario pattern (simulated): a group crosses on a documented channel with radios (on the coast: a boat lands first), a pickup van, a single-post jamming false positive, the same RF activity in a low-prior area that only reaches Watch (contrast), a jammer shadowing a patrol (escalation, extrapolation), and a drone-link detection (roadmap).
 
 ## Sensor configuration (fixed)
 
-Two lines of posts: one ~1.5 km from the border, a second 5 km in, shifted half a spacing (zigzag), 32 posts. Every post has a directional L1/E1 antenna on a servo that sweeps 360° in ~4 s; the bearing to the strongest interferer is fused with the received-power readings. Bearing error 1σ = hypot(3°, 30° / (2·√SNR)) (assumed).
+Two lines of posts: one ~1.5 km from the border, a second 5 km in, shifted half a spacing (zigzag), 22–57 posts depending on the field. Every post has an SDR radio-activity receiver (see the main scenario below) next to its GNSS receiver. Every post has a directional L1/E1 antenna on a servo that sweeps 360° in ~4 s; the bearing to the strongest interferer is fused with the received-power readings. Bearing error 1σ = hypot(3°, 30° / (2·√SNR)) (assumed).
 
-## Model (all in `sim/scenario_strandzha.json`)
+## GNSS model (escalation case; parameters in `sim/scenarios/<field>.json`)
 
 - Path loss: `PL(d) = 36.4 + 10·2.7·log10(d/1 m)` dB at E1/L1, shadowing σ = 3 dB. Exponent and jammer EIRP (1 W) are assumptions.
 - C/N0 under jamming: `1/(1/CN0 + J/(C·Q·Rc))`, Q = 1.5, Rc = 1.023 Mcps, C = −128 dBm. Lock lost below 28 dB-Hz → OSNMA `NO_DATA`.
 - jamInd: linear map of interference power, −110 dBm → 0, −80 dBm → 255.
 - Spoofing: post is captured when spoofer power > C + 3 dB → OSNMA `FAIL`, position drift grows.
 - Localisation: RSSI least-squares grid search with unknown EIRP, non-detecting posts as constraints, 2σ ellipse. Rough.
-- Fusion: `score = strength × agreement × (0.3 + 0.7 × prior)`; WATCH ≥ 0.2, CUE ≥ 0.5; 15 min half-life. CUE creates one T3 tasking; the result (CONFIRMED) adds +0.1 to the cell prior.
+- Fusion: `score = strength × agreement × (0.3 + 0.7 × prior)` (for RF: strength = persistence, agreement = coordination, see below); WATCH ≥ 0.2, CUE ≥ 0.5; 15 min half-life. CUE creates one T3 tasking; the result (CONFIRMED) adds +0.1 to the cell prior.
 - T3 time-to-eyes is computed from the assumed UAV base, launch time and cruise speed (about 18 min here).
 
 ## T3 (simulated)
 
 At CUE the tasking card picks the asset: at night or for a moving target a UAV, in daylight with no urgency a VHR satellite. The UAV flies from an assumed base (Malko Tarnovo, 5 min launch, 90 km/h cruise, all assumptions) with a countdown, orbits on arrival with a ~300 m camera footprint, and turns green on CONFIRMED. "Show satellite option" plays a satellite pass and drops a high-res tile over the Sentinel-2 10 m view. "Open T3 view" is a before/after slider: Sentinel-2 cloudless 2021 (EOX, real Copernicus mosaic) vs Esri World Imagery. The high-res imagery and the card thumbnail are example stand-ins, not captures of this event.
 
-UAV status in the T3 card: a black-and-white hologram of an assumed quadcopter airframe ("LG-UAV", not a real product) and live stats from the simulator: status, control mode (always AUTO here: autopilot, onboard auto-track, return-to-base; manual takeover possible), battery, speed, altitude, flight time, distances, sensor and navigation. Battery assumes 90 min endurance with linear drain and a 20 % reserve that forces return to base. At 22:45 the incident is handed to a ground patrol (scripted), the UAV is released and flies back to base on autopilot, then lands.
+UAV status in the T3 card: a black-and-white hologram of an assumed quadcopter airframe ("LG-UAV", not a real product) and live stats from the simulator: status, control mode (always AUTO here: autopilot, onboard auto-track, return-to-base; manual takeover possible), battery, speed, altitude, flight time, distances, sensor and navigation. Battery assumes 90 min endurance with linear drain and a 20 % reserve that forces return to base. 30 min after the pickup the incident is handed to a ground patrol (scripted), the UAV is released and flies back to base on autopilot, then lands.
 
 Fleet view (header button "Fleet", or click a base on the map): every drone base in the field with its drones, a hologram of each airframe, status (ready, charging, in flight, returning, maintenance), battery with time to full charge, range, endurance, cruise speed and sensors. The bases, airframes, figures and starting states are a notional fleet defined in `data/fleet.json` (assumptions, not a real inventory). Only the tasked UAV's state comes from the simulator; after landing it charges at the assumed rate.
 
@@ -84,10 +97,28 @@ Fleet view (header button "Fleet", or click a base on the map): every drone base
 
 Friendly patrols (F1 Border Police, F2 Frontex) send signed, encrypted position reports with Galileo OSNMA-authenticated positions and the state of their own emitters. The fusion ignores only a friendly's own declared emitter: at 22:40 F1 switches on its counter-UAS jammer, the posts hear it, the fix matches F1 and that one alert is suppressed. Nothing else near a friendly is ignored: at 23:24 a vehicle with a jammer shadows F1 ~300 m behind; F1 declares no emitter and its own GNSS gets jammed, so the jammer is flagged as hostile next to F1 and the crew is alerted. F2 stops reporting at 23:03 and is flagged silent after 3 min. This avoids a beacon that blinds sensors around patrols, which a smuggler could exploit by driving behind one.
 
-## Scenario beats
+## Scenario beats (Strandzha, simulated)
 
-1. Day −10: T1 change, new track 4.5 km north of the border east of Malko Tarnovo → corridor cells get prior 0.85.
-2. Day 0 21:40: vehicle departs from the Turkish side along that track; drone link 21:41, jammer on 21:47, spoofer 21:57–22:01.
-3. Posts P12/P13 light up, localisation tightens, corridor cells hit CUE at 21:56 → T3 tasking → CONFIRMED 22:14.
-4. 22:50: single-post false positive at P05 → no escalation.
-5. 23:00: same jammer type on a car in the west (low-prior area) → WATCH only. That is why T1 matters.
+1. Day −10: T1 change: the documented channel's stretch behind the border gets corridor prior 0.85.
+2. 21:40: the guided group crosses on foot with UHF radios; posts P22/R22 hear faint bursts → WATCH.
+3. ~22:22: the group waits at the first road; radio exchange with the pickup van's driver (bursts every 30 s), phones at the end → coordination + prior → CUE 22:32 → UAV tasked.
+4. 22:55: the group boards the van; the UAV finds the van, operator CONFIRMED 23:01 (learning-loop label logged).
+5. 22:40: friendly patrol F1's declared counter-UAS jammer → suppressed. 22:50: single-post jamming false positive at P05 → no escalation.
+6. 23:00: the same radio and phone activity on a road in a low-prior area → WATCH only. That is why T1 matters.
+7. 23:24: a vehicle with a GNSS jammer shadows F1 → flagged hostile (escalation, an extrapolation).
+8. 23:35: a small drone's control link heard by the posts (roadmap, simulated).
+
+## Demo script (90 seconds)
+
+1. Open `http://<host>:8080/?field=strandzha`. The map opens live, six minutes before the cue, playing at 1×.
+2. Set speed to 30× (bottom right). Point at the posts that light up with radio bursts and the cell on WATCH: "radio where nobody should be, inside a corridor Sentinel-2 flagged".
+3. CUE (22:32): the tasking card picks the UAV and shows time to eyes. Upgraded DF posts (badge "DF") cross their bearings into a tight fix.
+4. CONFIRMED (23:01): the UAV's thermal view finds the van; the threat line says "Crossing confirmed"; the feed logs a learning label.
+5. Press "Contrast event": the same signal off-corridor stays on WATCH.
+
+## Known limitations
+
+- No real sensor integration yet: T2 posts, the threat actors, the UAV, the fleet and the channels are simulated; connectors are not live.
+- RF ranges, emitter powers, UAV and fleet figures are assumptions that need field measurement.
+- RF fixes from plain posts are rough (often more than 1 km); precision comes from the (roadmap) steered arrays and the UAV.
+- TODO (unverified, from research notes): radio/phone use at the pickup; public sources for GNSS interference around the Black Sea.
