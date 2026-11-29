@@ -556,30 +556,53 @@
   const events = TL.events.map((e) => ({ ...e, ms: Date.parse(e.properties.time) }));
 
   const d0 = (p) => p.details || {};
+  // Feed lines in operator language: what, where, how sure. Raw values (dBm, jamInd, method, provenance)
+  // are in the detail line, shown when an entry is clicked.
+  const km1 = (v) => (v >= 1 ? v.toFixed(1) : v.toFixed(2)).replace(/0$/, '');
   function describe(p) {
     const d = p.details || {};
     switch (p.type) {
-      case 'change': return d.placeholder ? `Scenario prior (synthetic): ${d.label}` : `Real Sentinel-2 change: ${d.label}`;
-      case 'jamming': return `${d.post} jammed, jamInd ${d.jamInd}`;
-      case 'spoofing': return `${d.post} spoofed, drift ${d.position_drift_m ?? '?'} m`;
-      case 'osnma_fail': return `${d.post} OSNMA authentication failed`;
-      case 'rf_activity': return `${d.post} hears ${d.band || d.label}${d.rx_dbm != null ? `, ${d.rx_dbm} dBm` : ''}`;
-      case 'localisation': return d.kind === 'bb' ? `${d.method || 'Blue Border radar'} fix, ±${d.a_km} km` : d.kind === 'rf' ? `RF fix from ${d.n_posts} post${d.n_posts > 1 ? 's' : ''} (${d.method || 'rough'}), ±${d.a_km} km` : `Rough fix from ${d.n_posts} posts, ${d.a_km} × ${d.b_km} km`;
-      case 'bb_radar': return d.label;
-      case 'bb_ais_gap': return d.label;
-      case 'bb_eoir': return d.label;
+      case 'change': return d.placeholder ? `Scenario prior (synthetic): ${d.label}` : `Satellite change: ${d.label}`;
+      case 'jamming': return `GNSS jamming at ${d.post}`;
+      case 'spoofing': return `GNSS spoofing at ${d.post}`;
+      case 'osnma_fail': return `Galileo authentication failed at ${d.post}`;
+      case 'rf_activity': return `Radio burst, ${d.post}${d.band ? ` (${/phone|cell/i.test(d.band) ? 'phone' : /drone/i.test(d.band) ? 'drone link' : 'handheld radio'})` : ''}`;
+      case 'localisation':
+        if (d.kind === 'bb') return `Radar fix (${(d.method || '').replace(/^Blue Border radar \((BB\d+) (.*)\)$/, 'Blue Border $2')}), ±${km1(d.a_km)} km`;
+        if (d.kind === 'rf') return /crossed/.test(d.method || '') ? `Two-post fix, ±${km1(d.a_km)} km` : /one array/.test(d.method || '') ? `Single-post bearing, ±${km1(d.a_km)} km` : `Rough radio fix, ${d.n_posts} post${d.n_posts > 1 ? 's' : ''}, ±${km1(d.a_km)} km`;
+        if (d.kind === 'uas') return `Drone link fix, ${d.n_posts} post${d.n_posts > 1 ? 's' : ''}, ±${km1(d.a_km)} km`;
+        return `Jammer fix, ${d.n_posts} post${d.n_posts > 1 ? 's' : ''}, ±${km1(Math.max(d.a_km, d.b_km))} km`;
+      case 'bb_radar': return `Radar: small craft${d.speed_kt ? `, ${Math.round(d.speed_kt)} kt` : ''}, no AIS`;
+      case 'bb_ais_gap': return `No AIS identity for ${d.minutes} min`;
+      case 'bb_eoir': return `Camera ${d.post_name || d.post}: boat with people aboard`;
       case 'bb_landing': return d.label;
-      case 'bb_fusion': return d.label;
+      case 'bb_fusion': return 'CUE: radar, AIS gap and camera agree inside a known corridor';
+      case 'bb_task': return d.label.replace('; UAV to verify', ', UAV to verify');
       case 'patrol': return d.label;
-      case 'bb_task': return d.label;
-      case 'uas': return `ROADMAP · drone link heard: ${d.band} (${d.n_posts} post${d.n_posts > 1 ? 's' : ''})`;
-      case 'learning': return `Learning loop: ${d.label} logged as a training label; ${d.applied}`;
-      case 'tasking': return `Cue: tasking ${d.asset}`;
-      case 'confirmation': return `T3 ${d.result.toLowerCase()}: ${d.finding}`;
-      case 'bft': return `Blue force: ${d.note}`;
-      case 'mitigation': return `Filter: ${d.note}`;
+      case 'uas': return `Drone control link heard, ${d.n_posts} post${d.n_posts > 1 ? 's' : ''}`;
+      case 'learning': return `Result logged for learning (${d.label.toLowerCase()})`;
+      case 'tasking': return `UAV tasked, ETA ${d.time_to_eyes_min} min`;
+      case 'confirmation': return d.result === 'AUTO-TRACK' ? 'UAV has the target, auto-tracking' : d.result === 'CONFIRMED' ? 'Operator confirmed the target' : d.result === 'RELEASED' ? 'UAV released, returning to base' : `T3 ${d.result.toLowerCase()}`;
+      case 'bft': return d.kind === 'friendly_emitter' ? `Own jammer of ${d.label || d.friendly}: suppressed` : d.kind === 'friendly_silent' ? `${d.label || d.friendly} silent` : `Unknown jammer next to ${d.label || d.friendly}`;
+      case 'mitigation': return d.kind === 'baseline' ? `Normal for this hour at ${d.post}: no alert` : 'Filtered by settlement context: no alert';
       default: return p.type;
     }
+  }
+  function describeDetail(p) {
+    const d = p.details || {};
+    const prov = p.simulated === false ? 'real data' : 'simulated';
+    const bits = {
+      jamming: `jamInd ${d.jamInd}/255, C/N0 ${d.cn0} dB-Hz, OSNMA ${d.osnma}`,
+      rf_activity: `${d.band}, ${d.rx_dbm} dBm. ${d.label || ''}`,
+      localisation: `${d.method || 'RSSI least squares'}${d.bands ? `; ${d.bands.join(', ')}` : ''}${d.eirp_est_dbm != null ? `; est. EIRP ${d.eirp_est_dbm} dBm` : ''}`,
+      bb_radar: `${d.post} ${d.post_name || ''}, range ${d.range_km} km. ${d.note || ''}`,
+      uas: `${d.band}. ${d.note || ''}`,
+      learning: `${d.applied}. ROADMAP: ${d.roadmap} ${d.note || ''}`,
+      tasking: d.reason,
+      confirmation: d.finding,
+      bft: d.note, mitigation: d.note, change: `${p.source}`,
+    }[p.type];
+    return `${bits ? `${bits} · ` : ''}${p.source || ''} · ${prov}`;
   }
 
   function geomCenter(g) {
@@ -590,6 +613,7 @@
   }
 
   let shownEvents = -1;
+  const openIds = new Set();  // feed entries the operator expanded
   function renderFeed(nowMs, flash) {
     const visible = events.filter((e) => e.ms <= nowMs);
     if (visible.length === shownEvents) return;
@@ -600,10 +624,12 @@
       const p = e.properties;
       const day = p.tier === 1 ? p.time.slice(5, 10) : p.time.slice(11, 16);
       const key = p.type === 'tasking' || p.type === 'confirmation' || (p.type === 'bft' && d0(p).kind !== 'friendly_emitter') ? ' key' : '';
-      return `<li class="tier${p.tier}${key}${flash && i < added ? ' new' : ''}" data-id="${p.id}" title="T${p.tier}, ${p.simulated ? 'simulated' : 'real'}"><span class="t">${day}</span><span>${describe(p)}</span></li>`;
+      return `<li class="tier${p.tier}${key}${flash && i < added ? ' new' : ''}${openIds.has(p.id) ? ' open' : ''}" data-id="${p.id}" title="Click for details"><span class="t">${day}</span><span>${describe(p)}<small class="fdet">${describeDetail(p)}</small></span></li>`;
     }).join('');
     feed.querySelectorAll('li').forEach((li) => li.addEventListener('click', () => {
       const e = events.find((x) => x.properties.id === li.dataset.id);
+      if (openIds.has(li.dataset.id)) openIds.delete(li.dataset.id); else openIds.add(li.dataset.id);
+      li.classList.toggle('open');
       map.setView(geomCenter(e.geometry), 12);
     }));
   }
@@ -640,7 +666,7 @@
       } else if (p.type === 'bb_landing') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'landing', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: d.label, note: 'Target phase: boat → beach → on foot' });
       } else if (p.type === 'uas') {
-        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'uas', ms: e.ms, last: e.ms, at, sev: 'medium', status: 'active', posts: [], title: 'ROADMAP: drone control link detected', note: d.note || '' });
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'uas', ms: e.ms, last: e.ms, at, sev: 'medium', status: 'active', posts: [], title: 'Drone control link detected', note: `ROADMAP feature (simulated). ${d.note || ''}` });
       } else if (p.type === 'spoofing' || p.type === 'osnma_fail') {
         const open = ALERTS.find((x) => x.kind === 'spoof' && e.ms - x.last <= 3 * 60e3 && kmBetween(x.at, at) <= 10);
         if (open) { open.last = e.ms; if (!open.posts.includes(d.post)) open.posts.push(d.post); continue; }

@@ -729,3 +729,7 @@ details.why[open] > summary::before { content: '▾ '; }
 .conntab td.cst { font: 600 10px var(--mono); color: var(--t2); }
 
 .card p.tti { margin: 4px 0; font-size: 12px; }
+
+#feed small.fdet { display: none; margin-top: 2px; color: var(--muted, #8a9299); font: 400 10.5px/1.35 var(--mono); }
+#feed li.open small.fdet { display: block; }
+#feed li { cursor: pointer; }
