@@ -2163,7 +2163,8 @@
       if (u && u.landed) return '<b>Cleared.</b> Incident handed to ground units; UAV back at base.';
       if (u && u.rtb) return '<b>Cleared.</b> Incident handed to ground units; UAV returning to base.';
       if (u && u.acquired && !u.lock) return '<b>Lock lost.</b> UAV reacquiring; posts keep the track meanwhile.';
-      return `<b>Crossing confirmed.</b> UAV tracking${f.track && f.track.speed_kmh > 8 ? ` the target at ${Math.round(f.track.speed_kmh)} km/h` : ' the target (stopped)'}. Send ground patrol to intercept.`;
+      const pt = f.patrol ? (f.patrol.stage === 'en route' ? ` Patrol en route, ETA ~${f.patrol.eta_min} min.` : ` Patrol ${f.patrol.stage}.`) : ' Send ground patrol to intercept.';
+      return `<b>Crossing confirmed.</b> UAV tracking${f.track && f.track.speed_kmh > 8 ? ` the target at ${Math.round(f.track.speed_kmh)} km/h` : ' the target (stopped)'}.${pt}`;
     }
     if (top === 'CUE' || u) {
       if (u && u.phase === 'launching' && sea) return `<b>Dark small craft on Blue Border radar.</b> Patrol tasked; UAV launching from ${d ? d.drone.base_name.replace(/ \(.*\)$/, '') : 'base'} to verify.`;

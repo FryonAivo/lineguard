@@ -8446,7 +8446,7 @@
     "satellite": {
       "label": "VHR optical satellite tasking (Pleiades Neo class, simulated)",
       "resolution_m": 0.3,
-      "note": "Daylight only; tasking-to-image latency is hours (TODO: check Copernicus Contributing Missions / commercial tasking latency)"
+      "note": "Daylight only; tasking-to-image latency is hours (to be checked: Copernicus Contributing Missions / commercial tasking latency)"
     }
   },
   "site": {

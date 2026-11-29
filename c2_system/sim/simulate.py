@@ -749,7 +749,7 @@ def run(sc, layout, mode):
 
     def net_route(a_xy, b_xy):
         """Shortest way on the network from a to b (km frame); None if either is off the network."""
-        la, lb = net_locate(a_xy, 2.0), net_locate(b_xy, 2.0)
+        la, lb = net_locate(a_xy, 2.0), net_locate(b_xy, 2.0) or net_locate(b_xy, 15.0)  # a target at sea: the nearest shore road
         if not la or not lb:
             return None
         (pa, (ua, va)), (pb, (ub, vb)) = la, lb
@@ -1461,7 +1461,7 @@ def run(sc, layout, mode):
                     if bb.get("was_sea") and not bb["landed"]:
                         bb["landed"] = t
                         lp_ = to_ll(sxy or dxy)
-                        nm = min(setts, key=lambda s_: dist_km([s_["lon"], s_["lat"]], lp_), default=None)
+                        nm = min(ctx["settlements"], key=lambda s_: dist_km([s_["lon"], s_["lat"]], lp_), default=None)
                         place = f"near {nm['name']}" if nm and dist_km([nm['lon'], nm['lat']], lp_) <= 8 else "on the coast"
                         bb["place"] = place
                         ev(2, "bb_landing", t, 0.8, "fusion", {"type": "Point", "coordinates": [round(v, 5) for v in lp_]},
@@ -1523,7 +1523,7 @@ def run(sc, layout, mode):
                     "asset": dr["label"] if chosen == "drone" else t3["satellite"]["label"],
                     **({"reason": f"Lineguard fusion of the Blue Border chain ({' + '.join(bb.get('chain', []))}){' + RF' if rf_dets else ''} at the coast inside a T1 known-corridor cell (prior {max(c['prior'] for c in new_cue):.2f}); score {maxs:.2f} >= CUE {fu['cue']}",
                         "responders": [{**r_, "eta_min": round(dist_km(r_["base"], aoi_c) / r_["kmh"] * 60 * (1.3 if r_["kind"] == "car" else 1.0))} for r_ in bbc["responders"]],
-                        "responder_note": "primary responder from the existing Blue Border / Border Police assets; the UAV verifies. ETAs from assumed bases and speeds (road distance ~1.3x straight line)"}
+                        "responder_note": "Tasked at the CUE, while the boat is still at sea: the early radar + camera + AIS-gap cue is what buys a patrol the time to reach the beach. Primary responder from the existing Blue Border / Border Police assets (MOCK); the UAV verifies. ETAs from assumed bases and speeds (road distance ~1.3x straight line)"}
                        if bbc and bb.get("chain") else {}),
                     "time_to_eyes_min": round(tte),
                     "time_to_eyes_note": "from assumed base, launch time and cruise speed (not sourced)"}
@@ -1557,6 +1557,11 @@ def run(sc, layout, mode):
                 pr_ = min(card["responders"], key=lambda r_: r_["eta_min"])
                 ev(3, "bb_task", t, 0.9, "Blue Border (mock)", {"type": "Point", "coordinates": pr_["base"]},
                    {"label": f"Tasking: {pr_['label'].replace(' (MOCK)', '').replace(', MOCK', '')}, ETA {pr_['eta_min']} min; UAV to verify", "responder": pr_["id"]})
+                # at sea the primary responder goes at the CUE, not after confirmation: the early cue is what gives it time
+                patrol = {"resp": pr_, "xy": to_xy(pr_["base"]), "path": [], "replan": None, "dispatched": t, "on_scene": None,
+                          "handover": None, "kmpm": pr_["kmh"] / 60, "task": card["id"]}
+                ev(3, "patrol", t, 0.9, "tasking (simulated)", {"type": "Point", "coordinates": pr_["base"]},
+                   {"stage": "dispatched", "label": f"{pr_['label'].replace(' (MOCK)', '').replace(', MOCK', '')} dispatched at the CUE", "responder": pr_["id"]})
             ev(3, "tasking", t, round(maxs, 2), "fusion", {"type": "Polygon", "coordinates": [card["aoi"]]}, card)
 
         uav_out = naive_out = None
@@ -1647,15 +1652,16 @@ def run(sc, layout, mode):
                    {"task": tk["card"]["id"], "result": "CONFIRMED",
                     "finding": (bbc or {}).get("copy", {}).get("confirmed", "Operator confirmed from the auto-tracked feed: group and pickup vehicle (SIMULATED result)"),
                     "retargets": retargets, "prior_feedback": "+0.1 on confirmed cells"})
-                # interception: the primary responder (sea field) or a ground patrol from the UAV's base town
-                resp = min(tk["card"]["responders"], key=lambda r_: r_["eta_min"]) if tk["card"].get("responders") else \
+                # interception (land): a ground patrol from the UAV's base town; at sea it already left at the CUE
+                resp = None if patrol else min(tk["card"]["responders"], key=lambda r_: r_["eta_min"]) if tk["card"].get("responders") else \
                     {"id": "ground-patrol", "label": f"Border Police ground patrol ({tk['card']['drone']['base_name'].replace(' (assumed base)', '')})",
                      "kind": "car", "base": tk["card"]["drone"]["base"], "kmh": 60, "note": "base and road speed ASSUMED"}
-                patrol = {"resp": resp, "xy": to_xy(resp["base"]), "path": [], "replan": None, "dispatched": t, "on_scene": None,
-                          "handover": None, "kmpm": resp["kmh"] / 60, "task": tk["card"]["id"]}
+                if resp:
+                    patrol = {"resp": resp, "xy": to_xy(resp["base"]), "path": [], "replan": None, "dispatched": t, "on_scene": None,
+                              "handover": None, "kmpm": resp["kmh"] / 60, "task": tk["card"]["id"]}
+                    ev(3, "patrol", t, 0.9, "tasking (simulated)", {"type": "Point", "coordinates": resp["base"]},
+                       {"stage": "dispatched", "label": f"{resp['label'].replace(' (MOCK)', '').replace(', MOCK', '')} dispatched to intercept", "responder": resp["id"]})
                 uav["release"] = None  # the UAV stays on the target until the patrol has handed over
-                ev(3, "patrol", t, 0.9, "tasking (simulated)", {"type": "Point", "coordinates": resp["base"]},
-                   {"stage": "dispatched", "label": f"{resp['label'].replace(' (MOCK)', '').replace(', MOCK', '')} dispatched to intercept", "responder": resp["id"]})
                 ev(3, "learning", t, 1.0, "learning loop (simulated)", {"type": "Point", "coordinates": to_ll(uav["xy"])},
                    {"label": "CONFIRMED", "task": tk["card"]["id"], "cells": tk["cells"],
                     "evidence": tk["card"].get("reason", ""),
@@ -1729,7 +1735,7 @@ def run(sc, layout, mode):
             if patrol["on_scene"] and not patrol["handover"] and t - patrol["on_scene"] >= timedelta(minutes=2):
                 patrol["handover"] = t
                 ev(3, "patrol", t, 1.0, "tasking (simulated)", {"type": "Point", "coordinates": [round(v, 5) for v in to_ll(patrol["xy"])]},
-                   {"stage": "handover", "label": "Handover: the patrol has the group and the vehicle; UAV released"})
+                   {"stage": "handover", "label": "Handover: the patrol has the target; UAV released"})
                 if uav and not uav.get("rtb"):
                     uav["release"] = {"at": t.strftime("%H:%M"), "reason": "ground patrol on scene, incident handed over"}
             rem = sum(math.dist(p_, q_) for p_, q_ in zip([patrol["xy"]] + patrol["path"], patrol["path"])) if not patrol["on_scene"] else 0
@@ -1792,8 +1798,8 @@ def run(sc, layout, mode):
                                   "eoir_km": bbc["eoir_km"], "eoir_note": bbc["eoir_note"], "posts": bb_posts,
                                   "ops_centres": bbc["ops_centres"], "responders": bbc["responders"],
                                   "connector": {"name": "Blue Border", "status": "demo connector, not a live integration",
-                                                "feeds": [["Radar tracks", "ASTERIX / NMEA or the system's export (TODO: confirm)"], ["AIS", "NMEA 0183 / 2000"],
-                                                          ["EO/IR cameras", "ONVIF / RTSP"], ["Boat AVL / GPS", "NMEA"], ["Ops-centre link and EUROSUR export", "TODO: confirm"]]}})
+                                                "feeds": [["Radar tracks", "ASTERIX / NMEA or the system's export (mock)"], ["AIS", "NMEA 0183 / 2000"],
+                                                          ["EO/IR cameras", "ONVIF / RTSP"], ["Boat AVL / GPS", "NMEA"], ["Ops-centre link and EUROSUR export", "mock"]]}})
     dump("posts.geojson", {"type": "FeatureCollection", "features": [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": p["pos"]},
          "properties": {"id": p["id"], "tier": 2, "type": "post", "simulated": True,

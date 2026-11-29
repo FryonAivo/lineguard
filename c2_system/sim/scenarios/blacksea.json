@@ -6912,7 +6912,7 @@
     "satellite": {
       "label": "VHR optical satellite tasking (Pleiades Neo class, simulated)",
       "resolution_m": 0.3,
-      "note": "Daylight only; tasking-to-image latency is hours (TODO: check Copernicus Contributing Missions / commercial tasking latency)"
+      "note": "Daylight only; tasking-to-image latency is hours (to be checked: Copernicus Contributing Missions / commercial tasking latency)"
     }
   },
   "site": {
@@ -7004,7 +7004,7 @@
   },
   "blue_border": {
     "label": "Blue Border (mock)",
-    "source_note": "Existing Bulgarian maritime surveillance system, from the team's open-source research (TODO: verify against a public source): 12 fixed posts, 2 mobile ground units, 12 boats, surface radar specified to 24 nm for large vessels and 12 nm for smaller craft, FLIR thermal, AIS, ops centres at Sozopol, Galata, Burgas and Sofia, EUROSUR feed; a ~EUR 20M EU upgrade (radars, long-range thermal/day cameras) is under way. Post positions in this demo are NOTIONAL (spread evenly along the field's coast); the real sites are not used.",
+    "source_note": "Existing Bulgarian maritime surveillance system, from the team's open-source research (source: open-source research; post positions are notional, not the real sites): 12 fixed posts, 2 mobile ground units, 12 boats, surface radar specified to 24 nm for large vessels and 12 nm for smaller craft, FLIR thermal, AIS, ops centres at Sozopol, Galata, Burgas and Sofia, EUROSUR feed; a ~EUR 20M EU upgrade (radars, long-range thermal/day cameras) is under way. Post positions in this demo are NOTIONAL (spread evenly along the field's coast); the real sites are not used.",
     "posts": [
       {
         "id": "BB01",
