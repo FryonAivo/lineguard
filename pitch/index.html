@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LineGuard pitch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&family=IBM+Plex+Mono:wght@400;500;700&family=Chakra+Petch:wght@700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --void: #000; --glass: rgba(16,18,20,.84); --hair: rgba(255,255,255,.10); --hair-strong: rgba(255,255,255,.22);
+  --ink: #f2f3f4; --muted: #9aa0a6; --faint: #868c92;
+  --friend: #80e0ff; --hostile: #ff6b5e; --unknown: #ffe066; --neutral: #a8f0b4; --t1: #7b8cff;
+  --sans: Archivo, "Helvetica Neue", Arial, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --display: "Chakra Petch", Archivo, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--void); color: var(--ink); font-family: var(--sans); height: 100%; overflow: hidden; }
+.deck { position: relative; width: 100vw; height: 100vh; }
+.slide {
+  position: absolute; inset: 0; margin: auto; width: min(100vw, 177.78vh); height: min(56.25vw, 100vh);
+  padding: 5.5% 6.5%; display: none; flex-direction: column; overflow: hidden; font-size: min(1.6vw, 2.84vh);
+  background: radial-gradient(ellipse at 70% 20%, #121518 0%, #000 70%);
+}
+.slide.on { display: flex; }
+.slide .bg { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: .28; filter: grayscale(.3); }
+.slide .bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #000 20%, rgba(0,0,0,.4)); }
+.slide > *:not(.bg) { position: relative; }
+.slide > .foot { position: absolute; }
+.kicker { font-family: var(--mono); font-size: .72em; letter-spacing: .28em; text-transform: uppercase; color: var(--muted); margin-bottom: 1.4em; display: flex; gap: 1.2em; align-items: center; }
+.kicker b { color: var(--ink); font-weight: 500; }
+h1 { font-family: var(--display); font-weight: 700; font-size: 3.6em; line-height: 1.04; letter-spacing: .01em; text-transform: uppercase; }
+h2 { font-family: var(--sans); font-stretch: 112%; font-weight: 700; font-size: 2.5em; line-height: 1.08; max-width: 22em; }
+.sub { font-size: 1.15em; color: var(--muted); margin-top: 1.1em; max-width: 36em; line-height: 1.45; }
+.sub b { color: var(--ink); font-weight: 600; }
+.foot { position: absolute; left: 6.5%; right: 6.5%; bottom: 4%; display: flex; justify-content: space-between; font-family: var(--mono); font-size: .62em; color: var(--faint); letter-spacing: .12em; text-transform: uppercase; }
+.logo { font-family: var(--sans); font-stretch: 125%; font-weight: 700; letter-spacing: .22em; }
+.grow { flex: 1; min-height: 0; }
+.row { display: flex; gap: 1.4em; }
+.card { border: 1px solid var(--hair); background: var(--glass); padding: 1.1em 1.2em; flex: 1; }
+.card h3 { font-family: var(--mono); font-size: .72em; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); font-weight: 500; margin: .7em 0 .5em; }
+.card p, .card li { font-size: .9em; line-height: 1.45; color: var(--ink); }
+.card ul { list-style: none; } .card li { padding: .28em 0; border-top: 1px solid var(--hair); } .card li:first-child { border-top: 0; }
+.ico { width: 1.9em; height: 1.9em; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tag { font-family: var(--mono); font-size: .62em; letter-spacing: .14em; text-transform: uppercase; padding: .15em .5em; border: 1px solid currentColor; white-space: nowrap; }
+.real { color: var(--neutral); } .sim { color: var(--unknown); } .mock { color: var(--friend); } .next { color: var(--t1); } .hot { color: var(--hostile); }
+.shot { border: 1px solid var(--hair-strong); width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
+.cap { font-family: var(--mono); font-size: .6em; color: var(--faint); margin-top: .5em; letter-spacing: .06em; }
+.notes { display: none; }
+body.shownotes .slide.on .notes { display: block; position: absolute; left: 0; right: 0; bottom: 0; max-height: 38%; overflow: auto; background: rgba(10,12,14,.96); border-top: 1px solid var(--hair-strong); padding: 1em 6.5%; font-size: .78em; line-height: 1.5; color: var(--ink); font-family: var(--mono); }
+.notes::before { content: "SPEAKER NOTES"; display: block; color: var(--muted); letter-spacing: .2em; font-size: .8em; margin-bottom: .4em; }
+.counter { position: fixed; right: 14px; bottom: 10px; font-family: var(--mono); font-size: 11px; color: var(--faint); z-index: 5; }
+/* architecture flow */
+.flow { display: grid; grid-template-columns: 1.25fr auto 1fr auto 1fr auto 1fr; align-items: stretch; gap: .8em; margin-top: 1.4em; margin-bottom: 1.6em; }
+.arrow { align-self: center; color: var(--muted); font-family: var(--mono); font-size: 1.6em; }
+.flow .card { display: flex; flex-direction: column; }
+.src { display: flex; align-items: center; justify-content: space-between; gap: .6em; padding: .45em 0; border-top: 1px solid var(--hair); font-size: .82em; }
+.src:first-of-type { border-top: 0; }
+.big { font-family: var(--display); font-size: 1.25em; text-transform: uppercase; margin: .3em 0 .5em; }
+.states { display: flex; gap: .3em; margin-top: auto; font-family: var(--mono); font-size: .62em; letter-spacing: .1em; }
+.states span { flex: 1; text-align: center; padding: .4em 0; border-top: 2px solid; }
+/* overview: all slides as a grid (press O, or #overview) */
+body.overview { overflow: auto; height: auto; }
+body.overview .deck { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; padding: 16px; height: auto; width: 100vw; }
+body.overview .slide { display: flex; position: relative; width: 100%; height: auto; aspect-ratio: 16/9; font-size: .8vw; margin: 0; border: 1px solid var(--hair); }
+@media print {
+  @page { size: 1600px 900px; margin: 0; }
+  html, body { height: auto; overflow: visible; }
+  .deck { width: auto; height: auto; }
+  .slide { display: flex !important; position: relative; width: 1600px; height: 900px; font-size: 25.6px; page-break-after: always; break-after: page; }
+  .counter, .notes { display: none !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+<div class="deck">
+
+<!-- 1 TITLE -->
+<section class="slide">
+  <div class="bg" style="background-image:url(img/strandzha.png)"></div>
+  <div class="kicker"><span class="logo" style="color:var(--ink);letter-spacing:.3em">LINEGUARD</span><span>CASSINI Hackathon · Challenge #3</span></div>
+  <div class="grow" style="display:flex;flex-direction:column;justify-content:center">
+    <h1>One picture.<br>Every sensor.<br>Every decision.</h1>
+    <p class="sub">A fusion and cueing layer for Europe's external borders. <b>Copernicus</b> tells us where to look, cheap ground posts tell us <b>when</b>, and a person decides <b>what goes</b>.</p>
+  </div>
+  <div class="foot"><span>Strandzha · Black Sea · Evros · Podlasie</span><span>Gabrovo · 29 Nov 2026</span></div>
+  <aside class="notes">Open with the line, pause. "LineGuard doesn't add another sensor network. It sits on top of the sensors Europe already has and turns them into one picture and one decision: where do the scarce assets go." TODO: team names on this slide if wanted.</aside>
+</section>
+
+<!-- 2 PROBLEM -->
+<section class="slide">
+  <div class="kicker"><b>01</b> Problem</div>
+  <h2>Sensors are everywhere.<br>Decisions are not.</h2>
+  <div class="row grow" style="margin-top:2.2em;align-items:flex-start">
+    <div class="card"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7l4-4 4 4-4 4zM12 15l4-4 4 4-4 4zM10 9l4 4"/><path d="M3 21c3-1 5-3 6-6"/></svg>
+      <h3>Satellites see it late</h3><p>Sentinel-2 shows a new trail in the forest. By the time it is visible at 10 m, the route is already in use.</p></div>
+    <div class="card"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="6"/><rect x="13" y="4" width="8" height="6"/><rect x="3" y="14" width="8" height="6"/><rect x="13" y="14" width="8" height="6"/></svg>
+      <h3>Every system has its own screen</h3><p>Radar, cameras, AIS, patrol radios and satellite products each report separately. Nobody fuses them in real time at the line.</p></div>
+    <div class="card"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+      <h3>Assets are scarce</h3><p>A night shift has a handful of drones and patrols for a long forest border. The hard part is choosing where to send them, and when.</p></div>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>02</span></div>
+  <aside class="notes">Contrarian opener: the gap is not more sensors, it's the decision. Satellites (Copernicus) are a lagging indicator: anything visible at 10 m is already established. Ground systems are siloed. Assets are limited. TODO: no figures on asset counts or border length unless we have a source.</aside>
+</section>
+
+<!-- 3 INSIGHT -->
+<section class="slide">
+  <div class="kicker"><b>02</b> Insight</div>
+  <h2>They can walk in silence.<br>They can't avoid talking at the pickup.</h2>
+  <div class="row grow" style="margin-top:2.2em;align-items:flex-start">
+    <div class="card"><svg class="ico" viewBox="0 0 24 24"><circle cx="8" cy="5" r="2"/><path d="M8 7v6l-2 7M8 13l3 7M5 10h6"/><path d="M15 16h6l-1-4h-4z"/><circle cx="16" cy="18" r="1"/><circle cx="20" cy="18" r="1"/></svg>
+      <h3>The documented pattern</h3><p>A guided group crosses on foot. A car waits on a road inside the border. Group and driver must coordinate the meeting.</p></div>
+    <div class="card"><svg class="ico" viewBox="0 0 24 24"><path d="M5 19a10 10 0 010-14M19 5a10 10 0 010 14M8 16a6 6 0 010-8M16 8a6 6 0 010 8"/><circle cx="12" cy="12" r="1.5"/></svg>
+      <h3>The forest is quiet at night</h3><p>A handheld radio or a phone call at the rendezvous stands out against near-silent bands. That burst is our trigger.</p></div>
+    <div class="card"><svg class="ico" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      <h3>Space sets the prior</h3><p>Copernicus shows where the trails are. A radio burst on a known corridor means far more than the same burst elsewhere.</p></div>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>03</span></div>
+  <aside class="notes">Satellites see trails after the fact; that's fine, we use them as the prior. The real-time trigger is RF: they can't avoid talking at the pickup. GNSS jamming is the escalation case, not the main story. TODO: source for "radio/phone contact at the pickup" (Frontex risk analysis or BG Border Police reporting) before claiming it as documented.</aside>
+</section>
+
+<!-- 4 SOLUTION -->
+<section class="slide">
+  <div class="kicker"><b>03</b> Solution</div>
+  <h2 style="font-size:2.05em;max-width:none">Any sensor → LineGuard → one picture → tasking.</h2>
+  <div class="flow grow">
+    <div class="card"><h3 style="margin-top:0">Any sensor</h3>
+      <div class="src"><span>Sentinel-2 change (T1)</span><span class="tag real">Real</span></div>
+      <div class="src"><span>Galileo sky + OSNMA</span><span class="tag real">Real</span></div>
+      <div class="src"><span>LineGuard RF posts (T2)</span><span class="tag sim">Simulated</span></div>
+      <div class="src"><span>Blue Border radar · EO/IR · AIS</span><span class="tag mock">Mock</span></div>
+      <div class="src"><span>Patrol positions</span><span class="tag mock">Mock</span></div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="card"><h3 style="margin-top:0">LineGuard</h3>
+      <div class="big">Fuse &amp; score</div>
+      <p>Each 1 km cell: <span style="font-family:var(--mono);font-size:.9em">strength × agreement × prior</span>. Several posts agreeing and a known corridor push it up.</p>
+      <div class="states" style="margin-top:1em"><span style="border-color:var(--hair-strong);color:var(--muted)">NONE</span><span style="border-color:var(--unknown);color:var(--unknown)">WATCH</span><span style="border-color:var(--hostile);color:var(--hostile)">CUE</span></div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="card"><h3 style="margin-top:0">One picture</h3>
+      <svg class="ico" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>
+      <p style="margin-top:.6em">One map for the whole line: alerts, rough source fixes, why each cell escalated, what is real and what is not.</p>
+    </div>
+    <div class="arrow">→</div>
+    <div class="card"><h3 style="margin-top:0">Tasking</h3>
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8 8l8 8M16 8l-8 8"/></svg>
+      <p style="margin-top:.6em">CUE proposes a UAV. <b>A person approves</b> it, can abort or recall. The UAV confirms, a patrol intercepts, the case closes and teaches the prior.</p>
+    </div>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>04</span></div>
+  <aside class="notes">Walk left to right in one breath. Inputs are whatever is already there; we only add cheap RF listening posts where nothing exists. Fusion is deliberately simple and explainable: a judge can read why a cell went to CUE. Confirmed/cleared results feed back into the prior. Positioning: Frontex and the Copernicus Security Service own T1 and T3; we add the cheap real-time ground layer and the decision of where scarce assets go.</aside>
+</section>
+
+<!-- 5 DEMO -->
+<section class="slide">
+  <div class="kicker"><b>04</b> Demo</div>
+  <h2 style="font-size:2.1em">At sea, Blue Border sees the boat first.<br>LineGuard decides who goes.</h2>
+  <div class="row grow" style="margin-top:1.4em">
+    <div style="flex:1.35;display:flex;flex-direction:column;min-height:0"><img class="shot" src="img/sea.png" alt="LineGuard dashboard, Black Sea field: boat landed, patrol on scene, UAV returning"><div class="cap">Black Sea field · scenario time · Blue Border feeds MOCK, posts and events SIMULATED</div></div>
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0"><img class="shot" src="img/strandzha-cue.png" alt="LineGuard dashboard, Strandzha field: crossing confirmed by UAV thermal camera"><div class="cap">Strandzha field · radio at the pickup → CUE → UAV confirms · SIMULATED</div></div>
+  </div>
+  <div class="row" style="margin-top:1em;font-family:var(--mono);font-size:.7em;color:var(--muted);gap:.8em;flex-wrap:wrap">
+    <span>Radar contact</span><span>→</span><span>EO/IR + AIS gap</span><span>→</span><span class="hot">CUE</span><span>→</span><span>Patrol + UAV tasked</span><span>→</span><span>Landing</span><span>→</span><span>UAV confirms</span><span>→</span><span style="color:var(--ink)">Patrol on scene, resolved</span>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>05</span></div>
+  <aside class="notes">Switch to the live dashboard here (./serve.sh, port 8080; ↺ restarts the scenario). Sea first: Blue Border radar and camera detect; LineGuard fuses them with its own posts and tasks the response while the boat is still at sea. Then Strandzha: the radio exchange at the pickup lifts a high-prior cell to CUE; the same RF in a low-prior cell only reaches WATCH, which is why T1 matters. Escalation case (A3 jammer shadowing a patrol) is labelled an extrapolation. Don't quote accuracy figures: simulator and localiser share one model.</aside>
+</section>
+
+<!-- 6 REAL VS SIMULATED -->
+<section class="slide">
+  <div class="kicker"><b>05</b> What is real</div>
+  <h2>Honest about what is real today.</h2>
+  <div class="row grow" style="margin-top:1.8em;align-items:flex-start">
+    <div class="card"><span class="tag real">Real today</span><ul style="margin-top:.8em">
+      <li>Sentinel-2 L2A forest-loss change, all four fields</li>
+      <li>Copernicus DEM GLO-30 terrain, ESA WorldCover</li>
+      <li>Sentinel-1/2 pass times (CDSE catalogue)</li>
+      <li>Galileo orbits and health for the night (IGS)</li>
+      <li>Border lines, road network (OSM)</li></ul></div>
+    <div class="card"><span class="tag sim">Simulated</span> <span class="tag mock">Mock</span><ul style="margin-top:.8em">
+      <li>Ground posts and their RF and GNSS readings</li>
+      <li>Actors, routes and channels (illustrative, invented)</li>
+      <li>UAV, fleet and patrol response; T3 imagery is a stand-in</li>
+      <li>Blue Border radar / EO-IR / AIS connectors</li>
+      <li>GNSS jamming escalation: an extrapolation</li></ul></div>
+    <div class="card"><span class="tag" style="color:var(--muted)">Guard rails</span><ul style="margin-top:.8em">
+      <li>Works in a 1 km geofence inside the border</li>
+      <li>A person approves every launch; abort and recall</li>
+      <li>Jamming only by an army team, never by LineGuard</li>
+      <li>OSNMA failure is a warning sign, not proof</li>
+      <li>Every layer labelled real, simulated or mock</li></ul></div>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>06</span></div>
+  <aside class="notes">Say it before the judges ask. Only Copernicus and Galileo inputs are real; everything on the ground is a seeded, repeatable simulation. The S2 change is not ground-truthed, and the archive starts in 2017 so the 2014–17 fence can't be validated from it. All assumptions (path loss exponent, jammer power, UAV speeds) are on screen in the dashboard.</aside>
+</section>
+
+<!-- 7 ROADMAP + ASK -->
+<section class="slide">
+  <div class="kicker"><b>06</b> Next</div>
+  <h2>From mock-up to a pilot sector.</h2>
+  <div class="row grow" style="margin-top:1.8em;align-items:flex-start">
+    <div class="card"><svg class="ico next" viewBox="0 0 24 24"><path d="M12 12L4 6M12 12l8-6M12 12v9"/><circle cx="12" cy="12" r="2"/></svg>
+      <h3>Direction-finding antennas</h3><p>Steered arrays on a few posts along the T1 corridors turn a rough area into a bearing.</p><span class="tag next" style="margin-top:.8em;display:inline-block">Roadmap · in demo</span></div>
+    <div class="card"><svg class="ico next" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><rect x="9" y="9" width="6" height="6"/></svg>
+      <h3>Drone RF detection</h3><p>The same posts hear drone control links, so smuggling drones join the picture.</p><span class="tag next" style="margin-top:.8em;display:inline-block">Roadmap · in demo</span></div>
+    <div class="card"><svg class="ico next" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0114-5M20 12a8 8 0 01-14 5"/><path d="M18 3v4h-4M6 21v-4h4"/></svg>
+      <h3>Learning from outcomes</h3><p>Every confirmed or cleared case updates the corridor prior, so the system sharpens where it is used.</p><span class="tag next" style="margin-top:.8em;display:inline-block">Roadmap · in demo</span></div>
+  </div>
+  <div class="card" style="flex:none;margin-top:1.4em;border-color:var(--hair-strong)">
+    <h3 style="margin-top:0">Our ask</h3>
+    <p>A pilot sector with a border authority, read access to the feeds that already exist there, and introductions to the Frontex and Copernicus Security Service teams who own T1 and T3.</p>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>07</span></div>
+  <aside class="notes">All three roadmap items are visible in the demo, simulated and labelled ROADMAP. TODO: confirm the exact ask as a team (pilot partner, data access, mentoring, funding route). No budget or cost figures until we have a source.</aside>
+</section>
+
+<!-- 8 CLOSE -->
+<section class="slide">
+  <div class="bg" style="background-image:url(img/strandzha-cue.png)"></div>
+  <div class="grow" style="display:flex;flex-direction:column;justify-content:center">
+    <div class="kicker"><span class="logo" style="color:var(--ink);letter-spacing:.3em">LINEGUARD</span></div>
+    <h1 style="font-size:4.6em">Command the edge.</h1>
+    <p class="sub">Frontex and Copernicus own the eyes in space and in the air. <b>LineGuard adds the cheap real-time ground layer, and the decision of where scarce assets go.</b></p>
+  </div>
+  <div class="foot"><span>github.com/FryonAivo/lineguard</span><span>Thank you</span></div>
+  <aside class="notes">Close on the line, then the positioning answer, which also pre-empts "doesn't Frontex already do this?". Then questions.</aside>
+</section>
+
+</div>
+<div class="counter" id="counter"></div>
+<script>
+(() => {
+  const slides = [...document.querySelectorAll('.slide')];
+  const counter = document.getElementById('counter');
+  let i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1));
+  if (location.hash === '#overview') document.body.classList.add('overview');
+  const show = (n) => {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => s.classList.toggle('on', k === i));
+    counter.textContent = `${i + 1} / ${slides.length}  ·  N notes  ·  O overview`;
+    if (!document.body.classList.contains('overview')) history.replaceState(null, '', '#' + (i + 1));
+  };
+  document.addEventListener('keydown', (e) => {
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) show(i + 1);
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) show(i - 1);
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'n' || e.key === 'N') document.body.classList.toggle('shownotes');
+    else if (e.key === 'o' || e.key === 'O') document.body.classList.toggle('overview');
+    else if (e.key === 'f' || e.key === 'F') document.documentElement.requestFullscreen?.();
+  });
+  document.addEventListener('click', (e) => { if (!document.body.classList.contains('overview')) show(i + (e.clientX > innerWidth / 3 ? 1 : -1)); });
+  show(i);
+})();
+</script>
+</body>
+</html>
