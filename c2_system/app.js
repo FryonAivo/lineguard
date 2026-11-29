@@ -241,7 +241,7 @@
   ]);
   const breathe = () => new Promise((r) => setTimeout(r, 0)); // let the boot animation draw between heavy steps
   await breathe();
-  bootStep('t1', `${t1.features.length} CHANGE${t1.features.length === 1 ? '' : 'S'} · ${t1.features.some((f) => f.properties.details?.placeholder) ? 'PLACEHOLDER' : 'OK'}`);
+  bootStep('t1', `SENTINEL-2 REAL · PRIOR ${t1.features.some((f) => f.properties.details?.placeholder) ? 'SYNTHETIC' : 'OK'}`);
   bootStep('t2', `${posts.features.length} POSTS ONLINE`);
   bootStep('fusion', `${grid.features.length} CELLS READY`);
   bootStep('t3', 'UAV STANDBY');
@@ -381,8 +381,10 @@
   }
   t1.features.forEach((f) => {
     const ll = f.geometry.coordinates.map(([x, y]) => [y, x]);
-        L.polyline(ll, { color: C.t1, weight: 2.5, dashArray: '6 4' }).addTo(t1Layer)
-      .bindTooltip(`<b>T1 change ${f.properties.time.slice(0, 10)} (Day −10)</b><br>${f.properties.details.label}<br>${f.properties.source}<br><span style="color:var(--t1)">PLACEHOLDER geometry: real CDSE export pending</span>`);
+    // the scenario prior: synthetic, drawn hatched (dashed outline over a thin solid core) so it never reads as real data
+    L.polyline(ll, { color: C.t1, weight: 7, opacity: 0.25, dashArray: '2 5', interactive: false }).addTo(t1Layer);
+    L.polyline(ll, { color: C.t1, weight: 1.5, dashArray: '8 6' }).addTo(t1Layer)
+      .bindTooltip(`<b>Scenario prior (synthetic)</b> <span style="color:var(--t1)">SIMULATED</span><br>${f.properties.details.label}<br>The corridor the scenario's T1 prior is built on: the stretch of a documented channel (simulated history). Not a satellite detection.`);
   });
 
   // Real T1: Sentinel-2 NDVI-difference forest loss (sim/t1_ndvi.py). Linear clearings are possible new tracks.
@@ -391,7 +393,7 @@
   t1Real.features.forEach((f) => {
     const d = f.properties.details, lin = d.linear;
     L.polygon(f.geometry.coordinates[0].map(([x, y]) => [y, x]), { color: lin ? '#ffe14d' : '#9dff6a', weight: lin ? 2 : 1.4, fillOpacity: 0.25, fillColor: lin ? '#ffe14d' : '#9dff6a' })
-      .bindTooltip(`<b>T1 change ${f.properties.id}</b> <span style="color:#7dffb0">REAL</span><br>${d.label}<br>${d.area_ha} ha${d.length_m ? `, ~${d.length_m} m long` : ''}, NDVI drop ${d.d_ndvi}, forest ${d.forest_pct}%<br>${f.properties.source}<br><span class="muted">20 m analysis, contains modified Copernicus Sentinel data</span>`)
+      .bindTooltip(`<b>Real Sentinel-2 change</b> ${f.properties.id} <span style="color:#7dffb0">REAL</span><br>${f.properties.source.replace(/^.*difference /, 'Scenes ').replace(/ \(tile.*$/, '')}, 20 m analysis of 10 m bands, cloud-free pixels only (SCL 4/5)<br>Not ground-truthed.<br>${d.label}<br>${d.area_ha} ha${d.length_m ? `, ~${d.length_m} m long` : ''}, NDVI drop ${d.d_ndvi}, forest ${d.forest_pct}%<br>${f.properties.source}<br><span class="muted">20 m analysis, contains modified Copernicus Sentinel data</span>`)
       .addTo(t1RealLayer);
   });
 
@@ -518,7 +520,7 @@
       <div class="grp"><span>${SYM.uav(C.friend, 'none')}UAV</span><span>${SYM.base(C.friend, 'none')}UAV base</span><span>${SYM.intercept('#fff')}Intercept</span><span>${SYM.sat(C.friend)}VHR satellite</span></div>
       <div class="grp"><span><i style="background:${C.unknown}"></i>Watch</span><span><i style="background:${C.hostile}40;border:1px dashed ${C.hostile}"></i>Cue</span><span><i style="background:${C.hostile}"></i>Confirmed</span><span><i style="background:${C.t1};opacity:.6"></i>T1 prior</span></div>
       ${BB ? `<div class="grp"><span><svg width="14" height="14" viewBox="0 0 24 24"><g fill="none" stroke="#5fd3ff" stroke-width="2"><path d="M4 20h16M12 20V9"/><path d="M5 6a10 10 0 0 1 14 0M8 9a6 6 0 0 1 8 0"/></g></svg>Blue Border post (MOCK)</span><span><i style="border:1px dashed #5fd3ff;background:none"></i>Radar range 24 / 12 nm</span><span>${SYM.hboat('#5fd3ff', 'none', 12)}Blue Border boat (MOCK)</span><span>${SYM.post(C.friend, POST_FILL.ok)}Lineguard RF add-on post</span></div>` : ''}
-      <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Radio / jammer fix (posts)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span><span><i style="background:#ffe14d"></i>S2 new track</span><span><i style="background:#9dff6a"></i>S2 forest loss</span></div>` + '</details>';
+      <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Radio / jammer fix (posts)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span><span><i style="background:#ffe14d"></i>Real S2 change: new track</span><span><i style="background:#9dff6a"></i>Real S2 change: forest loss</span><span><i style="background:none;border-top:2px dashed var(--t1);height:0;margin-top:5px"></i>Scenario prior (synthetic)</span></div>` + '</details>';
     d.querySelector('details').addEventListener('toggle', (e) => { try { localStorage.setItem('lg-legend', e.target.open ? 'open' : 'closed'); } catch (err) { /* ignore */ } });
     return d;
   };
@@ -557,7 +559,7 @@
   function describe(p) {
     const d = p.details || {};
     switch (p.type) {
-      case 'change': return `T1 change: ${d.label}${d.placeholder ? ' (placeholder)' : ''}`;
+      case 'change': return d.placeholder ? `Scenario prior (synthetic): ${d.label}` : `Real Sentinel-2 change: ${d.label}`;
       case 'jamming': return `${d.post} jammed, jamInd ${d.jamInd}`;
       case 'spoofing': return `${d.post} spoofed, drift ${d.position_drift_m ?? '?'} m`;
       case 'osnma_fail': return `${d.post} OSNMA authentication failed`;
@@ -2576,15 +2578,15 @@
         rows: [['Date', '<span data-live="date">Varies by area. Turn on to look it up here.</span>'], ['Resolution', '<span data-live="res">About 0.3 to 1 m, varies by area</span>'], ['Source', '<span data-live="src">Esri World Imagery (commercial providers)</span>'], ['Quality', 'Stands in for a T3 UAV or VHR capture. Not tasked, not of this event.']],
       },
       {
-        id: 't1', name: 'T1 change detection', tag: t1p.details.placeholder ? 'placeholder' : 'real', on: true, opacity: 1, vector: true, short: `${day(t1p.time)}, ${ageTxt(Date.parse(t1p.time))}`,
+        id: 't1', name: 'Scenario prior (synthetic)', tag: t1p.details.placeholder ? 'simulated' : 'real', on: true, opacity: 1, vector: true, short: `${day(t1p.time)}, ${ageTxt(Date.parse(t1p.time))}`,
         layer: t1Layer, set: (o) => t1Layer.eachLayer((l) => l.setStyle({ opacity: o })),
-        rows: [['Date', `${day(t1p.time)}, ${ageTxt(Date.parse(t1p.time))}`], ['Resolution', '10 m inputs'], ['Source', t1p.source], ['Quality', `Confidence ${t1p.confidence}. ${t1p.details.placeholder ? 'Geometry is a placeholder until the CDSE export is in.' : ''}`]],
+        rows: [['Date', `${day(t1p.time)}, ${ageTxt(Date.parse(t1p.time))}`], ['Resolution', '10 m inputs'], ['Source', t1p.source], ['Quality', t1p.details.placeholder ? 'Synthetic: the stretch of a documented channel (simulated history) that sets the corridor prior. Not a satellite detection.' : `Confidence ${t1p.confidence}.`]],
       },
       ...(t1Real.features.length ? [{
-        id: 't1real', name: 'T1 change detection (Sentinel-2)', tag: 'real', on: true, opacity: 1, vector: true,
+        id: 't1real', name: 'Real Sentinel-2 change', tag: 'real', on: true, opacity: 1, vector: true,
         short: `${t1Real.features.length} forest-loss areas, ${t1Real.features.filter((f) => f.properties.details.linear).length} linear`,
         layer: t1RealLayer, set: (o) => t1RealLayer.eachLayer((l) => l.setStyle({ opacity: o, fillOpacity: 0.25 * o })),
-        rows: [['Date', t1Real.features[0].properties.source.replace(/^.*difference /, '').replace(/ \(tile.*$/, '')], ['Resolution', '20 m analysis of 10 m bands'], ['Source', 'Copernicus Sentinel-2 L2A (public AWS archive), forest mask ESA WorldCover'], ['Quality', `${t1Real.meta.method}. Yellow = elongated (possible new track), green = other forest loss. Not ground-truthed.`]],
+        rows: [['Date', t1Real.features[0].properties.source.replace(/^.*difference /, '').replace(/ \(tile.*$/, '')], ['Resolution', '20 m analysis of 10 m bands'], ['Source', 'Copernicus Sentinel-2 L2A (public AWS archive), forest mask ESA WorldCover'], ['Quality', `Not ground-truthed. Cloud-free pixels only (SCL 4/5 on all dates). ${t1Real.meta.method}. Yellow = elongated (possible new track), green = other forest loss. Not ground-truthed.`]],
       }] : []),
       {
         id: 'prior', name: 'T1 corridor prior', tag: 'derived', on: true, opacity: 1, vector: true, short: '1 km cells, from T1 changes',

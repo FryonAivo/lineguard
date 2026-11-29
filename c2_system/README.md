@@ -20,7 +20,7 @@ Then set the new A1 route as `hist-day0` in `data/<field>/known_paths.geojson` (
 | Layer | Status |
 | --- | --- |
 | BG–TR border line | Real (Natural Earth 10 m, public domain) |
-| T1 scenario prior (the `t1_changes` track that sets the corridor prior) | **Synthetic**: the stretch of the documented channel the main event uses (the channels themselves are simulated incident history) |
+| T1 scenario prior (the `t1_changes` track that sets the corridor prior; map: "Scenario prior (synthetic)", hatched) | **Synthetic**: the stretch of the documented channel the main event uses (the channels themselves are simulated incident history) |
 | T2 posts, readings (RF activity, jamInd, C/N0, OSNMA, drift), localisation | Simulated |
 | Road network for routes and the drawn vehicle | Real OSM ways (ODbL) plus the simulated channels and the real S2 tracks |
 | T3 tasking, UAV, fleet, confirmation | Simulated; UAV, fleet and payload figures are assumptions |
@@ -30,7 +30,7 @@ Then set the new A1 route as `hist-day0` in `data/<field>/known_paths.geojson` (
 | Sentinel-1/2 passes panel | Real acquisition times over each field from the CDSE catalogue (`sim/cdse_passes.py`, no login) |
 | Galileo sky panel | Real satellite positions and broadcast health for Day 0 from the IGS broadcast ephemeris (`sim/galileo_sky.py`, no login). Per-satellite C/N0 is modelled (36 + 12·sin(el) dB-Hz minus the post's simulated jamming drop, assumed) |
 | Land cover around posts | Real: ESA WorldCover 10 m 2021, made from Sentinel-1/2 (`sim/landcover.py`) |
-| T1 change detection (Sentinel-2) | Real, all four fields (Podlasie: early summer 2025 to 2026, cloudier scenes): forest loss Aug 2025 to Aug 2026 from Sentinel-2 L2A NDVI difference (`sim/t1_ndvi.py`, public AWS archive, 20 m, must persist in two after-scenes). Not ground-truthed. The scenario prior track is synthetic (row above). The archive starts in 2017, so the 2014-2017 fence cannot be validated from it |
+| T1 change detection (map: "Real Sentinel-2 change") | Real, all four fields (Podlasie: early summer 2025 to 2026, cloudier scenes): forest loss Aug 2025 to Aug 2026 from Sentinel-2 L2A NDVI difference (`sim/t1_ndvi.py`, public AWS archive, 20 m, must persist in two after-scenes). Not ground-truthed. The scenario prior track is synthetic (row above). The archive starts in 2017, so the 2014-2017 fence cannot be validated from it |
 
 ## Fields of operations
 
