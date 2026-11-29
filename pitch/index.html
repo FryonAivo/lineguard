@@ -348,6 +348,7 @@ body.overview .counter { display: none; }
   const counter = document.getElementById('counter');
   let i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1));
   if (location.hash === '#overview') document.body.classList.add('overview');
+  if (location.search.includes('clean')) counter.style.display = 'none';
   const show = (n) => {
     i = Math.max(0, Math.min(slides.length - 1, n));
     slides.forEach((s, k) => s.classList.toggle('on', k === i));
