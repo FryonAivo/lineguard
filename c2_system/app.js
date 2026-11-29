@@ -1777,7 +1777,19 @@
   const closeSens = () => { document.getElementById('modal').hidden = true; sensOpen = false; };
   document.getElementById('modal-close').onclick = closeSens;
   document.getElementById('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeSens(); }); // click outside the box
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('modal').hidden) closeSens(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.fullscreenElement && !document.getElementById('senswrap').classList.contains('fs') && !document.getElementById('modal').hidden) closeSens(); });
+  // full-screen live view: the browser's Fullscreen API on the view itself, with a CSS fallback
+  {
+    const wrap = document.getElementById('senswrap'), btn = document.getElementById('sensfull');
+    const refit = () => setTimeout(() => { if (sm) sm.invalidateSize(); if (cam) cam.resize(); lidarKey = ''; if (sensFrame) updateSens(sensFrame, true); }, 60);
+    btn.onclick = () => {
+      if (document.fullscreenElement || wrap.classList.contains('fs')) { if (document.fullscreenElement) document.exitFullscreen(); wrap.classList.remove('fs'); refit(); return; }
+      if (wrap.requestFullscreen) wrap.requestFullscreen().then(refit).catch(() => { wrap.classList.add('fs'); refit(); });
+      else { wrap.classList.add('fs'); refit(); }
+    };
+    document.addEventListener('fullscreenchange', refit);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && wrap.classList.contains('fs')) { wrap.classList.remove('fs'); refit(); } });
+  }
 
   // --------------------------------------------------------- render ---
   let lastCells = {};

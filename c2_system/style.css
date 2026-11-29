@@ -761,3 +761,8 @@ body:not(.z11) .bbpost .lbl, body:not(.z11) .bbops .lbl { display: none; }
 .card .hitl .btns button { margin: 4px 4px 0 0; }
 .card .hitl button.danger { border-color: var(--hostile); color: var(--hostile); }
 .card .hitl b.warn { color: var(--hostile); }
+
+#sensfull { font-size: 12px; padding: 4px 10px; margin-left: auto; margin-right: 6px; cursor: pointer; }
+#senswrap:fullscreen, #senswrap.fs { width: 100vw; height: 100vh; max-height: none; aspect-ratio: auto; }
+#senswrap.fs { position: fixed; inset: 0; z-index: 3000; }
+#senswrap:fullscreen #senshud, #senswrap.fs #senshud { font-size: 14px; }
