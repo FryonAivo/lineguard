@@ -315,7 +315,7 @@
     if (typeof borderLayer !== 'undefined') borderLayer.eachLayer((l) => l.setStyle && l.setStyle({ weight: FOCUS ? 4 : 2.5 }));
   };
   const focusCtl = L.control({ position: 'topright' });
-  focusCtl.onAdd = () => { const b = L.DomUtil.create('button', 'btn3d btnfocus'); b.textContent = 'FOC'; b.title = 'Focus mode: target first, quiet posts faded (click for the full sensor mesh)'; L.DomEvent.disableClickPropagation(b);
+  focusCtl.onAdd = () => { const b = L.DomUtil.create('button', 'btn3d btnfocus'); b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>'; b.title = 'Focus mode: target first, quiet posts faded (click for the full sensor mesh)'; L.DomEvent.disableClickPropagation(b);
     b.onclick = () => { FOCUS = !FOCUS; try { localStorage.setItem('lg-focus', FOCUS ? 'on' : 'off'); } catch (e) { /* ignore */ } applyFocus(); }; return b; };
   focusCtl.addTo(map);
   map.on('zoomend', applyFocus);
@@ -2116,8 +2116,20 @@
     const tgt = tr ? [tr.pos[1], tr.pos[0]] : f.loc ? [f.loc.lat, f.loc.lon] : null;
     if (tgt) from.forEach((p) => L.polyline([[p[1], p[0]], tgt], { color: '#5fd3ff', weight: 1.4, opacity: 0.85, dashArray: '1 5', lineCap: 'round', interactive: false }).addTo(trackedLayer));
   }
+  // "Watch live footage" chip: shown like an alert while the tasked UAV is off its base, gone once it has landed
+  const liveChip = document.createElement('button');
+  liveChip.id = 'livechip'; liveChip.hidden = true;
+  liveChip.innerHTML = '<span class="dot"></span><b>UAV airborne</b><span>Watch live footage</span>';
+  liveChip.onclick = () => openT3();
+  document.body.appendChild(liveChip);
+  function renderLiveChip(f) {
+    const u = f.uav, airborne = !!(u && u.phase !== 'launching' && !u.landed);
+    liveChip.hidden = !airborne;
+    if (airborne) liveChip.querySelector('b').textContent = u.rtb ? 'UAV returning' : u.acquired ? 'UAV on target' : 'UAV airborne';
+  }
   function render(i, flash) {
     const f = withRecall(frames[i]);
+    renderLiveChip(f);
     renderPatrol(f);
     renderTrackedBy(f);
     const nowMs = Date.parse(f.t);
