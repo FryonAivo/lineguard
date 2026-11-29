@@ -2575,9 +2575,12 @@
   const CUE_MS = evMs('tasking'), CONF_MS = evMs('confirmation', (d) => d.result === 'CONFIRMED');
   const MAIN_MS = CUE_MS ? Math.max(t0, CUE_MS - 12 * 60e3) : t0 + 14 * 60e3;
   document.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
-    const main = b.dataset.jump === 'main';
-    const target = main ? MAIN_MS : t0 + frameAt(b.dataset.jump) * stepMs;
-    startLive(); liveMs = Math.max(liveMs, target); // demo shortcut: fast-forward the live edge to the event
+    const main = b.dataset.jump === 'main' || b.dataset.jump === 'cue';
+    const cueJump = b.dataset.jump === 'cue' && CUE_MS;
+    const target = cueJump ? CUE_MS - 3 * 60e3 : main ? MAIN_MS : t0 + frameAt(b.dataset.jump) * stepMs;
+    // demo shortcut: the night is recorded, so the live edge moves to its end and the presenter can play on
+    startLive(); liveMs = Math.max(liveMs, tEnd);
+    if (cueJump) speedSel.value = '30';
     const i = Math.floor((target - t0) / stepMs); simMs = t0 + i * stepMs; show(i, false);
     const a = TL.meta.actors.find((x) => x.id === (main ? 'A1' : 'A2')) || TL.meta.actors[0];
     map.fitBounds(L.polyline(a.route.map(([x, y]) => [y, x])).getBounds().pad(0.5), PAD());
