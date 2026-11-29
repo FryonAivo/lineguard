@@ -8399,7 +8399,7 @@
       "launch_min": 5,
       "cruise_kmh": 90,
       "camera_footprint_m": 300,
-      "note": "Assumed small VTOL/fixed-wing UAV with EO/IR camera and onboard thermal detection + auto-tracking (no manual flying needed; manual takeover optional). Assumptions: base location, 5 min launch, 90 km/h cruise, ~1 km night detection radius, 25 m (1 sigma) target geolocation, 1 min for the operator to confirm. Near the jammer the UAV loses GNSS and holds position/track by visual-inertial navigation.",
+      "note": "Assumed small VTOL/fixed-wing UAV with EO/IR camera and onboard thermal detection + auto-tracking (no manual flying needed; manual takeover optional). Assumptions: base location, 5 min launch, 90 km/h cruise, ~1 km night detection radius for vehicles (~0.4 km for a person), 25 m (1 sigma) target geolocation, 1 min for the operator to confirm. Near the jammer the UAV loses GNSS and holds position/track by visual-inertial navigation.",
       "detect_radius_km": 1.0,
       "geolocation_sigma_m": 25,
       "lock_loss": {
@@ -8424,7 +8424,7 @@
         },
         "thermal": {
           "label": "Thermal IR (LWIR)",
-          "use": "night detection of vehicles and people by heat",
+          "use": "night detection by heat: vehicles at ~1 km, a person at ~0.4 km (assumed for a small-UAV thermal camera)",
           "detect_km": 1.0
         },
         "lidar": {

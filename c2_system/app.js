@@ -414,7 +414,7 @@
   t1Real.features.forEach((f) => {
     const d = f.properties.details, lin = d.linear;
     L.polygon(f.geometry.coordinates[0].map(([x, y]) => [y, x]), { color: lin ? '#ffe14d' : '#9dff6a', weight: lin ? 2 : 1.4, fillOpacity: 0.25, fillColor: lin ? '#ffe14d' : '#9dff6a' })
-      .bindTooltip(`<b>Real Sentinel-2 change</b> ${f.properties.id} <span style="color:#7dffb0">REAL</span><br>${f.properties.source.replace(/^.*difference /, 'Scenes ').replace(/ \(tile.*$/, '')}, 20 m analysis of 10 m bands, cloud-free pixels only (SCL 4/5)<br>Not ground-truthed.<br>${d.label}<br>${d.area_ha} ha${d.length_m ? `, ~${d.length_m} m long` : ''}, NDVI drop ${d.d_ndvi}, forest ${d.forest_pct}%<br>${f.properties.source}<br><span class="muted">20 m analysis, contains modified Copernicus Sentinel data</span>`)
+      .bindTooltip(`<b>Real Sentinel-2 change</b> ${f.properties.id} <span style="color:#7dffb0">REAL</span><br>${f.properties.source.replace(/^.*difference /, 'Scenes ').replace(/ \(tile.*$/, '')}, 20 m analysis of 10 m bands, cloud-free pixels only (SCL 4/5)<br>Not ground-truthed.<br>${d.label}<br>${d.area_ha} ha${d.length_m ? `, ~${d.length_m} m long` : ''}, NDVI drop ${d.d_ndvi}, forest ${d.forest_pct}%<br>${f.properties.source}<br><span class="muted">20 m analysis, contains modified Copernicus Sentinel data 2025–2026</span>`)
       .addTo(t1RealLayer);
   });
 
@@ -541,6 +541,7 @@
     L.DomEvent.disableClickPropagation(d);
     let open = true; try { open = localStorage.getItem('lg-legend') !== 'closed'; } catch (e) { /* storage blocked */ }
     d.innerHTML = `<details ${open ? 'open' : ''}><summary>Legend</summary><div class="grp muted">Icon colour = affiliation / state</div>
+      <div class="grp muted" style="font-size:10.5px;line-height:1.35">Assumed signal model: handheld radio / phone at ground level in forest, path loss n = 3.5, 10 dB body loss, −117 dBm detector floor (5 W radio heard ~2.4 km, phone ~0.65 km); GNSS jammer at 1575 MHz, n = 2.7 (1 W heard ~7 km). Galileo OSNMA failing is a warning sign, not proof.</div>
       <div class="grp"><span>${SYM.post(C.friend, POST_FILL.ok)}Post OK</span><span>${SYM.post(C.friend, POST_FILL.jam)}Jammed</span><span>${SYM.post(C.friend, POST_FILL.nolock)}No lock</span><span>${SYM.post(C.friend, POST_FILL.spoof)}Spoofed</span></div>
       <div class="grp"><span>${SYM.patrol(C.friend, 'none')}Friendly patrol</span><span>${SYM.patrol(C.muted, 'none', true)}Silent friendly</span><span>${SYM.femitter(C.friend)}Own emitter</span></div>
       <div class="grp"><span>${SYM.uav(C.friend, 'none')}UAV</span><span>${SYM.base(C.friend, 'none')}UAV base</span><span>${SYM.intercept('#fff')}Intercept</span><span>${SYM.sat(C.friend)}VHR satellite</span></div>
@@ -591,7 +592,7 @@
       case 'change': return d.placeholder ? `Scenario prior (synthetic): ${d.label}` : `Satellite change: ${d.label}`;
       case 'jamming': return `GNSS jamming at ${d.post}`;
       case 'spoofing': return `GNSS spoofing at ${d.post}`;
-      case 'osnma_fail': return `Galileo authentication failed at ${d.post}`;
+      case 'osnma_fail': return `Galileo authentication failed at ${d.post} (a warning sign, not proof)`;
       case 'rf_activity': return `Radio burst, ${d.post}${d.band ? ` (${/phone|cell/i.test(d.band) ? 'phone' : /drone/i.test(d.band) ? 'drone link' : 'handheld radio'})` : ''}`;
       case 'localisation':
         if (d.kind === 'bb') return `Radar fix (${(d.method || '').replace(/^Blue Border radar \((BB\d+) (.*)\)$/, 'Blue Border $2')}), ±${km1(d.a_km)} km`;
@@ -698,7 +699,7 @@
       } else if (p.type === 'spoofing' || p.type === 'osnma_fail') {
         const open = ALERTS.find((x) => x.kind === 'spoof' && e.ms - x.last <= 3 * 60e3 && kmBetween(x.at, at) <= 10);
         if (open) { open.last = e.ms; if (!open.posts.includes(d.post)) open.posts.push(d.post); continue; }
-        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'spoof', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [d.post], title: 'GNSS spoofing / OSNMA authentication failure', note: '' });
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'spoof', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [d.post], title: 'GNSS spoofing / OSNMA authentication failure', note: 'Galileo OSNMA failing is a warning sign, not proof of spoofing' });
       } else if (p.type === 'tasking') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'cue', ms: e.ms, last: e.ms, at, sev: 'critical', status: 'active', posts: [], title: `CUE: ${d.asset} tasked`, note: d.reason || '' });
         const j = ALERTS.filter((x) => (x.kind === 'jam' || x.kind === 'rf') && e.ms - x.ms <= 30 * 60e3 && kmBetween(x.at, at) <= 15).pop();
@@ -1099,7 +1100,7 @@
           ${payload}
           <details><summary>Details</summary>
             <p>Why this asset: ${d.choice_reason}</p>
-            <p>Created ${hhmm(d.created)}. ${d.drone.base_name}, ${d.drone.launch_min} min launch, ${d.drone.cruise_kmh} km/h, ~1 km night detection radius (all assumed).</p>
+            <p>Created ${hhmm(d.created)}. ${d.drone.base_name}, ${d.drone.launch_min} min launch, ${d.drone.cruise_kmh} km/h, ~1 km night detection for vehicles, ~0.4 km for a person radius (all assumed).</p>
             <p>Sequence: the UAV flies to the intercept, its onboard thermal detector finds the vehicle and auto-tracks it (no manual flying; the operator can take over), the operator confirms from the feed, and from then on the UAV track is the position source. Near the jammer the UAV has no GNSS and navigates visual-inertially.</p>
             <p>Path prediction: Kalman filter on the fixes, path follows the T1 track when the vehicle is on it, corridor is 2σ. The UAV flies to the earliest point on that path it can reach and retargets on every new fix.</p>
             ${conf ? `<p>Why tasked: ${d.reason}</p>` : ''}
