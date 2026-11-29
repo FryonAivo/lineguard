@@ -751,3 +751,7 @@ body.seafield.focus .pquiet { opacity: .3; }
 .trackedby b { font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; color: #5fd3ff; }
 
 #cards { max-height: 360px; overflow: auto; }
+
+body:not(.z11) .bbpost .lbl, body:not(.z11) .bbops .lbl { display: none; }
+.bbboat { position: relative; }
+.bbboat .lbl { position: absolute; left: calc(100% + 2px); top: -1px; font: 600 9.5px/12px var(--mono); color: #5fd3ff; text-shadow: 0 0 3px #000; pointer-events: none; }

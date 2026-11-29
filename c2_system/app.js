@@ -319,6 +319,8 @@
     b.onclick = () => { FOCUS = !FOCUS; try { localStorage.setItem('lg-focus', FOCUS ? 'on' : 'off'); } catch (e) { /* ignore */ } applyFocus(); }; return b; };
   focusCtl.addTo(map);
   map.on('zoomend', applyFocus);
+  const zoomCls = () => document.body.classList.toggle('z11', map.getZoom() >= 11);  // dense labels only when zoomed in
+  map.on('zoomend', zoomCls); setTimeout(zoomCls, 0);
   let FOLLOW = false;
   const followCtl = L.control({ position: 'topright' });
   followCtl.onAdd = () => { const b = L.DomUtil.create('button', 'btnfollow'); b.textContent = 'FOLLOW'; b.title = 'Camera follows the UAV (3D)'; L.DomEvent.disableClickPropagation(b); b.onclick = () => { FOLLOW = !FOLLOW; b.classList.toggle('on', FOLLOW); if (FOLLOW && m3) m3.easeTo({ zoom: Math.max(m3.getZoom(), 13.2), pitch: 72, duration: 600 }); }; return b; };
@@ -449,10 +451,14 @@
     { // range rings around the post nearest the incident (very faint)
       const tk = TL.events.find((e) => e.properties.type === 'bb_radar');
       const ref = tk ? BB.posts.find((p) => p.id === tk.properties.details.post) : BB.posts[0];
-      [[BB.radar_large_km, '24 nm (large vessels)'], [BB.radar_small_km, '12 nm (small craft)']].forEach(([km, lbl]) => L.circle([ref.pos[1], ref.pos[0]], { radius: km * 1000, color: '#5fd3ff', weight: 1, opacity: 0.3, dashArray: '3 6', fill: false }).bindTooltip(`${ref.id} ${ref.name} radar range ${lbl}, from the system spec in the team's research (MOCK)`).addTo(bbLayer));
+      [[BB.radar_small_km, '12 nm (small craft); 24 nm for large vessels']].forEach(([km, lbl]) => L.circle([ref.pos[1], ref.pos[0]], { radius: km * 1000, color: '#5fd3ff', weight: 0.8, opacity: 0.2, dashArray: '2 8', fill: false }).bindTooltip(`${ref.id} ${ref.name} radar range ${lbl}, from the system spec in the team's research (MOCK)`).addTo(bbLayer));
     }
-    (BB.boats || []).forEach((b, k) => L.marker([b.lat + (k % 4) * 0.008, b.lon - (k % 4) * 0.01], { icon: L.divIcon({ className: '', html: `<div class="bbboat">${SYM.hboat('#5fd3ff', 'none', 12)}</div>`, iconSize: [12, 12], iconAnchor: [6, 6] }) })
-      .bindTooltip(`${b.id} ${b.name} · Blue Border boat (MOCK, at its port)`).addTo(bbLayer));
+    { // boats grouped at their ports: one icon per port, the list on hover
+      const ports = new Map();
+      (BB.boats || []).forEach((b) => { const k = b.name.replace(/ \d+$/, ''); if (!ports.has(k)) ports.set(k, []); ports.get(k).push(b); });
+      ports.forEach((bs, name) => L.marker([bs[0].lat - 0.012, bs[0].lon + 0.015], { icon: L.divIcon({ className: '', html: `<div class="bbboat">${SYM.hboat('#5fd3ff', 'none', 12)}<span class="lbl">×${bs.length}</span></div>`, iconSize: [12, 12], iconAnchor: [6, 6] }) })
+        .bindTooltip(`${name}: ${bs.map((b) => b.id).join(', ')} · Blue Border boats (MOCK, at port)`).addTo(bbLayer));
+    }
     BB.ops_centres.forEach((o) => L.marker([o.pos[1], o.pos[0]], { icon: L.divIcon({ className: '', html: `<div class="bbops">⚑<span class="lbl">${o.name.toUpperCase()} OPS</span></div>`, iconSize: [14, 14], iconAnchor: [7, 7] }) }).bindTooltip(`${o.name} ops centre (Blue Border, MOCK, approximate)`).addTo(bbLayer));
     { // the radar track as the connector delivers it: dashed from sea towards the shore
       const trkPts = frames.filter((f) => f.loc && f.loc.kind === 'bb').map((f) => [f.loc.lat, f.loc.lon]);
