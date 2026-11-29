@@ -60,14 +60,23 @@ svg .tg-real { fill: var(--green); } svg .tg-sim { fill: var(--amber); } svg .tg
 .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: auto; border-top: 3px solid var(--ink); }
 .num { padding: .8em 1em .8em 0; border-right: 1.5px solid var(--hair); margin-right: 1em; }
 .num:last-child { border-right: 0; }
-.num b { display: block; font-stretch: 75%; font-weight: 800; font-size: 1.9em; line-height: 1; white-space: nowrap; }
-.num span { display: block; font-size: .8em; color: var(--muted); margin-top: .5em; line-height: 1.35; }
+.num b { display: block; font-stretch: 75%; font-weight: 800; font-size: 3.2em; line-height: 1; white-space: nowrap; }
+.num span { display: block; font-size: .95em; color: var(--muted); margin-top: .5em; line-height: 1.35; }
 .est { font-family: var(--mono); font-size: .62em; color: var(--muted); letter-spacing: .06em; margin-top: .4em; }
-.logos { display: flex; gap: 1.2em; align-items: stretch; margin-top: 1.6em; margin-bottom: 1.2em; }
+.logos { display: flex; gap: 2em; align-items: stretch; margin-top: 3em; margin-bottom: auto !important; margin-bottom: 1.2em; }
 .slot { flex: 0 0 15%; border: 2px dashed var(--red); color: var(--red); font-family: var(--mono); font-size: .65em; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: .8em; letter-spacing: .08em; text-transform: uppercase; }
 .slot small { text-transform: none; letter-spacing: 0; margin-top: .3em; }
 .logos p { flex: 1; font-size: .78em; line-height: 1.45; align-self: center; }
 svg.proj text.s { font-family: var(--sans); letter-spacing: 0; font-size: 18px; }
+.partners { display: flex; align-items: center; gap: 1.6em; margin: .4em 0 1.8em; flex-wrap: wrap; }
+.plabel { font-family: var(--sans); font-stretch: 75%; font-weight: 800; font-size: .9em; letter-spacing: .14em; text-transform: uppercase; }
+.pnote { font-family: var(--mono); font-size: .6em; color: var(--muted); flex-basis: 100%; margin-top: -.6em; }
+.logos img { height: 3.2em; align-self: center; }
+.team { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4%; align-content: center; align-items: start; padding-bottom: 2em; }
+.member { display: flex; flex-direction: column; align-items: center; text-align: center; border-top: 3px solid var(--ink); padding-top: 1.6em; }
+.member svg { width: 7em; height: 7em; margin-bottom: 1em; }
+.member b { font-family: var(--sans); font-stretch: 75%; font-weight: 800; font-size: 1.8em; white-space: nowrap; line-height: 1.05; }
+.member span { font-family: var(--mono); font-size: .85em; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-top: .5em; }
 .notes { display: none; }
 body.shownotes .slide.on .notes { display: block; position: absolute; left: 0; right: 0; bottom: 0; max-height: 40%; overflow: auto; background: #111; color: #eee; padding: 1em 5.5%; font-size: .8em; line-height: 1.5; font-family: var(--mono); }
 .notes::before { content: "SPEAKER NOTES"; display: block; color: #999; letter-spacing: .2em; font-size: .8em; margin-bottom: .4em; }
@@ -132,6 +141,65 @@ body.overview .counter { display: none; }
     </div>
   </div>
   <aside class="notes">~15 s. Say the line, pause. "We don't build another sensor network. LineGuard sits on top of what Europe already has and turns it into one picture and one decision." TODO: team names here if wanted.</aside>
+</section>
+
+<!-- 3 INSIGHT -->
+<section class="slide">
+  <h2>Forest-based pattern detection<br>for illegal immigration</h2>
+  <div class="art">
+    <svg viewBox="0 0 1200 430" aria-label="A group walks through a silent forest across the border; at the road it radios the pickup car; a ground post hears it">
+      <path d="M60 400C150 380 210 410 300 395" class="l" style="stroke-width:5"/><text x="60" y="428" class="s">BORDER</text>
+      <use href="#i-tree" transform="translate(150 300)"/><use href="#i-tree" transform="translate(230 250)"/><use href="#i-tree" transform="translate(440 330)"/><use href="#i-tree" transform="translate(410 230)"/><use href="#i-tree" transform="translate(520 290)"/><use href="#i-tree" transform="translate(560 200)"/><use href="#i-tree" transform="translate(300 190)"/><use href="#i-tree" transform="translate(640 320)"/>
+      <path d="M230 395C300 330 380 300 470 260S640 200 750 180" class="l dash2 grey"/>
+      <g transform="translate(320 320)"><use href="#i-walk"/><use href="#i-walk" transform="translate(26 6)"/></g>
+      <text x="300" y="380" class="s">SILENT FOREST</text>
+      <path d="M680 120H1150" class="l" style="stroke-width:5"/><text x="1060" y="100" class="s">ROAD</text>
+      <use href="#i-walk" transform="translate(770 170)"/>
+      <use href="#i-car" transform="translate(960 150)"/>
+      <path d="M798 150a40 40 0 0132 -12M796 132a60 60 0 0148 -14" class="l red"/><path d="M918 132a40 40 0 00-32 -6M926 116a60 60 0 00-48 -8" class="l red"/>
+      <text x="860" y="60" text-anchor="middle" class="t" style="fill:var(--red)">RADIO / PHONE</text>
+      <use href="#i-post" transform="translate(1060 300)"/>
+      <path d="M1035 270L880 175" class="l red dash2" marker-end="url(#ahr)"/>
+      <text x="1060" y="365" text-anchor="middle">GROUND POST</text><text x="1060" y="388" text-anchor="middle" class="s">hears it, live</text>
+      <use href="#i-sat" transform="translate(150 70)"/><text x="200" y="78" class="s">trails, days later → the prior</text>
+    </svg>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>02</span></div>
+  <aside class="notes">~25 s. The documented pattern: a guided group on foot, a pickup car waiting on a road inside the border. At night the forest bands are near silent, so the radio or phone exchange at the rendezvous stands out. Satellites see the trails only afterwards; we use them as the prior (where to listen harder). GNSS jamming is the escalation case and an extrapolation, not the main story. TODO: source for "radio/phone contact at the pickup" before calling it documented.</aside>
+</section>
+
+<!-- 5 DEMO -->
+<section class="slide">
+  <h2 style="font-size:2.3em">At sea, Blue Border sees the boat first.<br>LineGuard decides who goes.</h2>
+  <div class="art">
+    <svg viewBox="0 0 1200 400" aria-label="Steps on the left; on the right, a coast where radar and camera detect a boat, LineGuard cues, a UAV and a patrol are tasked">
+      <g>
+        <text x="30" y="60" class="t" style="fill:var(--blue)">1 · RADAR + CAMERA + AIS GAP</text><text x="30" y="85" class="tag tg-mock">BLUE BORDER · MOCK CONNECTOR</text>
+        <text x="30" y="160" class="t" style="fill:var(--red)">2 · CUE</text><text x="30" y="185" class="s">fused with LineGuard's own posts</text>
+        <text x="30" y="260" class="t">3 · UAV CONFIRMS</text><text x="30" y="285" class="s">person-approved, abort / recall</text>
+        <text x="30" y="360" class="t">4 · PATROL INTERCEPTS</text><text x="30" y="385" class="s">case resolved, prior updated</text>
+      </g>
+      <g transform="translate(575 25) scale(.92)">
+        <path d="M200 0C170 60 225 110 195 170S150 280 180 360" class="l" style="stroke-width:5"/>
+        <text x="110" y="15" class="s">LAND</text><text x="240" y="15" class="s">SEA</text>
+        <path d="M330 290q14 -10 28 0t28 0t28 0M540 120q14 -10 28 0t28 0t28 0M420 350q14 -10 28 0t28 0t28 0" class="l thin grey"/>
+        <path d="M660 300C560 260 430 220 330 190L238 168" class="l red dash2" marker-end="url(#ahr)"/>
+        <use href="#i-ship" transform="translate(520 245) scale(.9)"/>
+        <use href="#i-radar" transform="translate(150 290)"/>
+        <path d="M170 275a180 180 0 01340 -40" class="l thin blue dash2"/>
+        <use href="#i-cam" transform="translate(260 60)"/><path d="M285 65L500 225" class="l thin blue dash2"/>
+        <circle cx="205" cy="165" r="28" class="l red" style="stroke-width:4"/><circle cx="205" cy="165" r="7" class="fred"/>
+        <use href="#i-uav" transform="translate(60 90)"/><path d="M88 102L174 150" class="l" marker-end="url(#ah)"/>
+        <use href="#i-car" transform="translate(60 230)"/><path d="M95 220L176 182" class="l" marker-end="url(#ah)"/>
+        <circle cx="330" cy="40" r="13" class="l thin blue"/><text x="330" y="46" text-anchor="middle" class="tag" style="fill:var(--blue)">1</text>
+        <circle cx="250" cy="130" r="13" class="l thin red"/><text x="250" y="136" text-anchor="middle" class="tag" style="fill:var(--red)">2</text>
+        <circle cx="25" cy="55" r="13" class="l thin"/><text x="25" y="61" text-anchor="middle" class="tag">3</text>
+        <circle cx="25" cy="275" r="13" class="l thin"/><text x="25" y="281" text-anchor="middle" class="tag">4</text>
+      </g>
+    </svg>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>03</span></div>
+  <aside class="notes">~35 s. If time allows, switch to the live dashboard (lineguard.space, Black Sea field; ↺ restarts). The Blue Border radar and camera detect first (mock connector, simulated feed); LineGuard fuses it with its own posts and tasks the response while the boat is still at sea, then the UAV confirms and the land patrol intercepts. Land version (Strandzha): the radio exchange at the pickup in a high-prior corridor goes to CUE; the same RF in a low-prior cell only reaches WATCH, which is why T1 matters. Don't quote accuracy figures: simulator and localiser share one model.</aside>
 </section>
 
 <!-- 4 SOLUTION: three terrains, one core -->
@@ -203,65 +271,6 @@ body.overview .counter { display: none; }
   <aside class="notes">~25 s. Same core, different sensors per terrain. Mountains (Strandzha): posts on the ridges listen for the radio at the pickup; Sentinel-2 trails set the prior. Sea (Black Sea): Blue Border radar, cameras and AIS already see the boat (mock connector); we fuse and task. Flat and populated (Evros, Podlasie, config presets in the demo): lots of normal RF, so the posts need a baseline of normal traffic and the patrol is the main responder. Fusion is the same everywhere: strength × agreement × corridor prior, NONE → WATCH → CUE, a person approves tasking, outcomes update the prior. TODO: the "normal-traffic baseline" for populated areas is a design idea, not built in the demo; say so if asked. Positioning: Frontex and the Copernicus Security Service own the eyes in space and in the air; we add the cheap ground layer and the decision of where scarce assets go.</aside>
 </section>
 
-<!-- 3 INSIGHT -->
-<section class="slide">
-  <h2>Forest-based pattern detection<br>for illegal immigration</h2>
-  <div class="art">
-    <svg viewBox="0 0 1200 430" aria-label="A group walks through a silent forest across the border; at the road it radios the pickup car; a ground post hears it">
-      <path d="M60 400C150 380 210 410 300 395" class="l" style="stroke-width:5"/><text x="60" y="428" class="s">BORDER</text>
-      <use href="#i-tree" transform="translate(150 300)"/><use href="#i-tree" transform="translate(230 250)"/><use href="#i-tree" transform="translate(440 330)"/><use href="#i-tree" transform="translate(410 230)"/><use href="#i-tree" transform="translate(520 290)"/><use href="#i-tree" transform="translate(560 200)"/><use href="#i-tree" transform="translate(300 190)"/><use href="#i-tree" transform="translate(640 320)"/>
-      <path d="M230 395C300 330 380 300 470 260S640 200 750 180" class="l dash2 grey"/>
-      <g transform="translate(320 320)"><use href="#i-walk"/><use href="#i-walk" transform="translate(26 6)"/></g>
-      <text x="300" y="380" class="s">SILENT FOREST</text>
-      <path d="M680 120H1150" class="l" style="stroke-width:5"/><text x="1060" y="100" class="s">ROAD</text>
-      <use href="#i-walk" transform="translate(770 170)"/>
-      <use href="#i-car" transform="translate(960 150)"/>
-      <path d="M798 150a40 40 0 0132 -12M796 132a60 60 0 0148 -14" class="l red"/><path d="M918 132a40 40 0 00-32 -6M926 116a60 60 0 00-48 -8" class="l red"/>
-      <text x="860" y="60" text-anchor="middle" class="t" style="fill:var(--red)">RADIO / PHONE</text>
-      <use href="#i-post" transform="translate(1060 300)"/>
-      <path d="M1035 270L880 175" class="l red dash2" marker-end="url(#ahr)"/>
-      <text x="1060" y="365" text-anchor="middle">GROUND POST</text><text x="1060" y="388" text-anchor="middle" class="s">hears it, live</text>
-      <use href="#i-sat" transform="translate(150 70)"/><text x="200" y="78" class="s">trails, days later → the prior</text>
-    </svg>
-  </div>
-  <div class="foot"><span class="logo">LINEGUARD</span><span>03</span></div>
-  <aside class="notes">~25 s. The documented pattern: a guided group on foot, a pickup car waiting on a road inside the border. At night the forest bands are near silent, so the radio or phone exchange at the rendezvous stands out. Satellites see the trails only afterwards; we use them as the prior (where to listen harder). GNSS jamming is the escalation case and an extrapolation, not the main story. TODO: source for "radio/phone contact at the pickup" before calling it documented.</aside>
-</section>
-
-<!-- 5 DEMO -->
-<section class="slide">
-  <h2 style="font-size:2.3em">At sea, Blue Border sees the boat first.<br>LineGuard decides who goes.</h2>
-  <div class="art">
-    <svg viewBox="0 0 1200 400" aria-label="Steps on the left; on the right, a coast where radar and camera detect a boat, LineGuard cues, a UAV and a patrol are tasked">
-      <g>
-        <text x="30" y="60" class="t" style="fill:var(--blue)">1 · RADAR + CAMERA + AIS GAP</text><text x="30" y="85" class="tag tg-mock">BLUE BORDER · MOCK CONNECTOR</text>
-        <text x="30" y="160" class="t" style="fill:var(--red)">2 · CUE</text><text x="30" y="185" class="s">fused with LineGuard's own posts</text>
-        <text x="30" y="260" class="t">3 · UAV CONFIRMS</text><text x="30" y="285" class="s">person-approved, abort / recall</text>
-        <text x="30" y="360" class="t">4 · PATROL INTERCEPTS</text><text x="30" y="385" class="s">case resolved, prior updated</text>
-      </g>
-      <g transform="translate(575 25) scale(.92)">
-        <path d="M200 0C170 60 225 110 195 170S150 280 180 360" class="l" style="stroke-width:5"/>
-        <text x="110" y="15" class="s">LAND</text><text x="240" y="15" class="s">SEA</text>
-        <path d="M330 290q14 -10 28 0t28 0t28 0M540 120q14 -10 28 0t28 0t28 0M420 350q14 -10 28 0t28 0t28 0" class="l thin grey"/>
-        <path d="M660 300C560 260 430 220 330 190L238 168" class="l red dash2" marker-end="url(#ahr)"/>
-        <use href="#i-ship" transform="translate(520 245) scale(.9)"/>
-        <use href="#i-radar" transform="translate(150 290)"/>
-        <path d="M170 275a180 180 0 01340 -40" class="l thin blue dash2"/>
-        <use href="#i-cam" transform="translate(260 60)"/><path d="M285 65L500 225" class="l thin blue dash2"/>
-        <circle cx="205" cy="165" r="28" class="l red" style="stroke-width:4"/><circle cx="205" cy="165" r="7" class="fred"/>
-        <use href="#i-uav" transform="translate(60 90)"/><path d="M88 102L174 150" class="l" marker-end="url(#ah)"/>
-        <use href="#i-car" transform="translate(60 230)"/><path d="M95 220L176 182" class="l" marker-end="url(#ah)"/>
-        <circle cx="330" cy="40" r="13" class="l thin blue"/><text x="330" y="46" text-anchor="middle" class="tag" style="fill:var(--blue)">1</text>
-        <circle cx="250" cy="130" r="13" class="l thin red"/><text x="250" y="136" text-anchor="middle" class="tag" style="fill:var(--red)">2</text>
-        <circle cx="25" cy="55" r="13" class="l thin"/><text x="25" y="61" text-anchor="middle" class="tag">3</text>
-        <circle cx="25" cy="275" r="13" class="l thin"/><text x="25" y="281" text-anchor="middle" class="tag">4</text>
-      </g>
-    </svg>
-  </div>
-  <div class="foot"><span class="logo">LINEGUARD</span><span>04</span></div>
-  <aside class="notes">~35 s. If time allows, switch to the live dashboard (lineguard.space, Black Sea field; ↺ restarts). The Blue Border radar and camera detect first (mock connector, simulated feed); LineGuard fuses it with its own posts and tasks the response while the boat is still at sea, then the UAV confirms and the land patrol intercepts. Land version (Strandzha): the radio exchange at the pickup in a high-prior corridor goes to CUE; the same RF in a low-prior cell only reaches WATCH, which is why T1 matters. Don't quote accuracy figures: simulator and localiser share one model.</aside>
-</section>
-
 <!-- 2 PROBLEM -->
 <section class="slide">
   <h2>Sensors are everywhere.<br>Decisions are not.</h2>
@@ -289,24 +298,23 @@ body.overview .counter { display: none; }
   <h2>What a ground layer costs.</h2>
   <div class="nums">
     <div class="num"><b>52</b><span>posts on ~172 km of the Strandzha border, as in the demo</span></div>
-    <div class="num"><b>€0.5–1.6 M</b><span>set-up for Strandzha · €1.2–3.9 M over 5 years</span></div>
-    <div class="num"><b>20</b><span>posts for a first pilot, Malko Tarnovo to the coast (~67 km) · €0.7–2.3 M over 5 years</span></div>
-    <div class="num"><b>51–70 %</b><span>of the 5-year cost is software and operations, so we sell a service per field-year</span></div>
+    <div class="num"><b>€0.5–1.6 M</b><span>set-up for Strandzha<br>€1.2–3.9 M over 5 years</span></div>
+    <div class="num"><b>20</b><span>posts for a first pilot, Malko Tarnovo to the coast (~67 km)<br>€0.7–2.3 M over 5 years</span></div>
+    <div class="num"><b>51–70 %</b><span>of the 5-year cost is software and operations: we sell a service per field-year</span></div>
   </div>
-  <p class="est">Best-case estimates · EUR 2026, ex-VAT, drones excluded · For scale: Bulgaria's 2025 camera and anti-drone line, ≈ €86.9 M (media), does a different job</p>
+  <p class="est">Best-case estimates · EUR 2026, ex-VAT, drones excluded · For scale: Bulgaria's 2025 camera and anti-drone line ≈ €86.9 M (media), a different job</p>
   <div class="logos">
-    <div class="slot">Copernicus logo<br><small>register the licence first</small></div>
-    <div class="slot">CASSINI logo<br><small>EUSPA participant pack</small></div>
+    <img src="img/cassini.png" alt="CASSINI #EUSpace Hackathons and Mentoring">
     <p>Built at an EUSPA CASSINI Hackathon. Uses <b>Copernicus</b> data (the EU's Earth observation programme, managed by the European Commission) and <b>Galileo OSNMA</b>. Next funding: CASSINI Challenges (€100k), Horizon Europe border call (~€4 M per consortium project).</p>
   </div>
   <div class="foot"><span class="logo">LINEGUARD</span><span>06</span></div>
-  <aside class="notes">~25 s. All costs are BEST-CASE ESTIMATES from research/06-budget-and-financing.md (EUR 2026, ex-VAT, drones excluded); say "estimate" out loud. Do not say "cheaper wall", "EUR 1 M prize" or "EUR 600 M package". The €86.9 M comparison is confirmed in media but is continuous camera coverage, a different job. Who pays at scale: the Border Police (BMVI or its successor fund); we can't apply to BMVI ourselves. Horizon Europe border call deadline 4 Nov 2027, consortium only. LOGOS (TODO before the pitch): Copernicus logo only after accepting the licence and registering; no endorsement implied, not combined with other logos, no changes beyond resizing. CASSINI logo from the EUSPA pack. No Galileo, EC, EU flag or partner logos (Frontex, Border Police etc.): names in text only. If the logos are not ready, delete the two slots. Kept from the removed "what is real" slide: only Copernicus and Galileo data are real; posts, routes, UAV, patrols and Blue Border connectors are simulated or mock. Guard rails: 1 km geofence, a person approves every launch, jamming only by an army team, OSNMA failure is a warning sign, not proof. From the removed Next slide, if asked: roadmap = direction-finding antennas, drone RF detection, learning loop (all shown simulated in the demo); planned certifications, none held today: CE (RED, ETSI EN 303 413), Cyber Resilience Act, AI Act high-risk conformity by Dec 2027, DPIA + FRIA before the pilot, ISO 27001 before procurement; ask (TODO agree as a team): a pilot sector, read access to existing feeds, a route to Frontex / Copernicus Security Service.</aside>
+  <aside class="notes">~25 s. All costs are BEST-CASE ESTIMATES from research/06-budget-and-financing.md (EUR 2026, ex-VAT, drones excluded); say "estimate" out loud. Do not say "cheaper wall", "EUR 1 M prize" or "EUR 600 M package". The €86.9 M comparison is confirmed in media but is continuous camera coverage, a different job. Who pays at scale: the Border Police (BMVI or its successor fund); we can't apply to BMVI ourselves. Horizon Europe border call deadline 4 Nov 2027, consortium only. LOGOS (TODO before the pitch): Copernicus logo only after accepting the licence and registering; no endorsement implied, not combined with other logos, no changes beyond resizing. CASSINI logo from the EUSPA pack. No Galileo, EC, EU flag or partner logos (Frontex, Border Police etc.): names in text only. CASSINI logo is on the slide; no Copernicus logo until the licence is registered. Kept from the removed "what is real" slide: only Copernicus and Galileo data are real; posts, routes, UAV, patrols and Blue Border connectors are simulated or mock. Guard rails: 1 km geofence, a person approves every launch, jamming only by an army team, OSNMA failure is a warning sign, not proof. From the removed Next slide, if asked: roadmap = direction-finding antennas, drone RF detection, learning loop (all shown simulated in the demo); planned certifications, none held today: CE (RED, ETSI EN 303 413), Cyber Resilience Act, AI Act high-risk conformity by Dec 2027, DPIA + FRIA before the pilot, ISO 27001 before procurement; ask (TODO agree as a team): a pilot sector, read access to existing feeds, a route to Frontex / Copernicus Security Service.</aside>
 </section>
 
 <!-- FUTURE PROJECTIONS -->
 <section class="slide">
   <h2>Future projections</h2>
-  <div class="art">
+  <div class="art" style="flex:1 1 0">
     <svg class="proj" viewBox="0 0 1200 440" aria-label="Timeline from the hackathon to a pilot and procurement, and the border forces we approach with a ready-made solution for their own area">
       <path d="M60 90H1140" class="l" style="stroke-width:4"/>
       <g><circle cx="110" cy="90" r="12" class="fred"/><text x="110" y="50" text-anchor="middle" class="t">NOW</text><text x="110" y="130" text-anchor="middle" class="s">working demo,</text><text x="110" y="150" text-anchor="middle" class="s">4 fields</text></g>
@@ -336,8 +344,26 @@ body.overview .counter { display: none; }
       </g>
     </svg>
   </div>
+  <div class="partners">
+    <span class="plabel">Potential partners</span>
+    <img src="img/frontex.png" alt="Frontex" style="height:1.9em">
+    <img src="img/bg-border-police.png" alt="Bulgarian Border Police" style="height:3em">
+    <span class="pnote">Organisations we are approaching · no partnership or endorsement exists yet</span>
+  </div>
   <div class="foot"><span class="logo">LINEGUARD</span><span>07</span></div>
-  <aside class="notes">~20 s. Go-to-market: we don't sell a generic platform; we walk into Frontex and each national border force with their own area of interest already modelled (border line, posts, corridors from Sentinel-2) and the connectors to their existing systems. None of these organisations is a partner or customer yet: names only, no logos. Dates and figures from research/06-budget-and-financing.md (best-case plan): CASSINI Challenges €100k needs TRL ≥ 5; Horizon Europe border call ~€4 M per project, consortium only, deadline 4 Nov 2027; AI Act high-risk conformity and Cyber Resilience Act by Dec 2027; CE (RED, ETSI EN 303 413) before the 2028 pilot; first procurement ~2030, paid by the Border Police (BMVI or successor fund; we can't apply to BMVI ourselves). TODO: confirm which national force covers each field (Evros: Hellenic Police border guard units; Podlasie: Straż Graniczna) and whether Frontex is a buyer or a door-opener.</aside>
+  <aside class="notes">~20 s. Go-to-market: we don't sell a generic platform; we walk into Frontex and each national border force with their own area of interest already modelled (border line, posts, corridors from Sentinel-2) and the connectors to their existing systems. None of these organisations is a partner or customer yet; the slide says so under the logos. Galileo logo left off: its trademarks are excluded from reuse without permission (GSC legal notice). Dates and figures from research/06-budget-and-financing.md (best-case plan): CASSINI Challenges €100k needs TRL ≥ 5; Horizon Europe border call ~€4 M per project, consortium only, deadline 4 Nov 2027; AI Act high-risk conformity and Cyber Resilience Act by Dec 2027; CE (RED, ETSI EN 303 413) before the 2028 pilot; first procurement ~2030, paid by the Border Police (BMVI or successor fund; we can't apply to BMVI ourselves). TODO: confirm which national force covers each field (Evros: Hellenic Police border guard units; Podlasie: Straż Graniczna) and whether Frontex is a buyer or a door-opener.</aside>
+</section>
+
+<!-- TEAM -->
+<section class="slide">
+  <h2>Team</h2>
+  <div class="team">
+    <div class="member"><svg viewBox="-40 -40 80 80"><circle cx="0" cy="-10" r="14" class="l"/><path d="M-28 34a28 28 0 0156 0" class="l"/></svg><b>Orlin Kralov</b><span>CEO</span></div>
+    <div class="member"><svg viewBox="-40 -40 80 80"><circle cx="0" cy="-10" r="14" class="l"/><path d="M-28 34a28 28 0 0156 0" class="l"/></svg><b>Boyan Stoyanov</b><span>Technical Lead</span></div>
+    <div class="member"><svg viewBox="-40 -40 80 80"><circle cx="0" cy="-10" r="14" class="l"/><path d="M-28 34a28 28 0 0156 0" class="l"/></svg><b>Aleksandra Pironkova</b><span>Business Ops Chief</span></div>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>08</span></div>
+  <aside class="notes">~10 s. One line each, or skip if time is short.</aside>
 </section>
 
 <!-- 7 CLOSE -->
