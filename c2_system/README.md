@@ -1,5 +1,7 @@
 # Lineguard C2 mock-up
 
+**Concept in one paragraph.** Lineguard is a cheap ground layer and a fusion/cueing layer that sits on top of the systems already on the border. Copernicus (real Sentinel-2 change detection) marks which corridors matter. Lineguard's posts listen: at night the radio bands in the forest are near silent, so a guide's handheld radio and the pickup driver's phone are what give a crossing away (RF-first); GNSS jamming is kept as the escalation case. On the coast, Lineguard fuses the existing Blue Border radar / AIS / camera feeds (MOCK connector) with its own posts. Fusion raises a cell to CUE, a person approves the UAV launch, the UAV re-aims at every new tower fix and confirms, and a ground patrol intercepts. Only the Copernicus and Galileo data are real; the rest is simulated and labelled so.
+
 Single-page map dashboard that plays back precomputed, seeded scenarios in four fields of operations. Tiers: T1 space-based change detection (Copernicus, real), T2 ground posts (radio activity and GNSS integrity, simulated), T3 tasking of a UAV or a VHR satellite with a confirmation loop (simulated). The main story is RF-first: a guided group crosses on foot with handheld radios and is collected by a pickup van; the posts hear the radio exchange at the pickup, the T1 corridor prior lifts it to CUE, a UAV confirms.
 
 ```bash
@@ -45,8 +47,8 @@ Each field has its own network and scenario (`sim/scenarios/<id>.json`, real lin
 
 | Field | Posts | First CUE | CONFIRMED | Depth |
 | --- | --- | --- | --- | --- |
-| strandzha | 52 | 22:32 | 23:01 | deep (the land RF add-on story) |
-| blacksea | 22 (Lineguard RF add-on) + 12 Blue Border (MOCK) | 21:40 | 21:56 | sea: the Blue Border integration proof |
+| strandzha | 52 | 22:32 | 23:03 | deep (the land RF add-on story) |
+| blacksea | 22 (Lineguard RF add-on) + 12 Blue Border (MOCK) | 21:40 | 21:57 | sea: the Blue Border integration proof |
 | evros | 34 | 21:50 | 22:06 | config preset |
 | podlasie | 57 | 22:08 | 22:34 | config preset |
 
@@ -102,7 +104,7 @@ Friendly patrols (F1 Border Police, F2 Frontex) send signed, encrypted position 
 1. Day −10: T1 change: the documented channel's stretch behind the border gets corridor prior 0.85.
 2. 21:40: the guided group crosses on foot with UHF radios; posts P22/R22 hear faint bursts → WATCH.
 3. ~22:22: the group waits at the first road; radio exchange with the pickup van's driver (bursts every 30 s), phones at the end → coordination + prior → CUE 22:32 → UAV tasked.
-4. 22:55: the group boards the van; the UAV finds the van, operator CONFIRMED 23:01 (learning-loop label logged).
+4. 22:55: the group boards the van; the UAV finds the van, operator CONFIRMED 23:03 (learning-loop label logged).
 5. 22:40: friendly patrol F1's declared counter-UAS jammer → suppressed. 22:50: single-post jamming false positive at P05 → no escalation.
 6. 23:00: the same radio and phone activity on a road in a low-prior area → WATCH only. That is why T1 matters.
 7. 23:24: a vehicle with a GNSS jammer shadows F1 → flagged hostile (escalation, an extrapolation).
@@ -110,11 +112,11 @@ Friendly patrols (F1 Border Police, F2 Frontex) send signed, encrypted position 
 
 ## Black Sea: the Blue Border integration proof (simulated)
 
-The sea field shows Lineguard as a fusion layer on top of the existing system, **Blue Border** (from the team's open-source research, not independently verified: 12 fixed posts, 2 mobile ground units, 12 boats, radar to 24 nm for large vessels and 12 nm for small craft, FLIR thermal, AIS, ops centres Sozopol / Galata / Burgas / Sofia, EUROSUR feed). Post positions on the map are notional. The chain: a low-freeboard rubber boat at 6 kt (the team's research) is a Blue Border radar track (small craft, AIS dark) from 21:30 → EO/IR cue at BB07 Obzor 21:36 (assumed 10 km camera range) → AIS gap 21:40 → Lineguard fusion (radar + camera + AIS gap, inside the T1 corridor) = CUE 21:40 → primary responder: Border Police land patrol (Nesebar, MOCK) or cutter Sozopol 1, UAV for verification → UAV has the boat 21:55, confirmed 21:56 → beach landing near Emona 21:57, where the Lineguard RF add-on posts hear the group's radios → on foot → pickup van → the land patrol, tasked at the CUE, is on scene at 22:06 while the group is still on foot. The map's dotted cyan "tracked by" line shows which sensor holds the target at each moment (radar post, then UAV or RF posts). Lineguard's own posts are labelled "RF add-on". The connector panel lists the Blue Border feeds (radar, AIS, EO/IR, boat AVL, ops-centre link / EUROSUR) as a demo connector, not a live integration. Responder bases, speeds and the EO/IR range are assumptions.
+The sea field shows Lineguard as a fusion layer on top of the existing system, **Blue Border** (from the team's open-source research, not independently verified: 12 fixed posts, 2 mobile ground units, 12 boats, radar to 24 nm for large vessels and 12 nm for small craft, FLIR thermal, AIS, ops centres Sozopol / Galata / Burgas / Sofia, EUROSUR feed). Post positions on the map are notional. The chain: a low-freeboard rubber boat at 6 kt (the team's research) is a Blue Border radar track (small craft, AIS dark) from 21:30 → EO/IR cue at BB07 Obzor 21:36 (assumed 10 km camera range) → AIS gap 21:40 → Lineguard fusion (radar + camera + AIS gap, inside the T1 corridor) = CUE 21:40 → primary responder: Border Police land patrol (Nesebar, MOCK) or cutter Sozopol 1, UAV for verification → UAV has the boat 21:56, confirmed 21:57 → beach landing near Emona 21:57, where the Lineguard RF add-on posts hear the group's radios → on foot → pickup van → the land patrol, tasked at the CUE, is on scene at 22:06 while the group is still on foot. The map's dotted cyan "tracked by" line shows which sensor holds the target at each moment (radar post, then UAV or RF posts). Lineguard's own posts are labelled "RF add-on". The connector panel lists the Blue Border feeds (radar, AIS, EO/IR, boat AVL, ops-centre link / EUROSUR) as a demo connector, not a live integration. Responder bases, speeds and the EO/IR range are assumptions.
 
 ## Interception (simulated)
 
-After CONFIRMED the response is dispatched: on the sea field the fastest Blue Border / Border Police responder (land patrol Nesebar, MOCK), on land a Border Police ground patrol from the UAV's base town (assumed, 60 km/h). It drives the shared road network to the drawn target, re-planning every 2 min; "on scene" within 300 m, "handover" 2 min later, which releases the UAV. The T3 card shows the ETA, then the time to interdiction from the CUE. Times per field (CONFIRMED → on scene): Strandzha 23:01 → 23:28, Black Sea (tasked at the CUE) 21:40 → 22:06, Evros 22:06 → 22:32, Podlasie 22:34 → 23:01.
+After CONFIRMED the response is dispatched: on the sea field the fastest Blue Border / Border Police responder (land patrol Nesebar, MOCK), on land a Border Police ground patrol from the UAV's base town (assumed, 60 km/h). It drives the shared road network to the drawn target, re-planning every 2 min; "on scene" within 300 m, "handover" 2 min later, which releases the UAV. The T3 card shows the ETA, then the time to interdiction from the CUE. Times per field (dispatched → on scene): Strandzha 23:03 → 23:30, Black Sea 21:40 → 22:06, Evros 22:06 → 22:32, Podlasie 22:34 → 23:01.
 
 ## Mock connectors
 
@@ -125,9 +127,18 @@ Everything Blue Border in the demo is a **MOCK**, labelled so on screen: `data/b
 1. Open `http://<host>:8080/?field=strandzha` (or `?field=blacksea` for the Blue Border story). The demo opens 6 min before the first CUE and plays.
 2. Set the speed (bottom right) to 30× and pause with ▶/❚❚ (or space) wherever you want to talk:
    - at **CUE** (Strandzha 22:32: the radio exchange at the pickup inside a known corridor; Black Sea 21:40: Blue Border radar + camera + AIS gap fused, patrol tasked, UAV to verify): the tasking card and the "DF" posts' crossed bearings.
-   - at **CONFIRMED** (Strandzha 23:01, Black Sea 21:56): the UAV's thermal view finds the target; the feed logs a learning label.
+   - at **CONFIRMED** (Strandzha 23:03, Black Sea 21:57): the UAV's thermal view finds the target; the feed logs a learning label.
 3. Press **Contrast event**: the same radio and phone activity in a low-prior area stays on WATCH. That is why T1 matters.
 4. **↺** (next to play) restarts the demo from its start for the next audience.
+
+## Operator control, safety and legal guard rails (simulated)
+
+- **Human in the loop:** the T3 card shows the launch as approved by the operator, an **Abort / Recall UAV** button (the UAV turns, flies straight back to its base and lands) and **Confirm / Not a person / Unsure** verdicts.
+- **Geofence:** on land borders an amber line 1 km inside the border; the UAV slides along it or holds there and never follows a target across.
+- **Jamming is military:** the friendly unit with a counter-UAS jammer is an **Army anti-drone team**, not a Border Police patrol.
+- **Neutral wording:** the invented corridor layer is **Illustrative routes (invented)**; Galileo OSNMA failing is "a warning sign, not proof"; the signal-model assumptions are printed in the legend; thermal detection is ~1 km for vehicles and ~0.4 km for a person (assumed).
+- **UAV pursuit:** every 30 s the UAV re-aims at the latest fused fix from the towers (the drawn target and its predicted road path), ignores tracks from other incidents, and without a new fix flies to the last fix and searches ahead along the road.
+- **Demo controls:** ▶/❚❚ and ↺ (restart) next to the timeline; **Jump to CUE** (3 min before the CUE, 30×), Main event, Contrast event. Focus mode (FOC) is on by default.
 
 ## Known limitations
 

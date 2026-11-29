@@ -1594,15 +1594,30 @@ def run(sc, layout, mode):
             # else the farthest one. A new fix moves the aim point at once.
             # (only this incident's track: a fix far from where the target was last estimated is another incident)
             mine = track_out and (uav.get("last_est") is None or math.dist(to_xy(track_out["pos"]), uav["last_est"]) <= 4.0 + uav["kmpm"] * 2)
-            if mine and not uav["acquired"] and not uav.get("rtb"):
-                uav["last_est"] = to_xy(track_out["pos"])
+            fresh = mine and track_out["source"] in ("posts", "uav")  # a new fix from the towers this step
+            if mine and fresh and not uav["acquired"] and not uav.get("rtb"):
+                uav["last_est"] = uav["last_fix"] = to_xy(track_out["pos"])
                 path_xy = [to_xy(p_) for p_ in track_out["path"]]
+                uav["last_path"], uav["last_fix_t"], uav["at_fix"] = path_xy, now_min, False
                 lag = max(0.0, uav["ready"] - now_min)
                 aim = next(((tau_, q_) for tau_, q_ in enumerate(path_xy) if math.dist(uav["xy"], q_) / uav["kmpm"] + lag <= tau_), None)
                 tau, ip = aim if aim else (len(path_xy) - 1, path_xy[-1])
-                if uav.get("tgt") and math.hypot(ip[0] - uav["tgt"][0], ip[1] - uav["tgt"][1]) > 0.5:
-                    retargets += 1
-                uav["tgt"], uav["tau"], uav["r"], uav["how"] = list(ip), tau, track_out["sigma_km"] * 2, "road"
+                # re-aim only when the new aim point really differs: small wobble in the estimate is not chased
+                if not uav.get("tgt") or math.hypot(ip[0] - uav["tgt"][0], ip[1] - uav["tgt"][1]) > 0.4:
+                    if uav.get("tgt"):
+                        retargets += 1
+                    uav["tgt"] = list(ip)
+                uav["tau"], uav["r"], uav["how"] = tau, track_out["sigma_km"] * 2, "road"
+            elif not uav["acquired"] and not uav.get("rtb") and uav.get("last_fix") is not None:
+                # no new fix: fly to the last triangulated location; once there, search ahead along the
+                # predicted road from it (where the target most likely went since)
+                if not uav.get("at_fix") and math.dist(uav["xy"], uav["last_fix"]) < 0.3:
+                    uav["at_fix"] = True
+                if not uav.get("at_fix"):
+                    uav["tgt"] = list(uav["last_fix"])
+                elif uav.get("last_path"):
+                    k_ = min(len(uav["last_path"]) - 1, int(now_min - uav["last_fix_t"]) + 1)
+                    uav["tgt"] = list(uav["last_path"][k_])
             phase = "launching" if now_min < uav["ready"] else "en route"
             # battery: linear drain over the assumed endurance from launch (assumption, no load model)
             air_min = max(0.0, now_min - uav["ready"]) if not uav.get("landed") else uav["landed_air"]
