@@ -1020,16 +1020,25 @@
 
   // Blue force tracking: friendlies from their signed, OSNMA-authenticated position reports (simulated).
   // Only a friendly's own declared emitter is ignored; anything else near it is still tracked.
+  // patrol markers are kept and moved; they are rebuilt only when their look changes (no flicker)
+  const friendMk = new Map();
   function renderFriendlies(f) {
-    friendLayer.clearLayers();
+    friendLayer.eachLayer((l) => { if (!l._keepFriend) friendLayer.removeLayer(l); });
+    const seen = new Set();
     (f.friendlies || []).forEach((x) => {
       const ll = L.latLng(x.pos[1], x.pos[0]);
       const col = x.silent ? C.muted : C.friend;
       const tag = x.silent ? `SILENT since ${x.since}` : x.auth === 'UNAUTH' ? 'GNSS jammed: position unauthenticated' : x.cuas ? 'C-UAS on (declared)' : 'OSNMA OK';
-      L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.patrol(col, 'rgba(0,0,0,.55)', x.silent)}<span>${x.short || x.id} · ${tag}</span></div>`, iconSize: [230, (SQUARE ? 20 : 16) * APP6_K], iconAnchor: [10 * APP6_K, (SQUARE ? 10 : 8) * APP6_K] }) })
+      seen.add(x.id);
+      const fkey = `${x.silent}|${x.auth}|${tag}`, old = friendMk.get(x.id);
+      if (old && old.key === fkey) { old.m.setLatLng(ll); if (x.cuas && !x.silent) L.circle(ll, { radius: 400, color: C.friend, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(friendLayer); return; }
+      if (old) friendLayer.removeLayer(old.m);
+      const mk = L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="bft${x.silent ? ' silent' : ''}${x.auth === 'UNAUTH' ? ' unauth' : ''}">${SYM.patrol(col, 'rgba(0,0,0,.55)', x.silent)}<span>${x.short || x.id} · ${tag}</span></div>`, iconSize: [230, (SQUARE ? 20 : 16) * APP6_K], iconAnchor: [10 * APP6_K, (SQUARE ? 10 : 8) * APP6_K] }) })
         .bindTooltip(`${x.label}<br>${x.silent ? `No report since ${x.since}; last known position` : `Signed position report, ${x.auth}`}${x.cuas ? '<br>Declared emitter: counter-UAS jammer ON' : ''}<br>(simulated)`).addTo(friendLayer);
+      mk._keepFriend = true; friendMk.set(x.id, { m: mk, key: fkey });
       if (x.cuas && !x.silent) L.circle(ll, { radius: 400, color: C.friend, weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(friendLayer);
     });
+    for (const [id, o] of friendMk) if (!seen.has(id)) { friendLayer.removeLayer(o.m); friendMk.delete(id); }
     const b = f.bft;
     if (b && f.loc) {
       const fl = L.latLng(f.loc.lat, f.loc.lon);
@@ -1455,11 +1464,13 @@
   let trkMk = null, trkKey = '';
   function renderTrack(f, slow = true) {
     const tr = f.track;
-    if (!tr) { predLayer.clearLayers(); trkMk = null; return; }
+    if (!tr) { predLayer.clearLayers(); trkMk = null; trkKey = ''; return; }
     const uavSrc0 = tr.source === 'uav', atSea0 = TL.meta.site.id === 'blacksea' && !inAoi(tr.pos);
     const key = `${uavSrc0}|${atSea0}|${tr.source}|${tr.phase || ''}`;
-    if (!slow && trkMk && key === trkKey) { trkMk.setLatLng([tr.pos[1], tr.pos[0]]); return; }
-    predLayer.clearLayers();
+    if (trkMk && key === trkKey) trkMk.setLatLng([tr.pos[1], tr.pos[0]]);
+    if (!slow && trkMk && key === trkKey) return;
+    // rebuild the prediction cone, but keep the target marker itself: recreating it every tick made it flicker
+    predLayer.eachLayer((l) => { if (l !== trkMk) predLayer.removeLayer(l); });
     const path = tr.path.map(([x, y]) => L.latLng(y, x));
     const rAt = (i) => { const p = [{ t: 0, r: tr.sigma_km * 2 }, ...tr.pred.map((q) => ({ t: q.t_min, r: q.r_km }))]; for (let k = 1; k < p.length; k++) if (i <= p[k].t) { const a = p[k - 1], b = p[k]; return a.r + (b.r - a.r) * (i - a.t) / (b.t - a.t); } return p[p.length - 1].r; };
     const left = [], right = [];
@@ -1483,9 +1494,12 @@
     const atSea = tr.phase ? tr.phase === 'Boat inbound' : TL.meta.site.id === 'blacksea' && !inAoi(tr.pos);
     const tfill = uavSrc ? C.hostile : 'rgba(0,0,0,.7)';
     const tsym = atSea ? SYM.hboat(C.hostile, tfill) : SYM.hvehicle(C.hostile, tfill);
+    if (trkMk && key === trkKey) return;  // same look: the marker stays as it is
+    if (trkMk) predLayer.removeLayer(trkMk);
     trkKey = key;
-    setTimeout(() => trkMk && trkMk.getElement() && trkMk.getElement().classList.add('trkmk'), 0);
-    trkMk = L.marker([tr.pos[1], tr.pos[0]], { icon: symIcon(tsym, 18, atSea ? 18 : 22, tr.phase ? tr.phase.toUpperCase() : atSea ? 'BOAT' : (uavSrc ? '' : 'TRK')) })
+    const ticon = symIcon(tsym, 18, atSea ? 18 : 22, tr.phase ? tr.phase.toUpperCase() : atSea ? 'BOAT' : (uavSrc ? '' : 'TRK'));
+    ticon.options.className = 'trkmk';
+    trkMk = L.marker([tr.pos[1], tr.pos[0]], { icon: ticon })
       .bindTooltip(`Tracked vehicle, source: ${uavSrc ? 'UAV auto-track' : tr.source === 'posts' ? 'ground posts' : 'none (coasting)'}<br>Kalman filter, ${tr.fixes} fixes, ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
   }
 
@@ -1997,8 +2011,8 @@
 
   const peakScore = [];
   const patrolLayer = L.layerGroup().addTo(map);
+  let patrolMk = null, patrolKey = '', patrolLine = null;
   function renderPatrol(f) {
-    patrolLayer.clearLayers();
     const p = f.patrol, el = document.getElementById('tti');
     const cue = events.find((e) => e.properties.type === 'tasking');
     if (el) {
@@ -2006,9 +2020,15 @@
       else if (p.stage === 'en route') el.innerHTML = `<b>Interception:</b> ${p.label.replace(/ \(MOCK\)|, MOCK/, '')} en route, ETA ~${p.eta_min} min`;
       else { const m = cue ? Math.round((Date.parse(p.on_scene) - cue.ms) / 6e4) : null; el.innerHTML = `<b>Time to interdiction:</b> ${m != null ? `${m} min from CUE` : ''} (patrol ${p.stage})`; }
     }
-    if (!p) return;
-    if (p.path && p.path.length) L.polyline([[p.pos[1], p.pos[0]], ...p.path.map(([x, y]) => [y, x])], { color: C.friend, weight: 1.6, dashArray: '4 5', opacity: 0.8, interactive: false }).addTo(patrolLayer);
-    L.marker([p.pos[1], p.pos[0]], { icon: symIcon(p.kind === 'boat' ? SYM.hboat(C.friend, 'none') : SYM.patrol(C.friend, 'none'), 18, 18, p.stage === 'en route' ? `PATROL ETA ${p.eta_min}′` : 'PATROL ON SCENE') })
+    if (!p) { patrolLayer.clearLayers(); patrolMk = patrolLine = null; patrolKey = ''; return; }
+    const ll = [[p.pos[1], p.pos[0]], ...(p.path || []).map(([x, y]) => [y, x])];
+    if (ll.length > 1) { if (patrolLine) patrolLine.setLatLngs(ll); else patrolLine = L.polyline(ll, { color: C.friend, weight: 1.6, dashArray: '4 5', opacity: 0.8, interactive: false }).addTo(patrolLayer); }
+    else if (patrolLine) { patrolLayer.removeLayer(patrolLine); patrolLine = null; }
+    const lbl = p.stage === 'en route' ? `PATROL ETA ${p.eta_min}′` : 'PATROL ON SCENE', key = `${p.kind}|${lbl}`;
+    if (patrolMk && key === patrolKey) { patrolMk.setLatLng([p.pos[1], p.pos[0]]); return; }
+    if (patrolMk) patrolLayer.removeLayer(patrolMk);
+    patrolKey = key;
+    patrolMk = L.marker([p.pos[1], p.pos[0]], { icon: symIcon(p.kind === 'boat' ? SYM.hboat(C.friend, 'none') : SYM.patrol(C.friend, 'none'), 18, 18, lbl) })
       .bindTooltip(`${p.label}: ${p.stage} (interception, simulated)`).addTo(patrolLayer);
   }
   function render(i, flash) {

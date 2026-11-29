@@ -737,6 +737,7 @@ details.why[open] > summary::before { content: '▾ '; }
 body.focus .pquiet { opacity: .22; }
 body.focus.lowzoom .pquiet { opacity: .12; }
 body.focus .trkmk { z-index: 900 !important; }
+.trkmk .sym svg { transition: none; }
 body.focus .trkmk .sym svg { transform: scale(1.45); filter: drop-shadow(0 0 4px rgba(255, 77, 64, .9)); }
 body.focus .trkmk .sym .lbl { font-weight: 700; }
 .btnfocus.on { color: #000; background: var(--t2); }
