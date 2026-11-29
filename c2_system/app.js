@@ -690,6 +690,8 @@
       } else if (p.type === 'bb_eoir' || p.type === 'bb_ais_gap') {
         const open = ALERTS.find((x) => x.kind === 'bb' && x.status === 'active');
         if (open) { open.last = e.ms; open.sev = p.type === 'bb_eoir' ? 'high' : open.sev; open.note = d.label; }
+      } else if (p.type === 'patrol' && d.stage === 'resolved') {
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'resolved', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: 'Resolved: target stopped by the patrol', note: 'Incident closed; the UAV returns to base (simulated)' });
       } else if (p.type === 'patrol' && d.stage !== 'dispatched') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'patrol', ms: e.ms, last: e.ms, at, sev: 'info', status: 'active', posts: [], title: d.label, note: 'Interception (simulated)' });
       } else if (p.type === 'bb_landing') {
@@ -2058,8 +2060,15 @@
   const peakScore = [];
   const patrolLayer = L.layerGroup().addTo(map);
   let patrolMk = null, patrolKey = '', patrolLine = null;
+  let stopMk = null;
+  const RESOLVED = events.find((e) => e.properties.type === 'patrol' && (e.properties.details || {}).stage === 'resolved');
   function renderPatrol(f) {
     const p = f.patrol, el = document.getElementById('tti');
+    { // after the resolution the stopped target stays marked where the patrol holds it
+      const on = RESOLVED && (f.ms ?? Date.parse(f.t)) >= RESOLVED.ms;
+      if (on && !stopMk) { const [x0, y0] = RESOLVED.geometry.coordinates; stopMk = L.marker([y0, x0], { icon: symIcon(SYM.hvehicle(C.hostile, 'rgba(0,0,0,.7)'), 18, 22, 'STOPPED · RESOLVED') }).bindTooltip('Target stopped and held by the patrol (simulated)').addTo(map); }
+      else if (!on && stopMk) { map.removeLayer(stopMk); stopMk = null; }
+    }
     const cue = events.find((e) => e.properties.type === 'tasking');
     if (el) {
       if (!p) el.textContent = '';
@@ -2204,6 +2213,8 @@
     const u = f.uav, d = droneTask;
     if (u && /recalled/.test(u.phase || '')) return `<b>UAV recalled by the operator.</b> ${u.landed ? 'Back at base.' : 'Returning to base.'} The ground posts keep the track${hot.length ? ` (${near})` : ''}.`;
     if (top === 'CONFIRMED' || (u && u.acquired)) {
+      if (f.patrol && f.patrol.stage === 'handover') return `<b>Resolved.</b> Target stopped and held by the patrol; ${u && u.landed ? 'UAV back at base' : 'UAV returning to base'}.`;
+      if (f.patrol && f.patrol.stage === 'on scene') return '<b>Patrol on scene.</b> Target stopped; handover in progress.';
       if (u && u.landed) return '<b>Cleared.</b> Incident handed to ground units; UAV back at base.';
       if (u && u.rtb) return '<b>Cleared.</b> Incident handed to ground units; UAV returning to base.';
       if (u && u.acquired && !u.lock) return '<b>Lock lost.</b> UAV reacquiring; posts keep the track meanwhile.';

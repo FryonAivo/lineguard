@@ -788,6 +788,7 @@ def run(sc, layout, mode):
             ch.append(prev_[ch[-1]])
         return [pa] + ch[::-1] + [pb]
     patrol = None  # the interception: dispatched after CONFIRMED (simulated)
+    stopped = {}   # actor id -> position where the patrol stopped it
     uav = None    # predictive UAV
     naive = None  # comparison: UAV sent to the fix at CUE time and held there
     retargets = 0
@@ -991,6 +992,11 @@ def run(sc, layout, mode):
         step_idx = int((t - t0).total_seconds() // sc["step_s"])
         t_rel = (t - t0).total_seconds() / 60
         for a in sc["actors"]:
+            if a["id"] in stopped:  # stopped by the patrol: stays put, emitters off
+                pos, moving = list(stopped[a["id"]]), False
+                actors_now.append({"id": a["id"], "lon": round(pos[0], 5), "lat": round(pos[1], 5), "jam": False, "spoof": False, "rf": False,
+                                   "kind": a.get("kind", "vehicle"), "stopped": True})
+                continue
             if a.get("track"):  # time-stamped track (walk, wait, drive): visible from its first to its last point
                 pos, moving = track_position(a["track"], t_rel)
                 visible = a["track"][0][2] - 2 <= t_rel <= a["track"][-1][2] + a.get("linger_min", 0)
@@ -1804,6 +1810,15 @@ def run(sc, layout, mode):
                         f_ = left / d_; patrol["xy"] = (patrol["xy"][0] + (nxt[0] - patrol["xy"][0]) * f_, patrol["xy"][1] + (nxt[1] - patrol["xy"][1]) * f_); left = 0
                 if math.dist(patrol["xy"], here) <= 0.3:
                     patrol["on_scene"] = t
+                    # the patrol stops the target in its tracks: the tracked actor (and the group it picked up) stays here
+                    tid = (uav or {}).get("truth")
+                    tgt_act = next((a_ for a_ in actors_now if a_["id"] == tid), None) or min(
+                        (a_ for a_ in actors_now if a_.get("kind") != "uas"), key=lambda a_: dist_km([a_["lon"], a_["lat"]], to_ll(here)), default=None)
+                    if tgt_act and dist_km([tgt_act["lon"], tgt_act["lat"]], to_ll(here)) <= 1.5:
+                        stopped[tgt_act["id"]] = [tgt_act["lon"], tgt_act["lat"]]
+                        for a_ in sc["actors"]:
+                            if a_.get("handoff") == tgt_act["id"] or a_["id"] == tgt_act["id"]:
+                                stopped.setdefault(a_["id"], [tgt_act["lon"], tgt_act["lat"]])
                     ev(3, "patrol", t, 0.95, "tasking (simulated)", {"type": "Point", "coordinates": [round(v, 5) for v in to_ll(patrol["xy"])]},
                        {"stage": "on_scene", "label": f"Patrol on scene, {round((t - patrol['dispatched']).total_seconds() / 60)} min after dispatch",
                         "minutes": round((t - patrol["dispatched"]).total_seconds() / 60)})
@@ -1811,6 +1826,8 @@ def run(sc, layout, mode):
                 patrol["handover"] = t
                 ev(3, "patrol", t, 1.0, "tasking (simulated)", {"type": "Point", "coordinates": [round(v, 5) for v in to_ll(patrol["xy"])]},
                    {"stage": "handover", "label": "Handover: the patrol has the target; UAV released"})
+                ev(3, "patrol", t, 1.0, "tasking (simulated)", {"type": "Point", "coordinates": [round(v, 5) for v in to_ll(patrol["xy"])]},
+                   {"stage": "resolved", "label": "RESOLVED: the target is stopped and held by the patrol"})
                 if uav and not uav.get("rtb"):
                     uav["release"] = {"at": t.strftime("%H:%M"), "reason": "ground patrol on scene, incident handed over"}
             rem = sum(math.dist(p_, q_) for p_, q_ in zip([patrol["xy"]] + patrol["path"], patrol["path"])) if not patrol["on_scene"] else 0
