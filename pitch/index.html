@@ -81,6 +81,7 @@ svg.proj text.s { font-family: var(--sans); letter-spacing: 0; font-size: 18px; 
 .teamtext { font-size: 1.7em; line-height: 1.35; max-width: 30em; margin-top: 1em; }
 .names { margin-top: auto; margin-bottom: 1.6em; display: flex; justify-content: space-between; border-top: 3px solid var(--ink); padding-top: .8em; }
 .names b { font-family: var(--sans); font-stretch: 75%; font-weight: 800; font-size: 2.2em; }
+.ask { font-size: 1.5em; font-weight: 600; margin-top: 1em; max-width: 16em; line-height: 1.25; }
 .notes { display: none; }
 body.shownotes .slide.on .notes { display: block; position: absolute; left: 0; right: 0; bottom: 0; max-height: 40%; overflow: auto; background: #111; color: #eee; padding: 1em 5.5%; font-size: .8em; line-height: 1.5; font-family: var(--mono); }
 .notes::before { content: "SPEAKER NOTES"; display: block; color: #999; letter-spacing: .2em; font-size: .8em; margin-bottom: .4em; }
@@ -157,9 +158,31 @@ body.overview .counter { display: none; }
   <aside class="notes">~10 s. Roles if asked: Orlin Kralov, CEO; Boyan Stoyanov, Technical Lead; Aleksandra Pironkova, Business Ops Chief.</aside>
 </section>
 
+<!-- 2 PROBLEM -->
+<section class="slide">
+  <h2>Sensors are everywhere.<br>Decisions are not.</h2>
+  <div class="art">
+    <svg viewBox="0 0 1200 430" aria-label="Many sensors, each on its own screen, and one empty decision point">
+      <g transform="translate(110 80)"><use href="#i-sat"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">SATELLITE</text><text x="0" y="192" text-anchor="middle" class="s">days late</text></g>
+      <g transform="translate(290 80)"><use href="#i-radar"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">RADAR</text></g>
+      <g transform="translate(470 80)"><use href="#i-cam"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">CAMERA</text></g>
+      <g transform="translate(650 80)"><use href="#i-ship"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">AIS</text></g>
+      <g transform="translate(830 80)"><use href="#i-car"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">PATROL</text></g>
+      <path d="M110 285v25M290 260v50M470 260v50M650 260v50M830 260v50" class="l thin dash"/>
+      <path d="M110 310H830" class="l thin dash"/>
+      <path d="M840 310H1005" class="l thin dash" marker-end="url(#ah)"/>
+      <circle cx="1080" cy="310" r="62" class="l red dash2" style="stroke-width:4"/>
+      <text x="1080" y="326" text-anchor="middle" class="t" style="font-size:48px;fill:var(--red)">?</text>
+      <text x="1080" y="212" text-anchor="middle">UNIFIED DATA</text><text x="1080" y="234" text-anchor="middle">PLATFORM</text>
+    </svg>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>03</span></div>
+  <aside class="notes">~20 s. Contrarian opener: the gap isn't more sensors, it's the decision. Each system reports on its own screen. Satellites are a lagging indicator: anything visible at 10 m is already established. A night shift has few drones and patrols for a long forest border. TODO: no numbers on asset counts or border length unless sourced.</aside>
+</section>
+
 <!-- 3 INSIGHT -->
 <section class="slide">
-  <h2>Forest-based pattern detection<br>for illegal immigration</h2>
+  <h2>Forest-based pattern detection<br>for irregular migration</h2>
   <div class="art">
     <svg viewBox="0 0 1200 430" aria-label="A group walks through a silent forest across the border; at the road it radios the pickup car; a ground post hears it">
       <path d="M60 400C150 380 210 410 300 395" class="l" style="stroke-width:5"/><text x="60" y="428" class="s">BORDER</text>
@@ -178,7 +201,7 @@ body.overview .counter { display: none; }
       <use href="#i-sat" transform="translate(150 70)"/><text x="200" y="78" class="s">trails, days later → the prior</text>
     </svg>
   </div>
-  <div class="foot"><span class="logo">LINEGUARD</span><span>03</span></div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>04</span></div>
   <aside class="notes">~25 s. The documented pattern: a guided group on foot, a pickup car waiting on a road inside the border. At night the forest bands are near silent, so the radio or phone exchange at the rendezvous stands out. Satellites see the trails only afterwards; we use them as the prior (where to listen harder). GNSS jamming is the escalation case and an extrapolation, not the main story. TODO: source for "radio/phone contact at the pickup" before calling it documented.</aside>
 </section>
 
@@ -212,7 +235,7 @@ body.overview .counter { display: none; }
       </g>
     </svg>
   </div>
-  <div class="foot"><span class="logo">LINEGUARD</span><span>04</span></div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>05</span></div>
   <aside class="notes">~35 s. If time allows, switch to the live dashboard (lineguard.space, Black Sea field; ↺ restarts). The Blue Border radar and camera detect first (mock connector, simulated feed); LineGuard fuses it with its own posts and tasks the response while the boat is still at sea, then the UAV confirms and the land patrol intercepts. Land version (Strandzha): the radio exchange at the pickup in a high-prior corridor goes to CUE; the same RF in a low-prior cell only reaches WATCH, which is why T1 matters. Don't quote accuracy figures: simulator and localiser share one model.</aside>
 </section>
 
@@ -285,28 +308,6 @@ body.overview .counter { display: none; }
   <aside class="notes">~25 s. Same core, different sensors per terrain. Mountains (Strandzha): posts on the ridges listen for the radio at the pickup; Sentinel-2 trails set the prior. Sea (Black Sea): Blue Border radar, cameras and AIS already see the boat (mock connector); we fuse and task. Flat and populated (Evros, Podlasie, config presets in the demo): lots of normal RF, so the posts need a baseline of normal traffic and the patrol is the main responder. Fusion is the same everywhere: strength × agreement × corridor prior, NONE → WATCH → CUE, a person approves tasking, outcomes update the prior. TODO: the "normal-traffic baseline" for populated areas is a design idea, not built in the demo; say so if asked. Positioning: Frontex and the Copernicus Security Service own the eyes in space and in the air; we add the cheap ground layer and the decision of where scarce assets go.</aside>
 </section>
 
-<!-- 2 PROBLEM -->
-<section class="slide">
-  <h2>Sensors are everywhere.<br>Decisions are not.</h2>
-  <div class="art">
-    <svg viewBox="0 0 1200 430" aria-label="Many sensors, each on its own screen, and one empty decision point">
-      <g transform="translate(110 80)"><use href="#i-sat"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">SATELLITE</text><text x="0" y="192" text-anchor="middle" class="s">days late</text></g>
-      <g transform="translate(290 80)"><use href="#i-radar"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">RADAR</text></g>
-      <g transform="translate(470 80)"><use href="#i-cam"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">CAMERA</text></g>
-      <g transform="translate(650 80)"><use href="#i-ship"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">AIS</text></g>
-      <g transform="translate(830 80)"><use href="#i-car"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">PATROL</text></g>
-      <path d="M110 285v25M290 260v50M470 260v50M650 260v50M830 260v50" class="l thin dash"/>
-      <path d="M110 310H830" class="l thin dash"/>
-      <path d="M840 310H1005" class="l thin dash" marker-end="url(#ah)"/>
-      <circle cx="1080" cy="310" r="62" class="l red dash2" style="stroke-width:4"/>
-      <text x="1080" y="326" text-anchor="middle" class="t" style="font-size:48px;fill:var(--red)">?</text>
-      <text x="1080" y="212" text-anchor="middle">UNIFIED DATA</text><text x="1080" y="234" text-anchor="middle">PLATFORM</text>
-    </svg>
-  </div>
-  <div class="foot"><span class="logo">LINEGUARD</span><span>06</span></div>
-  <aside class="notes">~20 s. Contrarian opener: the gap isn't more sensors, it's the decision. Each system reports on its own screen. Satellites are a lagging indicator: anything visible at 10 m is already established. A night shift has few drones and patrols for a long forest border. TODO: no numbers on asset counts or border length unless sourced.</aside>
-</section>
-
 <!-- NUMBERS + LOGOS -->
 <section class="slide">
   <h2>What a ground layer costs.</h2>
@@ -374,6 +375,7 @@ body.overview .counter { display: none; }
     <div style="flex:none">
       <h1 style="font-size:5em">Command<br>the edge.</h1>
       <div class="urlbox" style="font-size:2.4em">lineguard.space</div>
+      <p class="ask">Looking for: a pilot sector and access to existing feeds.</p>
     </div>
     <div style="flex:none;width:38%">
       <img class="qr" src="img/qr.svg" alt="QR code for https://lineguard.space">
