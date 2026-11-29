@@ -671,7 +671,7 @@ body:not(.is3d) .btnfollow { display: none; }
 #senswrap.cam3d.eo .camhot { background: #222; box-shadow: none; border: 1px solid #ddd; }
 
 /* legend pinned in the bottom-left corner: fixed size, above the coordinate readout, clear of the timeline */
-.leaflet-control.legend { position: fixed !important; left: var(--gap); bottom: calc(var(--foot-h) + var(--gap) + 26px); margin: 0 !important; width: 292px; max-height: 42vh; overflow-y: auto; z-index: 800; }
+.leaflet-control.legend { position: fixed !important; left: var(--gap); bottom: calc(var(--foot-h) + var(--gap) + 26px); margin: 0 !important; width: 292px; max-height: min(42vh, calc(100vh - var(--foot-h) - 140px)); overflow-y: auto; overscroll-behavior: contain; z-index: 800; }
 .legend .grp { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .legend .grp > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* legend all the way down in the corner (just above the attribution line); coordinates move to the bottom-right, above the scale bar */
