@@ -763,6 +763,7 @@ body:not(.z11) .bbpost .lbl, body:not(.z11) .bbops .lbl { display: none; }
 .card .hitl b.warn { color: var(--hostile); }
 
 #sensfull { font-size: 12px; padding: 4px 10px; margin-left: auto; margin-right: 6px; cursor: pointer; }
-#senswrap:fullscreen, #senswrap.fs { width: 100vw; height: 100vh; max-height: none; aspect-ratio: auto; }
-#senswrap.fs { position: fixed; inset: 0; z-index: 3000; }
-#senswrap:fullscreen #senshud, #senswrap.fs #senshud { font-size: 14px; }
+#senswrap:fullscreen, #modal.fs #senswrap { width: 100vw; height: 100vh; max-height: none; aspect-ratio: auto; }
+#modal.fs #senswrap { position: fixed; inset: 0; z-index: 3000; }
+#modal.fs #sensfull { position: fixed; top: 12px; right: 12px; z-index: 3001; }
+#senswrap:fullscreen #senshud, #modal.fs #senshud { font-size: 14px; }

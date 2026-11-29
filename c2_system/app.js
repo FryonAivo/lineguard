@@ -1774,21 +1774,21 @@
       : mode === 'thermal' && occluded ? ' The vehicle is under tree cover, so thermal loses it; the system switches to LiDAR.' : '';
     note.textContent = `${spec}${why} Imagery is a stand-in (Esri basemap${mode === 'thermal' ? ' filtered to look thermal' : ''}${mode === 'lidar' ? '; LiDAR is a synthetic point cloud' : ''}), not a capture.`;
   }
-  const closeSens = () => { document.getElementById('modal').hidden = true; sensOpen = false; };
+  const closeSens = () => { document.getElementById('modal').hidden = true; document.getElementById('modal').classList.remove('fs'); sensOpen = false; };
   document.getElementById('modal-close').onclick = closeSens;
   document.getElementById('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeSens(); }); // click outside the box
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.fullscreenElement && !document.getElementById('senswrap').classList.contains('fs') && !document.getElementById('modal').hidden) closeSens(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.fullscreenElement && !document.getElementById('modal').classList.contains('fs') && !document.getElementById('modal').hidden) closeSens(); });
   // full-screen live view: the browser's Fullscreen API on the view itself, with a CSS fallback
   {
-    const wrap = document.getElementById('senswrap'), btn = document.getElementById('sensfull');
+    const wrap = document.getElementById('senswrap'), modal = document.getElementById('modal'), btn = document.getElementById('sensfull');
     const refit = () => setTimeout(() => { if (sm) sm.invalidateSize(); if (cam) cam.resize(); lidarKey = ''; if (sensFrame) updateSens(sensFrame, true); }, 60);
     btn.onclick = () => {
-      if (document.fullscreenElement || wrap.classList.contains('fs')) { if (document.fullscreenElement) document.exitFullscreen(); wrap.classList.remove('fs'); refit(); return; }
-      if (wrap.requestFullscreen) wrap.requestFullscreen().then(refit).catch(() => { wrap.classList.add('fs'); refit(); });
-      else { wrap.classList.add('fs'); refit(); }
+      if (document.fullscreenElement || modal.classList.contains('fs')) { if (document.fullscreenElement) document.exitFullscreen(); modal.classList.remove('fs'); refit(); return; }
+      modal.classList.add('fs'); refit();  // fills the window at once; real full screen on top where the browser allows it
+      if (wrap.requestFullscreen) wrap.requestFullscreen().then(refit).catch(() => {});
     };
-    document.addEventListener('fullscreenchange', refit);
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && wrap.classList.contains('fs')) { wrap.classList.remove('fs'); refit(); } });
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) modal.classList.remove('fs'); refit(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('fs')) { modal.classList.remove('fs'); refit(); } });
   }
 
   // --------------------------------------------------------- render ---
