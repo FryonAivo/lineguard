@@ -358,7 +358,7 @@ class Tracker:
         self.last_fix = None
         self.gen = 0
 
-    def step(self, now_min, fix):
+    def step(self, now_min, fix, trusted=False):
         if self.x is not None and now_min - self.last_fix > 6:
             self.x = None
         if self.x is not None:
@@ -387,6 +387,12 @@ class Tracker:
         # gate: a fix far outside the track's uncertainty is a different emitter (another incident):
         # start a new track instead of dragging this one across the map at hundreds of km/h
         if math.hypot(z[0] - self.x[0][0], z[1] - self.x[1][0]) > max(GATE_KM, 4 * math.sqrt((S[0][0] + S[1][1]) / 2)):
+            if trusted:  # the UAV sees the target: snap the track to it, same track, never a gap
+                self.x = [[z[0]], [z[1]], [self.x[2][0]], [self.x[3][0]]]
+                self.P = [[r, 0, 0, 0], [0, r, 0, 0], [0, 0, 0.25, 0], [0, 0, 0, 0.25]]
+                self.t, self.last_fix = now_min, now_min
+                self.n = max(self.n, 2) + 1
+                return
             self.x = None
             return self.step(now_min, fix)
         det = S[0][0] * S[1][1] - S[0][1] * S[1][0]
@@ -1418,7 +1424,15 @@ def run(sc, layout, mode):
                 txy = to_xy([truth_now["lon"], truth_now["lat"]])
                 up = to_ll([txy[0] + rng_uav.gauss(0, sg), txy[1] + rng_uav.gauss(0, sg)])
                 source, meas = "uav", {"lon": up[0], "lat": up[1], "a_km": 2 * sg, "b_km": 2 * sg}
-        tracker.step(now_min, meas)
+        if uav and uav.get("acquired") and not uav.get("rtb") and source != "uav" and meas is not None:
+            # the UAV has had eyes on this target: while it reacquires, only a nearby fix of the same kind may
+            # update the track (another incident's fix must not drag it away)
+            lf_ = uav.get("last_uav_fix")
+            if (meas.get("kind") != uav.get("fix_kind")) or (lf_ and dist_km([meas["lon"], meas["lat"]], lf_) > 2.0):
+                meas, source = None, "posts"
+        if source == "uav" and meas:
+            uav["last_uav_fix"] = [meas["lon"], meas["lat"]]
+        tracker.step(now_min, meas, trusted=(source == "uav"))
         st = tracker.state()
         st_prev = st
         track_out = None
@@ -1439,6 +1453,8 @@ def run(sc, layout, mode):
                 stt = drawn["state"]
                 reach = VMAX_KMPM * sc["step_s"] / 60 + 0.2
                 same = stt is not None and (drawn["gen"] == st["gen"] or math.dist(stt[0], dxy) <= 3.0)  # a restarted track nearby is the same target
+                if same and source == "uav" and math.dist(stt[0], dxy) > 1.0:
+                    same = False  # the UAV sees the target somewhere else: its fix wins, re-place there
                 if same:
                     # normally one step's reach; when the network near the estimate is cut off, search further along
                     # the ways (never jump across forest while a way leads there)
@@ -1765,10 +1781,17 @@ def run(sc, layout, mode):
 
         patrol_out = None
         if patrol:
-            tgt = drawn["state"][0] if drawn["state"] else (to_xy(track_out["pos"]) if track_out else None)
+            # the patrol steers by the position the UAV reports (or the towers' estimate before the UAV has it), and
+            # aims ahead on the target's predicted road path to intercept it rather than chase it
+            here = drawn["state"][0] if drawn["state"] else (to_xy(track_out["pos"]) if track_out else None)
+            tgt = here
+            if track_out and here is not None and track_out.get("path"):
+                path_xy = [to_xy(p_) for p_ in track_out["path"]]
+                tgt = next((q_ for tau_, q_ in enumerate(path_xy) if math.dist(patrol["xy"], q_) * 1.3 / patrol["kmpm"] <= tau_), here)
             dt_ = sc["step_s"] / 60
+            uav_feed = bool(track_out and track_out["source"] == "uav")
             if tgt is not None and not patrol["on_scene"]:
-                if patrol["replan"] is None or t - patrol["replan"] >= timedelta(minutes=2) or not patrol["path"]:
+                if patrol["replan"] is None or t - patrol["replan"] >= timedelta(minutes=1 if uav_feed else 2) or not patrol["path"]:
                     patrol["replan"] = t
                     rt = net_route(patrol["xy"], tgt) if patrol["resp"]["kind"] == "car" else None
                     patrol["path"] = (rt or [patrol["xy"], tgt])[1:]
@@ -1779,7 +1802,7 @@ def run(sc, layout, mode):
                         patrol["xy"] = nxt; patrol["path"].pop(0); left -= d_
                     else:
                         f_ = left / d_; patrol["xy"] = (patrol["xy"][0] + (nxt[0] - patrol["xy"][0]) * f_, patrol["xy"][1] + (nxt[1] - patrol["xy"][1]) * f_); left = 0
-                if math.dist(patrol["xy"], tgt) <= 0.3:
+                if math.dist(patrol["xy"], here) <= 0.3:
                     patrol["on_scene"] = t
                     ev(3, "patrol", t, 0.95, "tasking (simulated)", {"type": "Point", "coordinates": [round(v, 5) for v in to_ll(patrol["xy"])]},
                        {"stage": "on_scene", "label": f"Patrol on scene, {round((t - patrol['dispatched']).total_seconds() / 60)} min after dispatch",
