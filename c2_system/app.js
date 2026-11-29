@@ -590,10 +590,10 @@
     const d = p.details || {};
     switch (p.type) {
       case 'change': return d.placeholder ? `Scenario prior (synthetic): ${d.label}` : `Satellite change: ${d.label}`;
-      case 'jamming': return `GNSS jamming at ${d.post}`;
+      case 'jamming': return d.random ? `GNSS interference at ${d.post} (single post, unscripted)` : `GNSS jamming at ${d.post}`;
       case 'spoofing': return `GNSS spoofing at ${d.post}`;
       case 'osnma_fail': return `Galileo authentication failed at ${d.post} (a warning sign, not proof)`;
-      case 'rf_activity': return `Radio burst, ${d.post}${d.band ? ` (${/phone|cell/i.test(d.band) ? 'phone' : /drone/i.test(d.band) ? 'drone link' : 'handheld radio'})` : ''}`;
+      case 'rf_activity': if (d.random) return `Radio burst, ${d.post} (single post, unscripted)`; return `Radio burst, ${d.post}${d.band ? ` (${/phone|cell/i.test(d.band) ? 'phone' : /drone/i.test(d.band) ? 'drone link' : 'handheld radio'})` : ''}`;
       case 'localisation':
         if (d.kind === 'bb') return `Radar fix (${(d.method || '').replace(/^Blue Border radar \((BB\d+) (.*)\)$/, 'Blue Border $2')}), ±${km1(d.a_km)} km`;
         if (d.kind === 'rf') return /crossed/.test(d.method || '') ? `Two-post fix, ±${km1(d.a_km)} km` : /one array/.test(d.method || '') ? `Single-post bearing, ±${km1(d.a_km)} km` : `Rough radio fix, ${d.n_posts} post${d.n_posts > 1 ? 's' : ''}, ±${km1(d.a_km)} km`;
@@ -2400,13 +2400,34 @@
     if (atLive()) { badge.textContent = '● LIVE'; badge.className = 'livebadge on'; }
     else { const m = Math.round((liveMs - simMs) / 6e4); badge.textContent = `REPLAY −${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')} · GO LIVE`; badge.className = 'livebadge replay'; }
   }
+  // Unscripted live events: as the live edge moves on, single posts now and then report a radio burst or a
+  // GNSS-interference spike that is not in the recorded scenario (random each run). One post, no corroboration:
+  // they show in the feed and as low alerts and never escalate, which is what the fusion should do with them.
+  let nextRandomMs = null;
+  function randomEvents() {
+    if (nextRandomMs == null) nextRandomMs = liveMs + (3 + Math.random() * 5) * 60e3;
+    while (liveMs >= nextRandomMs && nextRandomMs <= tEnd) {
+      const k = Math.floor(Math.random() * TL.posts.length), p = TL.posts[k], rf = Math.random() < 0.6;
+      const t = new Date(nextRandomMs + OFF_MIN * 60e3).toISOString().slice(0, 19) + TL.meta.start.slice(19);
+      const e = { type: 'Feature', geometry: { type: 'Point', coordinates: p.pos }, ms: nextRandomMs,
+        properties: { id: `rnd-${Math.round(nextRandomMs)}`, tier: 2, type: rf ? 'rf_activity' : 'jamming', time: t, confidence: 0.3, simulated: true,
+          source: 'live, unscripted (random this run)',
+          details: rf ? { post: p.id, band: 'UHF radio', label: 'single burst, unscripted', rx_dbm: -110 - Math.round(Math.random() * 6), random: true }
+            : { post: p.id, jamInd: 45 + Math.round(Math.random() * 30), cn0: 40, osnma: 'OK', random: true } } };
+      events.push(e); events.sort((a, b) => a.ms - b.ms);
+      ALERTS.push({ id: `a-rnd-${Math.round(nextRandomMs)}`, kind: 'noise', ms: e.ms, last: e.ms, at: [p.pos[0], p.pos[1]], sev: 'low', status: 'active', posts: [p.id],
+        title: rf ? 'Single-post radio burst (unscripted)' : 'Single-post GNSS interference (unscripted)', note: 'One post only, not corroborated: logged, no escalation' });
+      ALERTS.sort((a, b) => a.ms - b.ms);
+      nextRandomMs += (3 + Math.random() * 5) * 60e3;
+    }
+  }
   function liveTick(ts) {
     const prev = liveMs;
     // the live edge is the present: it moves in real time, whatever speed a replay is watched at
     if (liveTs != null && liveMs < tEnd) liveMs = Math.min(tEnd, liveMs + (ts - liveTs));
     if (win && atLive() && prev <= win.b && liveMs > win.b - (win.b - win.a) * 0.05) { const d = liveMs - prev; win = { a: win.a + d, b: win.b + d }; }
     liveTs = ts;
-    if (ts - (liveTick.ui || 0) > 250) { liveTick.ui = ts; updateDvr(); renderAlerts(); }
+    if (ts - (liveTick.ui || 0) > 250) { liveTick.ui = ts; randomEvents(); updateDvr(); renderAlerts(); }
     requestAnimationFrame(liveTick);
   }
   const startLive = () => { if (!liveOn) { liveOn = true; requestAnimationFrame(liveTick); } };
@@ -2415,7 +2436,7 @@
     if (!playing) return;
     if (lastTs != null) simMs += (ts - lastTs) * Number(speedSel.value);
     lastTs = ts;
-    if (simMs >= liveMs) simMs = liveMs; // caught up with live: stay on the live edge
+    if (simMs >= liveMs) liveMs = Math.min(tEnd, simMs); // at the live edge, fast playback carries the live edge with it
     let i = Math.floor((simMs - t0) / stepMs);
     if (i >= frames.length - 1) { i = frames.length - 1; setPlaying(false); }
     show(i, true);
@@ -2636,7 +2657,7 @@
     const cueJump = b.dataset.jump === 'cue' && CUE_MS;
     const target = cueJump ? CUE_MS - 3 * 60e3 : main ? MAIN_MS : t0 + frameAt(b.dataset.jump) * stepMs;
     // demo shortcut: the night is recorded, so the live edge moves to its end and the presenter can play on
-    startLive(); liveMs = Math.max(liveMs, tEnd);
+    startLive(); liveMs = Math.max(liveMs, target);  // the live edge moves to the event and goes on from there (alerts keep coming)
     if (cueJump) speedSel.value = '30';
     const i = Math.floor((target - t0) / stepMs); simMs = t0 + i * stepMs; show(i, false);
     const a = TL.meta.actors.find((x) => x.id === (main ? 'A1' : 'A2')) || TL.meta.actors[0];

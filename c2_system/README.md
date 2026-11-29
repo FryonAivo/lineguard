@@ -138,6 +138,7 @@ Everything Blue Border in the demo is a **MOCK**, labelled so on screen: `data/b
 - **Jamming is military:** the friendly unit with a counter-UAS jammer is an **Army anti-drone team**, not a Border Police patrol.
 - **Neutral wording:** the invented corridor layer is **Illustrative routes (invented)**; Galileo OSNMA failing is "a warning sign, not proof"; the signal-model assumptions are printed in the legend; thermal detection is ~1 km for vehicles and ~0.4 km for a person (assumed).
 - **UAV pursuit:** every 30 s the UAV re-aims at the latest fused fix from the towers (the drawn target and its predicted road path), ignores tracks from other incidents, and without a new fix flies to the last fix and flies an expanding circle search around it, inside the geofence; a later fix of the same kind (radio or jamming) is taken as the target's new location. Launch takes 2 min (assumed).
+- **Live and unscripted:** alerts and pop-ups follow the live edge, also while you watch a replay. Fast playback at the live edge carries the live edge with it. As the live edge moves on, single posts now and then report a radio burst or a GNSS-interference spike that is not in the recorded scenario (random each run); they appear in the feed and as low alerts marked "unscripted" and never escalate on their own.
 - **Demo controls:** ▶/❚❚ and ↺ (restart) next to the timeline; **Jump to CUE** (3 min before the CUE, 30×), Main event, Contrast event. Focus mode (FOC) is on by default.
 
 ## Known limitations
