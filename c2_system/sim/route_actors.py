@@ -408,6 +408,22 @@ def main(fields):
                 d_["lock_loss"].update({"from": hhmm(sc["start"], t_pick + 12), "to": hhmm(sc["start"], t_pick + 14),
                                         "reason": "van under tree canopy (scripted to show the fallback to LiDAR and the posts)"})
             print(f"{fid}: group crosses {hhmm(sc['start'], CROSS_AT_MIN)}, pickup {hhmm(sc['start'], t_pick)}, release {d_['release']['at']}")
+            # ROADMAP demo event: a small drone crosses on another documented channel with its control/video link on
+            other = [c for c in roadnet.channels(fid) if c[0] != main_channel[0]]
+            if other:
+                sea = roadnet.sea_test(fid)
+                cid2, _, line2 = min(other, key=lambda c: km(c[2][0], group["track"][0][:2]) if False else -len(c[2]))
+                a_, b_ = line2[0], line2[-1]
+                t_on = 125  # 23:35
+                dr = stamp([a_, b_], t_on, 50.0)
+                sc["actors"] = [x for x in sc["actors"] if x["id"] != "A4"] + [{
+                    "id": "A4", "label": "Small drone with control/video link (roadmap event)", "kind": "uas", "roadmap": True,
+                    "track": [[round(x, 6), round(y, 6), t_] for x, y, t_ in dr], "depart": hhmm(sc["start"], t_on),
+                    "route": [[round(x, 6), round(y, 6)] for x, y, _ in dr], "speed_kmh": 50.0,
+                    "emitters": [{"id": "uas-link", "label": "2.4 GHz drone control/video link, 0.1 W (assumed)", "band": "2.4 GHz drone link",
+                                  "freq_mhz": 2440, "eirp_dbm": 20, "period_s": 30, "uas": True, "n": 2.2, "body_loss_db": 0,
+                                  "on": hhmm(sc["start"], t_on), "off": hhmm(sc["start"], dr[-1][2])}],
+                    "route_note": f"Flies over documented channel {cid2} (straight line, 50 km/h, assumed). Not documented on this border: shown as a capability."}]
             a1 = group
         for t in sc.get("t1_changes", []):
             if not t.get("line"):

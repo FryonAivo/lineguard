@@ -150,12 +150,38 @@ def rf_rx_dbm(em, d_km, rp):
     """Received level of a handheld / phone burst: log-distance path loss for an antenna near the ground
     in forest (exponent rp["n"], assumed), plus body and foliage loss (assumed). PL0 = free space at 1 m."""
     pl0 = 20 * math.log10(4 * math.pi * em["freq_mhz"] * 1e6 / 3e8)
-    return em["eirp_dbm"] - rp["body_loss_db"] - pl0 - 10 * rp["n"] * math.log10(max(d_km * 1000.0, 10.0))
+    n, body = em.get("n", rp["n"]), em.get("body_loss_db", rp["body_loss_db"])  # an airborne drone link: own values
+    return em["eirp_dbm"] - body - pl0 - 10 * n * math.log10(max(d_km * 1000.0, 10.0))
 
 
 def rf_range_km(em, rp):
     pl0 = 20 * math.log10(4 * math.pi * em["freq_mhz"] * 1e6 / 3e8)
-    return 10 ** ((em["eirp_dbm"] - rp["body_loss_db"] - pl0 - rp["floor_dbm"]) / (10 * rp["n"])) / 1000.0
+    n, body = em.get("n", rp["n"]), em.get("body_loss_db", rp["body_loss_db"])
+    return 10 ** ((em["eirp_dbm"] - body - pl0 - rp["floor_dbm"]) / (10 * n)) / 1000.0
+
+
+RF_DF_SIGMA = 5.0  # bearing error of an upgraded post's steered array, 1 sigma (assumed; roadmap item)
+
+
+def cross_bearings(obs):
+    """Least-squares crossing point of bearing lines [(lonlat, bearing_deg), ...] in a local km frame."""
+    lat0 = obs[0][0][1]
+    kx, ky = km_per_deg_lon(lat0), KM_PER_DEG_LAT
+    A = [[0.0, 0.0], [0.0, 0.0]]; bv = [0.0, 0.0]
+    for (lon, lat), brg in obs:
+        x, y = lon * kx, lat * ky
+        dx, dy = math.sin(math.radians(brg)), math.cos(math.radians(brg))
+        nx, ny = -dy, dx  # normal to the bearing line
+        A[0][0] += nx * nx; A[0][1] += nx * ny; A[1][1] += ny * ny
+        c_ = nx * x + ny * y
+        bv[0] += nx * c_; bv[1] += ny * c_
+    A[1][0] = A[0][1]
+    det = A[0][0] * A[1][1] - A[0][1] * A[1][0]
+    if abs(det) < 1e-6:
+        return None
+    x = (bv[0] * A[1][1] - A[0][1] * bv[1]) / det
+    y = (A[0][0] * bv[1] - A[1][0] * bv[0]) / det
+    return [x / kx, y / ky]
 
 
 RF_DEFAULT = {"comment": "ASSUMED RF-activity model for handheld radios and phones carried at ground level in forest: log-distance path loss with exponent n = 3.5, 10 dB body and foliage loss, an SDR energy detector with a -117 dBm floor in a narrow channel, 4 dB shadowing. Values are assumptions for the demo, not measurements.",
@@ -526,6 +552,14 @@ def run(sc, layout, mode):
                 ci += 1
         tt += d_par
     aoi_ring = [[round(x, 5), round(y, 5)] for x, y in aoi_near + aoi_far[::-1] + aoi_near[:1]]
+    # ROADMAP (simulated): a few posts in the highest-prior cells get an electronically steered antenna array
+    # that gives a bearing to an RF burst (assumed 5 deg, 1 sigma), so one or two posts can cross-fix a radio
+    up_n = sc.get("df_upgrade", {}).get("posts", 4)
+    hot = [c for c in cells if c["prior"] >= 0.5]  # the T1 corridor cells
+    near_hot = lambda p: min((dist_km(c["c"], p) for c in hot), default=99)
+    for p in sorted(posts, key=lambda p: near_hot(p["pos"]))[:up_n]:
+        if near_hot(p["pos"]) <= 3.0:
+            p["df_upgrade"] = True
 
     # --- T1 layer (placeholder geometry until the real CDSE export is in)
     t1_feats = []
@@ -968,8 +1002,12 @@ def run(sc, layout, mode):
                 if r_ >= rfp["floor_dbm"] and (rf_dbm is None or r_ > rf_dbm):
                     rf_dbm, rf_em = r_, em
             rf = rf_dbm is not None
+            rf_brg = None
+            if rf and p.get("df_upgrade"):
+                src_ = max(rf_src, key=lambda s_: rf_rx_dbm(s_[1], dist_km(s_[0], p["pos"]), rfp))[0]
+                rf_brg = round((bearing_deg(p["pos"], src_) + rng_rf.gauss(0, RF_DF_SIGMA)) % 360, 1)
             if rf:
-                rf_dets.append((p["pos"], rf_dbm, rf_em["band"]))
+                rf_dets.append((p["pos"], rf_dbm, rf_em["band"], rf_brg, rf_em.get("uas", False)))
             brg = sig = None
             if df and jam_src and j > pp["jam_floor_dbm"]:
                 src = max(jam_src, key=lambda js: rx_dbm(js[1], dist_km(js[0], p["pos"]), pp))[0]
@@ -982,6 +1020,8 @@ def run(sc, layout, mode):
                 sig = math.hypot(df["system_error_deg"], df["beamwidth_deg"] / (2 * math.sqrt(snr)))
                 brg = (bearing_deg(p["pos"], src) + rng_df.gauss(0, sig)) % 360
                 brg, sig = round(brg, 1), round(sig, 1)
+            if brg is None and rf_brg is not None:  # no jamming bearing: show the array's RF bearing instead
+                brg, sig = rf_brg, RF_DF_SIGMA
             readings.append([ji, round(cn0, 1), 2 if spoofed else 1, osnma, drift, round(rf_dbm) if rf else 0, brg, sig])
 
             base_k = baseline[k][t.hour]
@@ -1047,16 +1087,40 @@ def run(sc, layout, mode):
                 r_ = max(rf_range_km(em, rfp) for _, em, _ in rf_src) if rf_src else 1.0
                 r_ = round(max(0.6, r_ / math.sqrt(len(cl))), 2)
                 fx = {"lon": round(c_[0], 5), "lat": round(c_[1], 5), "a_km": r_, "b_km": r_, "angle_deg": 0.0,
-                      "n_posts": len(cl), "eirp_est_dbm": None, "kind": "rf", "bands": sorted({d[2] for d in cl}),
-                      "dbm": max(d[1] for d in cl)}
+                      "n_posts": len(cl), "eirp_est_dbm": None, "kind": "uas" if any(d[4] for d in cl) else "rf",
+                      "bands": sorted({d[2] for d in cl}), "dbm": max(d[1] for d in cl), "method": "power-weighted centre (rough)"}
+                brs = [(d[0], d[3]) for d in cl if d[3] is not None]
+                if len(brs) >= 2:  # two array bearings cross: a tight fix
+                    xp = cross_bearings(brs)
+                    if xp and min(dist_km(xp, d[0]) for d in cl) <= 2 * r_ + 1:
+                        fx.update({"lon": round(xp[0], 5), "lat": round(xp[1], 5), "a_km": 0.35, "b_km": 0.35,
+                                   "method": "crossed bearings from upgraded posts (roadmap)"})
+                elif len(brs) == 1:  # one bearing: the fix is a narrow ellipse d_al it
+                    (q, brg) = brs[0]
+                    kx_, ky_ = km_per_deg_lon(q[1]), KM_PER_DEG_LAT
+                    ux, uy = math.sin(math.radians(brg)), math.cos(math.radians(brg))
+                    d_al = max(0.3, ((c_[0] - q[0]) * kx_ * ux + (c_[1] - q[1]) * ky_ * uy))
+                    d_al = min(d_al, r_)
+                    pt = [q[0] + ux * d_al / kx_, q[1] + uy * d_al / ky_]
+                    fx.update({"lon": round(pt[0], 5), "lat": round(pt[1], 5), "a_km": round(max(0.5, r_ * 0.6), 2),
+                               "b_km": round(max(0.25, d_al * math.tan(math.radians(2 * RF_DF_SIGMA))), 2),
+                               "angle_deg": round(90 - brg, 1), "method": "one array bearing plus signal level (roadmap)"})
                 if rf_src:
-                    truth = min(rf_src, key=lambda s_: dist_km(s_[0], c_))[0]
-                    fx["err_km"] = round(dist_km(truth, c_), 2)
-                    fx["area_km2"] = round(math.pi * r_ * r_, 1)
+                    truth = min(rf_src, key=lambda s_: dist_km(s_[0], [fx["lon"], fx["lat"]]))[0]
+                    fx["err_km"] = round(dist_km(truth, [fx["lon"], fx["lat"]]), 2)
+                    fx["area_km2"] = round(math.pi * fx["a_km"] * fx["b_km"], 2)
                 fixes.append(fx)
             for fx in fixes:
+                if fx["kind"] == "uas":
+                    if (t - mit_state.get("uas_ev", t0 - timedelta(hours=1))) >= timedelta(minutes=5):
+                        mit_state["uas_ev"] = t
+                        ev(2, "uas", t, 0.6, "post RF receiver (simulated)", {"type": "Point", "coordinates": [fx["lon"], fx["lat"]]},
+                           {"label": "Drone control/video link", "band": ", ".join(fx["bands"]), "n_posts": fx["n_posts"], "method": fx["method"],
+                            "note": "Same post receivers, same RF detector: a small drone's control and video link near the line (ROADMAP item, simulated event)."})
+                    continue
                 rf_hist.append((t, [fx["lon"], fx["lat"]], set(fx["bands"]), len(fixes)))
-            rf_fix = max(fixes, key=lambda fx: (fx["n_posts"], fx["dbm"]))
+            land = [fx for fx in fixes if fx["kind"] != "uas"]
+            rf_fix = max(land or fixes, key=lambda fx: (fx["n_posts"], fx["dbm"]))
             rf_fix.pop("dbm", None)
             if len(fixes) > 1:
                 rf_fix["other_sources"] = [[fx["lon"], fx["lat"]] for fx in fixes if fx is not rf_fix]
@@ -1116,7 +1180,7 @@ def run(sc, layout, mode):
         strength = max((d[2] for d in strong), default=0) / 255.0
         agree = min(1.0, 0.5 + 0.25 * len(strong)) if strong else 0.0
         rf_info = None
-        if not strong and rf_fix:
+        if not strong and rf_fix and rf_fix["kind"] != "uas":
             # RF evidence: persistence (bursts heard near this fix in the last window_min, where the band is
             # near silent at night) and coordination (two kinds of emitter, e.g. a radio and a phone, or two
             # parties converging). One burst alone stays low; persistent and coordinated activity in a T1
@@ -1227,7 +1291,7 @@ def run(sc, layout, mode):
 
         now_min = (t - t0).total_seconds() / 60
         # measurement source: UAV visual track once locked, ground-post fix otherwise
-        source, meas = "posts", (None if loc and loc.get("friendly") else loc)
+        source, meas = "posts", (None if loc and (loc.get("friendly") or loc.get("kind") == "uas") else loc)
         uav_lock = False
         sensor, sensor_why = None, None
         if uav:
@@ -1465,6 +1529,12 @@ def run(sc, layout, mode):
                    {"task": tk["card"]["id"], "result": "CONFIRMED",
                     "finding": "Operator confirmed from the auto-tracked feed: vehicle on the forest track (SIMULATED result)",
                     "retargets": retargets, "prior_feedback": "+0.1 on confirmed cells"})
+                ev(3, "learning", t, 1.0, "learning loop (simulated)", {"type": "Point", "coordinates": to_ll(uav["xy"])},
+                   {"label": "CONFIRMED", "task": tk["card"]["id"], "cells": tk["cells"],
+                    "evidence": tk["card"].get("reason", ""),
+                    "applied": "prior +0.1 on the confirmed cells (rule-based, today)",
+                    "roadmap": "logged as a labelled example; once enough labels exist, retrain the weights of prior, persistence and post agreement. Posts learn their own night RF baseline on the device.",
+                    "note": "No accuracy figure: there is no real training set yet."})
             if uav["acquired"] and not uav.get("rtb"):
                 if uav["acquired"] == clock.iso(t):
                     uav_lock = True  # acquired this frame: lock starts now
@@ -1559,7 +1629,8 @@ def run(sc, layout, mode):
     dump("posts.geojson", {"type": "FeatureCollection", "features": [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": p["pos"]},
          "properties": {"id": p["id"], "tier": 2, "type": "post", "simulated": True,
-                        "source": "simulated GNSS-security post"}} for p in posts]})
+                        "source": "simulated GNSS-security and RF-activity post",
+                        **({"df_upgrade": True, "df_note": "ROADMAP: electronically steered array, RF bearing ~5 deg (assumed)"} if p.get("df_upgrade") else {})}} for p in posts]})
     dump("grid.geojson", {"type": "FeatureCollection", "features": [
         {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[
             [c["bbox"][0], c["bbox"][1]], [c["bbox"][2], c["bbox"][1]], [c["bbox"][2], c["bbox"][3]],

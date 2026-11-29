@@ -6777,6 +6777,52 @@
         "off": "23:20",
         "note": "same jammer type as A1"
       }
+    },
+    {
+      "id": "A4",
+      "label": "Small drone with control/video link (roadmap event)",
+      "kind": "uas",
+      "roadmap": true,
+      "track": [
+        [
+          27.93957,
+          43.1105,
+          125
+        ],
+        [
+          27.89154,
+          43.12007,
+          129.85
+        ]
+      ],
+      "depart": "23:35",
+      "route": [
+        [
+          27.93957,
+          43.1105
+        ],
+        [
+          27.89154,
+          43.12007
+        ]
+      ],
+      "speed_kmh": 50.0,
+      "emitters": [
+        {
+          "id": "uas-link",
+          "label": "2.4 GHz drone control/video link, 0.1 W (assumed)",
+          "band": "2.4 GHz drone link",
+          "freq_mhz": 2440,
+          "eirp_dbm": 20,
+          "period_s": 30,
+          "uas": true,
+          "n": 2.2,
+          "body_loss_db": 0,
+          "on": "23:35",
+          "off": "23:40"
+        }
+      ],
+      "route_note": "Flies over documented channel hist-01 (straight line, 50 km/h, assumed). Not documented on this border: shown as a capability."
     }
   ],
   "false_positives": [
