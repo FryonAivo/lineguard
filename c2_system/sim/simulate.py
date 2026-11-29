@@ -1589,15 +1589,20 @@ def run(sc, layout, mode):
                     uav["truth"], truth = nxt["id"], nxt
             truth = truth or uav.get("last_truth")
             uav["last_truth"] = truth
-            # a restarted track (the gate split it on a far RF fix) near the pursuit is still the same incident
-            if st and st["gen"] != uav["gen"] and not uav["acquired"] and uav.get("tgt") is not None \
-                    and math.hypot(st["xy"][0] - uav["tgt"][0], st["xy"][1] - uav["tgt"][1]) <= 8.0:
-                uav["gen"] = st["gen"]
-            if st and st["n"] >= 2 and st["gen"] == uav["gen"] and not uav["acquired"]:
-                ip, tau, ir, how = intercept(st, now_min, uav["xy"], uav["ready"], uav["kmpm"], tracks_xy)
+            # Pursuit: every step the UAV re-aims at the latest fused estimate from the towers, i.e. the drawn
+            # target and its predicted path along the roads: the first point of that path it can reach in time,
+            # else the farthest one. A new fix moves the aim point at once.
+            # (only this incident's track: a fix far from where the target was last estimated is another incident)
+            mine = track_out and (uav.get("last_est") is None or math.dist(to_xy(track_out["pos"]), uav["last_est"]) <= 4.0 + uav["kmpm"] * 2)
+            if mine and not uav["acquired"] and not uav.get("rtb"):
+                uav["last_est"] = to_xy(track_out["pos"])
+                path_xy = [to_xy(p_) for p_ in track_out["path"]]
+                lag = max(0.0, uav["ready"] - now_min)
+                aim = next(((tau_, q_) for tau_, q_ in enumerate(path_xy) if math.dist(uav["xy"], q_) / uav["kmpm"] + lag <= tau_), None)
+                tau, ip = aim if aim else (len(path_xy) - 1, path_xy[-1])
                 if uav.get("tgt") and math.hypot(ip[0] - uav["tgt"][0], ip[1] - uav["tgt"][1]) > 0.5:
                     retargets += 1
-                uav["tgt"], uav["tau"], uav["r"], uav["how"] = ip, tau, ir, how
+                uav["tgt"], uav["tau"], uav["r"], uav["how"] = list(ip), tau, track_out["sigma_km"] * 2, "road"
             phase = "launching" if now_min < uav["ready"] else "en route"
             # battery: linear drain over the assumed endurance from launch (assumption, no load model)
             air_min = max(0.0, now_min - uav["ready"]) if not uav.get("landed") else uav["landed_air"]
@@ -1614,24 +1619,7 @@ def run(sc, layout, mode):
                 uav["tgt"] = uav["base_xy"]
                 phase = "landed" if uav.get("landed") else "returning to base"
             if now_min >= uav["ready"] and at_ip and not uav["acquired"]:
-                phase = "searching corridor (thermal scan)"
-                # sweep along the predicted path, 0 to 10 min ahead and back, until the detector finds the vehicle
-                uav["sweep"] = uav.get("sweep", 0) + 1
-                if st and st["gen"] == uav["gen"]:
-                    k = uav["sweep"] % 20
-                    ahead = k if k <= 10 else 20 - k
-                    sp_, sr_, _ = predict(st, ahead, tracks_xy)
-                    # search the T1 track inside the uncertainty corridor first: vehicles stick to tracks
-                    best = None
-                    for line in tracks_xy:
-                        for a_, b_ in zip(line, line[1:]):
-                            bx, by = b_[0] - a_[0], b_[1] - a_[1]
-                            f_ = max(0, min(1, ((sp_[0] - a_[0]) * bx + (sp_[1] - a_[1]) * by) / (bx * bx + by * by)))
-                            q = [a_[0] + f_ * bx, a_[1] + f_ * by]
-                            d_ = math.hypot(q[0] - sp_[0], q[1] - sp_[1])
-                            if best is None or d_ < best[0]:
-                                best = (d_, q)
-                    uav["tgt"] = best[1] if best and best[0] <= sr_ + 1 else sp_
+                phase = "searching (thermal scan over the latest fix)"
             if now_min >= uav["ready"] and uav.get("tgt"):
                 prev_xy_ = list(uav["xy"])
                 dx, dy = uav["tgt"][0] - uav["xy"][0], uav["tgt"][1] - uav["xy"][1]
