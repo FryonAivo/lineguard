@@ -1145,7 +1145,7 @@
   // multirotor flies it: vertical take-off and climb to the assumed 300 m, transit, a slow ~300 m orbit
   // around the target while auto-tracking (cameras stare at the target from a circle), and a descent and
   // landing on return. Deterministic in time, so replay and the trail match. Orbit and climb are assumptions.
-  const ORBIT_M = 300, ORBIT_S = 90, CLIMB_S = 90, LAND_KM = 1.5;
+  const ORBIT_M = 300, ORBIT_S = 90, CLIMB_S = 45, LAND_KM = 1.5;
   const offM = ([lon, lat], dx, dy) => [lon + dx / (111320 * Math.cos(lat * Math.PI / 180)), lat + dy / 111320];
   function flightPos(u, ms) {
     const d = droneTask; if (!u || !d) return null;

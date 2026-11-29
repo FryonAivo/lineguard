@@ -1554,7 +1554,7 @@ def run(sc, layout, mode):
                        "payload": dr["payload"],
                        "truth": truth_actor["id"] if truth_actor else None, "fp_km": dr["camera_footprint_m"] / 1000,
                        "base_xy": list(base_xy), "release": dr.get("release"), "endurance_min": dr.get("endurance_min", 90),
-                       "reserve_pct": dr.get("reserve_pct", 20)}
+                       "reserve_pct": dr.get("reserve_pct", 20), "fix_kind": (loc or {}).get("kind")}
                 naive = {"xy": list(base_xy), "tgt": to_xy(aoi_c), "ready": ready, "kmpm": kmpm, "min_miss": 1e9, "acquired": None}
                 if st and st["n"] >= 2:
                     ip, tau, ir, how = intercept(st, now_min, base_xy, ready, kmpm, tracks_xy)
@@ -1593,12 +1593,16 @@ def run(sc, layout, mode):
             # target and its predicted path along the roads: the first point of that path it can reach in time,
             # else the farthest one. A new fix moves the aim point at once.
             # (only this incident's track: a fix far from where the target was last estimated is another incident)
-            mine = track_out and (uav.get("last_est") is None or math.dist(to_xy(track_out["pos"]), uav["last_est"]) <= 4.0 + uav["kmpm"] * 2)
+            # after a gap without fixes the target may have moved on: accept a fix further away (it is the
+            # same incident's new location), the longer the gap the further
+            gap_ = now_min - uav.get("last_fix_t", now_min)
+            same_kind = (loc or {}).get("kind") == uav.get("fix_kind") if loc else True  # radio stays radio, jamming stays jamming
+            mine = track_out and same_kind and (uav.get("last_est") is None or math.dist(to_xy(track_out["pos"]), uav["last_est"]) <= 4.0 + uav["kmpm"] * 2 + 0.7 * min(gap_, 10))
             fresh = mine and track_out["source"] in ("posts", "uav")  # a new fix from the towers this step
             if mine and fresh and not uav["acquired"] and not uav.get("rtb"):
                 uav["last_est"] = uav["last_fix"] = to_xy(track_out["pos"])
                 path_xy = [to_xy(p_) for p_ in track_out["path"]]
-                uav["last_path"], uav["last_fix_t"], uav["at_fix"] = path_xy, now_min, False
+                uav["last_path"], uav["last_fix_t"], uav["at_fix"], uav["search_n"] = path_xy, now_min, False, 0
                 lag = max(0.0, uav["ready"] - now_min)
                 aim = next(((tau_, q_) for tau_, q_ in enumerate(path_xy) if math.dist(uav["xy"], q_) / uav["kmpm"] + lag <= tau_), None)
                 tau, ip = aim if aim else (len(path_xy) - 1, path_xy[-1])
@@ -1615,9 +1619,19 @@ def run(sc, layout, mode):
                     uav["at_fix"] = True
                 if not uav.get("at_fix"):
                     uav["tgt"] = list(uav["last_fix"])
-                elif uav.get("last_path"):
-                    k_ = min(len(uav["last_path"]) - 1, int(now_min - uav["last_fix_t"]) + 1)
-                    uav["tgt"] = list(uav["last_path"][k_])
+                else:
+                    # expanding circle search around the last fix (the target may have stopped or turned),
+                    # clipped to the geofence
+                    n_ = uav["search_n"] = uav.get("search_n", 0) + 1
+                    r_ = min(2.0, 0.6 + 0.1 * n_)
+                    for k_ in range(8):
+                        a_ = 0.9 * n_ + k_ * 0.8
+                        q_ = [uav["last_fix"][0] + r_ * math.cos(a_), uav["last_fix"][1] + r_ * math.sin(a_)]
+                        if bbc or edge_dist(to_ll(q_)) >= GEOFENCE_KM:
+                            break
+                    else:
+                        q_ = list(uav["last_fix"])
+                    uav["tgt"] = q_
             phase = "launching" if now_min < uav["ready"] else "en route"
             # battery: linear drain over the assumed endurance from launch (assumption, no load model)
             air_min = max(0.0, now_min - uav["ready"]) if not uav.get("landed") else uav["landed_air"]
