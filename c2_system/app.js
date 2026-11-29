@@ -1101,12 +1101,21 @@
             ${conf ? `<p>Why tasked: ${d.reason}</p>` : ''}
             <p>Alternative: ${d.satellite.label}. ${d.satellite.note}</p>
           </details>
+          <div class="hitl"><b>Operator control</b> <span class="muted">(human in the loop)</span>
+            <div class="hrow">Launch: approved by the operator at ${hhmm(d.created)} <span class="muted">(the system proposes, a person decides; simulated)</span></div>
+            <div class="hrow" id="hitl-state">${OP.recall ? `<b class="warn">UAV recalled by the operator at ${OP.recall}</b>` : OP.verdict ? `Operator verdict: <b>${OP.verdict}</b>` : ''}</div>
+            <div class="btns"><button data-act="recall" data-id="${d.id}" class="danger">Abort / Recall UAV</button>
+              <button data-act="v-confirm" data-id="${d.id}">Confirm</button><button data-act="v-notperson" data-id="${d.id}">Not a person</button><button data-act="v-unsure" data-id="${d.id}">Unsure</button></div></div>
           <div class="btns"><button data-act="t3" data-id="${d.id}">UAV sensor view</button><button data-act="sat" data-id="${d.id}">Show satellite option</button></div>
         </div>`;
       }).join('');
       cardsEl.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', () => {
         const d = state.find((x) => x.d.id === b.dataset.id).d;
-        if (b.dataset.act === 't3') openT3(); else satPass(d);
+        const act = b.dataset.act, now = hhmm(frames[cur].t);
+        if (act === 'recall') { OP.recall = now; OP.recallMs = Date.parse(frames[cur].t); }
+        else if (act.startsWith('v-')) OP.verdict = { 'v-confirm': `confirmed at ${now}`, 'v-notperson': `not a person (cleared) at ${now}: the tasking is closed and logged as a CLEARED label`, 'v-unsure': `unsure at ${now}: the UAV keeps watching, no action` }[act];
+        if (act === 'recall' || act.startsWith('v-')) { const el = document.getElementById('hitl-state'); if (el) el.innerHTML = OP.recall ? `<b class="warn">UAV recalled by the operator at ${OP.recall}</b> <span class="muted">(this recorded demo keeps playing the original flight)</span>` : `Operator verdict: <b>${OP.verdict}</b>`; return; }
+        if (act === 't3') openT3(); else satPass(d);
       }));
     }
     const stEl = document.getElementById('tkstatus');
@@ -1181,6 +1190,7 @@
     }
     return out;
   }
+  const OP = { recall: null, recallMs: null, verdict: null };  // operator decisions in this session (human in the loop)
   function renderDrone(u, ms) {
     // UAVs (positions come from the simulator)
     droneLayer.clearLayers();
