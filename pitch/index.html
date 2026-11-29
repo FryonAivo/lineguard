@@ -57,6 +57,16 @@ svg .tg-real { fill: var(--green); } svg .tg-sim { fill: var(--amber); } svg .tg
 .core { background: var(--ink); color: var(--paper); display: flex; align-items: center; gap: .7em; padding: 1.1em 5.5%; font-family: var(--sans); font-stretch: 118%; font-weight: 800; font-size: 1.1em; text-transform: uppercase; white-space: nowrap; }
 .core i { font-style: normal; opacity: .6; } .core b { border: 2px solid var(--paper); padding: .1em .45em; }
 .core em { margin-left: auto; font-style: normal; font-family: var(--mono); font-weight: 500; font-size: .55em; letter-spacing: .2em; opacity: .75; }
+.nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 1.2em; border-top: 3px solid var(--ink); }
+.num { padding: .8em 1em .8em 0; border-right: 1.5px solid var(--hair); margin-right: 1em; }
+.num:last-child { border-right: 0; }
+.num b { display: block; font-stretch: 118%; font-weight: 800; font-size: 1.9em; line-height: 1; white-space: nowrap; }
+.num span { display: block; font-size: .8em; color: var(--muted); margin-top: .5em; line-height: 1.35; }
+.est { font-family: var(--mono); font-size: .62em; color: var(--muted); letter-spacing: .06em; margin-top: .4em; }
+.logos { display: flex; gap: 1.2em; align-items: stretch; margin-top: auto; margin-bottom: 1.2em; }
+.slot { flex: 0 0 15%; border: 2px dashed var(--red); color: var(--red); font-family: var(--mono); font-size: .65em; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: .8em; letter-spacing: .08em; text-transform: uppercase; }
+.slot small { text-transform: none; letter-spacing: 0; margin-top: .3em; }
+.logos p { flex: 1; font-size: .78em; line-height: 1.45; align-self: center; }
 .notes { display: none; }
 body.shownotes .slide.on .notes { display: block; position: absolute; left: 0; right: 0; bottom: 0; max-height: 40%; overflow: auto; background: #111; color: #eee; padding: 1em 5.5%; font-size: .8em; line-height: 1.5; font-family: var(--mono); }
 .notes::before { content: "SPEAKER NOTES"; display: block; color: #999; letter-spacing: .2em; font-size: .8em; margin-bottom: .4em; }
@@ -123,60 +133,11 @@ body.overview .counter { display: none; }
   <aside class="notes">~15 s. Say the line, pause. "We don't build another sensor network. LineGuard sits on top of what Europe already has and turns it into one picture and one decision." TODO: team names here if wanted.</aside>
 </section>
 
-<!-- 2 PROBLEM -->
-<section class="slide">
-  <div class="kicker"><b>01</b> &nbsp;Problem</div>
-  <h2>Sensors are everywhere.<br>Decisions are not.</h2>
-  <div class="art">
-    <svg viewBox="0 0 1200 430" aria-label="Many sensors, each on its own screen, and one empty decision point">
-      <g transform="translate(110 80)"><use href="#i-sat"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">SATELLITE</text><text x="0" y="192" text-anchor="middle" class="s">days late</text></g>
-      <g transform="translate(290 80)"><use href="#i-radar"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">RADAR</text></g>
-      <g transform="translate(470 80)"><use href="#i-cam"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">CAMERA</text></g>
-      <g transform="translate(650 80)"><use href="#i-ship"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">AIS</text></g>
-      <g transform="translate(830 80)"><use href="#i-car"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">PATROL</text></g>
-      <path d="M110 285v25M290 260v50M470 260v50M650 260v50M830 260v50" class="l thin dash"/>
-      <path d="M110 310H830" class="l thin dash"/>
-      <path d="M840 310H1005" class="l thin dash" marker-end="url(#ah)"/>
-      <circle cx="1080" cy="310" r="62" class="l red dash2" style="stroke-width:4"/>
-      <text x="1080" y="326" text-anchor="middle" class="t" style="font-size:48px;fill:var(--red)">?</text>
-      <text x="1080" y="408" text-anchor="middle">WHERE DO THE</text><text x="1080" y="430" text-anchor="middle">FEW ASSETS GO?</text>
-    </svg>
-  </div>
-  <div class="foot"><span class="logo">LINEGUARD</span><span>02</span></div>
-  <aside class="notes">~20 s. Contrarian opener: the gap isn't more sensors, it's the decision. Each system reports on its own screen. Satellites are a lagging indicator: anything visible at 10 m is already established. A night shift has few drones and patrols for a long forest border. TODO: no numbers on asset counts or border length unless sourced.</aside>
-</section>
-
-<!-- 3 INSIGHT -->
-<section class="slide">
-  <div class="kicker"><b>02</b> &nbsp;Insight</div>
-  <h2 style="font-size:2.3em">They can walk in silence.<br>They can't avoid talking at the pickup.</h2>
-  <div class="art">
-    <svg viewBox="0 0 1200 430" aria-label="A group walks through a silent forest across the border; at the road it radios the pickup car; a ground post hears it">
-      <path d="M60 400C150 380 210 410 300 395" class="l" style="stroke-width:5"/><text x="60" y="428" class="s">BORDER</text>
-      <use href="#i-tree" transform="translate(150 300)"/><use href="#i-tree" transform="translate(230 250)"/><use href="#i-tree" transform="translate(440 330)"/><use href="#i-tree" transform="translate(410 230)"/><use href="#i-tree" transform="translate(520 290)"/><use href="#i-tree" transform="translate(560 200)"/><use href="#i-tree" transform="translate(300 190)"/><use href="#i-tree" transform="translate(640 320)"/>
-      <path d="M230 395C300 330 380 300 470 260S640 200 750 180" class="l dash2 grey"/>
-      <g transform="translate(320 320)"><use href="#i-walk"/><use href="#i-walk" transform="translate(26 6)"/></g>
-      <text x="300" y="380" class="s">SILENT FOREST</text>
-      <path d="M680 120H1150" class="l" style="stroke-width:5"/><text x="1060" y="100" class="s">ROAD</text>
-      <use href="#i-walk" transform="translate(770 170)"/>
-      <use href="#i-car" transform="translate(960 150)"/>
-      <path d="M798 150a40 40 0 0132 -12M796 132a60 60 0 0148 -14" class="l red"/><path d="M918 132a40 40 0 00-32 -6M926 116a60 60 0 00-48 -8" class="l red"/>
-      <text x="860" y="60" text-anchor="middle" class="t" style="fill:var(--red)">RADIO / PHONE</text>
-      <use href="#i-post" transform="translate(1060 300)"/>
-      <path d="M1035 270L880 175" class="l red dash2" marker-end="url(#ahr)"/>
-      <text x="1060" y="365" text-anchor="middle">GROUND POST</text><text x="1060" y="388" text-anchor="middle" class="s">hears it, live</text>
-      <use href="#i-sat" transform="translate(150 70)"/><text x="200" y="78" class="s">trails, days later → the prior</text>
-    </svg>
-  </div>
-  <div class="foot"><span class="logo">LINEGUARD</span><span>03</span></div>
-  <aside class="notes">~25 s. The documented pattern: a guided group on foot, a pickup car waiting on a road inside the border. At night the forest bands are near silent, so the radio or phone exchange at the rendezvous stands out. Satellites see the trails only afterwards; we use them as the prior (where to listen harder). GNSS jamming is the escalation case and an extrapolation, not the main story. TODO: source for "radio/phone contact at the pickup" before calling it documented.</aside>
-</section>
-
 <!-- 4 SOLUTION: three terrains, one core -->
 <section class="slide" style="padding:0">
   <div class="panes">
     <div class="pane">
-      <div class="kicker"><b>03</b> &nbsp;Mountains · forest</div>
+      <div class="kicker"><b>01</b> &nbsp;Mountains · forest</div>
       <svg viewBox="0 0 400 330" aria-label="Forested ridges: posts on the ridges hear a radio at the pickup, a UAV is tasked">
         <path d="M0 250L70 150L120 200L190 90L260 190L310 140L400 250" class="l" style="stroke-width:4"/>
         <path d="M0 290L90 230L150 260L230 210L300 250L400 230" class="l thin grey"/>
@@ -242,6 +203,55 @@ body.overview .counter { display: none; }
   <aside class="notes">~25 s. Same core, different sensors per terrain. Mountains (Strandzha): posts on the ridges listen for the radio at the pickup; Sentinel-2 trails set the prior. Sea (Black Sea): Blue Border radar, cameras and AIS already see the boat (mock connector); we fuse and task. Flat and populated (Evros, Podlasie, config presets in the demo): lots of normal RF, so the posts need a baseline of normal traffic and the patrol is the main responder. Fusion is the same everywhere: strength × agreement × corridor prior, NONE → WATCH → CUE, a person approves tasking, outcomes update the prior. TODO: the "normal-traffic baseline" for populated areas is a design idea, not built in the demo; say so if asked. Positioning: Frontex and the Copernicus Security Service own the eyes in space and in the air; we add the cheap ground layer and the decision of where scarce assets go.</aside>
 </section>
 
+<!-- 3 INSIGHT -->
+<section class="slide">
+  <div class="kicker"><b>02</b> &nbsp;Insight</div>
+  <h2 style="font-size:2.3em">They can walk in silence.<br>They can't avoid talking at the pickup.</h2>
+  <div class="art">
+    <svg viewBox="0 0 1200 430" aria-label="A group walks through a silent forest across the border; at the road it radios the pickup car; a ground post hears it">
+      <path d="M60 400C150 380 210 410 300 395" class="l" style="stroke-width:5"/><text x="60" y="428" class="s">BORDER</text>
+      <use href="#i-tree" transform="translate(150 300)"/><use href="#i-tree" transform="translate(230 250)"/><use href="#i-tree" transform="translate(440 330)"/><use href="#i-tree" transform="translate(410 230)"/><use href="#i-tree" transform="translate(520 290)"/><use href="#i-tree" transform="translate(560 200)"/><use href="#i-tree" transform="translate(300 190)"/><use href="#i-tree" transform="translate(640 320)"/>
+      <path d="M230 395C300 330 380 300 470 260S640 200 750 180" class="l dash2 grey"/>
+      <g transform="translate(320 320)"><use href="#i-walk"/><use href="#i-walk" transform="translate(26 6)"/></g>
+      <text x="300" y="380" class="s">SILENT FOREST</text>
+      <path d="M680 120H1150" class="l" style="stroke-width:5"/><text x="1060" y="100" class="s">ROAD</text>
+      <use href="#i-walk" transform="translate(770 170)"/>
+      <use href="#i-car" transform="translate(960 150)"/>
+      <path d="M798 150a40 40 0 0132 -12M796 132a60 60 0 0148 -14" class="l red"/><path d="M918 132a40 40 0 00-32 -6M926 116a60 60 0 00-48 -8" class="l red"/>
+      <text x="860" y="60" text-anchor="middle" class="t" style="fill:var(--red)">RADIO / PHONE</text>
+      <use href="#i-post" transform="translate(1060 300)"/>
+      <path d="M1035 270L880 175" class="l red dash2" marker-end="url(#ahr)"/>
+      <text x="1060" y="365" text-anchor="middle">GROUND POST</text><text x="1060" y="388" text-anchor="middle" class="s">hears it, live</text>
+      <use href="#i-sat" transform="translate(150 70)"/><text x="200" y="78" class="s">trails, days later → the prior</text>
+    </svg>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>03</span></div>
+  <aside class="notes">~25 s. The documented pattern: a guided group on foot, a pickup car waiting on a road inside the border. At night the forest bands are near silent, so the radio or phone exchange at the rendezvous stands out. Satellites see the trails only afterwards; we use them as the prior (where to listen harder). GNSS jamming is the escalation case and an extrapolation, not the main story. TODO: source for "radio/phone contact at the pickup" before calling it documented.</aside>
+</section>
+
+<!-- 2 PROBLEM -->
+<section class="slide">
+  <div class="kicker"><b>03</b> &nbsp;Problem</div>
+  <h2>Sensors are everywhere.<br>Decisions are not.</h2>
+  <div class="art">
+    <svg viewBox="0 0 1200 430" aria-label="Many sensors, each on its own screen, and one empty decision point">
+      <g transform="translate(110 80)"><use href="#i-sat"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">SATELLITE</text><text x="0" y="192" text-anchor="middle" class="s">days late</text></g>
+      <g transform="translate(290 80)"><use href="#i-radar"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">RADAR</text></g>
+      <g transform="translate(470 80)"><use href="#i-cam"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">CAMERA</text></g>
+      <g transform="translate(650 80)"><use href="#i-ship"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">AIS</text></g>
+      <g transform="translate(830 80)"><use href="#i-car"/><use href="#i-screen" transform="translate(0 110)"/><text x="0" y="170" text-anchor="middle" class="s">PATROL</text></g>
+      <path d="M110 285v25M290 260v50M470 260v50M650 260v50M830 260v50" class="l thin dash"/>
+      <path d="M110 310H830" class="l thin dash"/>
+      <path d="M840 310H1005" class="l thin dash" marker-end="url(#ah)"/>
+      <circle cx="1080" cy="310" r="62" class="l red dash2" style="stroke-width:4"/>
+      <text x="1080" y="326" text-anchor="middle" class="t" style="font-size:48px;fill:var(--red)">?</text>
+      <text x="1080" y="408" text-anchor="middle">WHERE DO THE</text><text x="1080" y="430" text-anchor="middle">FEW ASSETS GO?</text>
+    </svg>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>04</span></div>
+  <aside class="notes">~20 s. Contrarian opener: the gap isn't more sensors, it's the decision. Each system reports on its own screen. Satellites are a lagging indicator: anything visible at 10 m is already established. A night shift has few drones and patrols for a long forest border. TODO: no numbers on asset counts or border length unless sourced.</aside>
+</section>
+
 <!-- 5 DEMO -->
 <section class="slide">
   <div class="kicker"><b>04</b> &nbsp;Demo · Black Sea</div>
@@ -270,30 +280,24 @@ body.overview .counter { display: none; }
   <aside class="notes">~35 s. If time allows, switch to the live dashboard (lineguard.space, Black Sea field; ↺ restarts). The Blue Border radar and camera detect first (mock connector, simulated feed); LineGuard fuses it with its own posts and tasks the response while the boat is still at sea, then the UAV confirms and the land patrol intercepts. Land version (Strandzha): the radio exchange at the pickup in a high-prior corridor goes to CUE; the same RF in a low-prior cell only reaches WATCH, which is why T1 matters. Don't quote accuracy figures: simulator and localiser share one model.</aside>
 </section>
 
-<!-- 6 REAL VS SIMULATED -->
+<!-- NUMBERS + LOGOS -->
 <section class="slide">
-  <div class="kicker"><b>05</b> &nbsp;What is real</div>
-  <h2>Honest about what is real today.</h2>
-  <div class="art">
-    <svg viewBox="0 0 1200 420" aria-label="Three columns: real today, simulated or mock, guard rails">
-      <rect x="20" y="20" width="360" height="380" class="l green" style="stroke-width:4"/>
-      <use href="#i-sat" transform="translate(200 85) scale(1.2)"/>
-      <text x="200" y="160" text-anchor="middle" class="t" style="fill:var(--green)">REAL</text>
-      <text x="200" y="210" text-anchor="middle">Sentinel-2 change</text><text x="200" y="245" text-anchor="middle">Copernicus DEM</text><text x="200" y="280" text-anchor="middle">S1/S2 pass times</text><text x="200" y="315" text-anchor="middle">Galileo orbits + health</text><text x="200" y="350" text-anchor="middle">Borders, roads (OSM)</text>
-
-      <rect x="420" y="20" width="360" height="380" class="l amber dash2" style="stroke-width:4"/>
-      <use href="#i-post" transform="translate(600 80)"/>
-      <text x="600" y="160" text-anchor="middle" class="t" style="fill:var(--amber)">SIMULATED / MOCK</text>
-      <text x="600" y="210" text-anchor="middle">Posts + RF readings</text><text x="600" y="245" text-anchor="middle">Routes (invented)</text><text x="600" y="280" text-anchor="middle">UAV, fleet, patrols</text><text x="600" y="315" text-anchor="middle">Blue Border connectors</text><text x="600" y="350" text-anchor="middle">Jamming: extrapolation</text>
-
-      <rect x="820" y="20" width="360" height="380" class="l" style="stroke-width:4"/>
-      <use href="#i-human" transform="translate(1000 85) scale(1.1)"/>
-      <text x="1000" y="160" text-anchor="middle" class="t">GUARD RAILS</text>
-      <text x="1000" y="210" text-anchor="middle">1 km geofence inside</text><text x="1000" y="245" text-anchor="middle">Human approves launch</text><text x="1000" y="280" text-anchor="middle">Jamming: army team only</text><text x="1000" y="315" text-anchor="middle">OSNMA fail = warning,</text><text x="1000" y="340" text-anchor="middle">not proof</text>
-    </svg>
+  <div class="kicker"><b>05</b> &nbsp;Numbers</div>
+  <h2>What a ground layer costs.</h2>
+  <div class="nums">
+    <div class="num"><b>52</b><span>posts on ~172 km of the Strandzha border, as in the demo</span></div>
+    <div class="num"><b>€0.5–1.6 M</b><span>set-up for Strandzha · €1.2–3.9 M over 5 years</span></div>
+    <div class="num"><b>20</b><span>posts for a first pilot, Malko Tarnovo to the coast (~67 km) · €0.7–2.3 M over 5 years</span></div>
+    <div class="num"><b>51–70 %</b><span>of the 5-year cost is software and operations, so we sell a service per field-year</span></div>
+  </div>
+  <p class="est">Best-case estimates · EUR 2026, ex-VAT, drones excluded · For scale: Bulgaria's 2025 camera and anti-drone line, ≈ €86.9 M (media), does a different job</p>
+  <div class="logos">
+    <div class="slot">Copernicus logo<br><small>register the licence first</small></div>
+    <div class="slot">CASSINI logo<br><small>EUSPA participant pack</small></div>
+    <p>Built at an EUSPA CASSINI Hackathon. Uses <b>Copernicus</b> data (the EU's Earth observation programme, managed by the European Commission) and <b>Galileo OSNMA</b>. Next funding: CASSINI Challenges (€100k), Horizon Europe border call (~€4 M per consortium project).</p>
   </div>
   <div class="foot"><span class="logo">LINEGUARD</span><span>06</span></div>
-  <aside class="notes">~20 s. Say it before the judges ask. Only Copernicus and Galileo inputs are real; everything on the ground is a seeded, repeatable simulation, and every layer is labelled on screen. The S2 change is not ground-truthed; the public archive starts in 2017, so the 2014–17 fence can't be validated from it. All model assumptions are on screen in the dashboard.</aside>
+  <aside class="notes">~25 s. All costs are BEST-CASE ESTIMATES from research/06-budget-and-financing.md (EUR 2026, ex-VAT, drones excluded); say "estimate" out loud. Do not say "cheaper wall", "EUR 1 M prize" or "EUR 600 M package". The €86.9 M comparison is confirmed in media but is continuous camera coverage, a different job. Who pays at scale: the Border Police (BMVI or its successor fund); we can't apply to BMVI ourselves. Horizon Europe border call deadline 4 Nov 2027, consortium only. LOGOS (TODO before the pitch): Copernicus logo only after accepting the licence and registering; no endorsement implied, not combined with other logos, no changes beyond resizing. CASSINI logo from the EUSPA pack. No Galileo, EC, EU flag or partner logos (Frontex, Border Police etc.): names in text only. If the logos are not ready, delete the two slots. Kept from the removed "what is real" slide: only Copernicus and Galileo data are real; posts, routes, UAV, patrols and Blue Border connectors are simulated or mock. Guard rails: 1 km geofence, a person approves every launch, jamming only by an army team, OSNMA failure is a warning sign, not proof.</aside>
 </section>
 
 <!-- 7 ROADMAP + ASK -->
@@ -308,8 +312,8 @@ body.overview .counter { display: none; }
       <text x="600" y="215" text-anchor="middle" class="t">DRONE RF DETECTION</text><text x="600" y="245" text-anchor="middle" class="s">same posts, control links</text>
       <g transform="translate(1000 95)"><path d="M-45 0a45 45 0 0178 -30M45 0a45 45 0 01-78 30" class="l violet" style="stroke-width:4"/><path d="M38 -52v22h-22M-38 52v-22h22" class="l violet"/></g>
       <text x="1000" y="215" text-anchor="middle" class="t">LEARNING LOOP</text><text x="1000" y="245" text-anchor="middle" class="s">confirmed / cleared → prior</text>
-      <text x="600" y="285" text-anchor="middle" class="tag tg-next">ROADMAP · ALREADY SHOWN IN THE DEMO, SIMULATED</text>
-      <rect x="20" y="315" width="1160" height="90" class="fill"/>
+      <text x="600" y="282" text-anchor="middle" class="tag tg-next">ROADMAP · ALREADY SHOWN IN THE DEMO, SIMULATED</text><text x="600" y="305" text-anchor="middle" class="s" style="font-size:14px">Planned, none held today: CE (RED, EN 303 413) · CRA · AI Act conformity by Dec 2027 · DPIA + FRIA · ISO 27001</text>
+      <rect x="20" y="320" width="1160" height="90" class="fill"/>
       <text x="50" y="350" class="tag" style="fill:var(--paper)">OUR ASK</text>
       <text x="50" y="385" class="t" style="fill:var(--paper);font-size:21px">A pilot sector, read access to the feeds already there, and a route to Frontex / CSS.</text>
     </svg>
