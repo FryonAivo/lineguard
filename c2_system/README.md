@@ -61,6 +61,14 @@ UAV status in the T3 card: a black-and-white hologram of an assumed quadcopter a
 
 Fleet view (header button "Fleet", or click a base on the map): every drone base in the field with its drones, a hologram of each airframe, status (ready, charging, in flight, returning, maintenance), battery with time to full charge, range, endurance, cruise speed and sensors. The bases, airframes, figures and starting states are a notional fleet defined in `data/fleet.json` (assumptions, not a real inventory). Only the tasked UAV's state comes from the simulator; after landing it charges at the assumed rate.
 
+## Main scenario: RF activity first (simulated)
+
+- The documented pattern on this border is a guided group on foot at night, then a pickup car. The main event: the group crosses on a documented channel with UHF handheld radios (5 W, assumed), walks to the first road at least 1 km inside, waits there and exchanges radio traffic with the pickup van's driver (bursts every 30 s for the last 10 min), plus a phone call at the end. The van picks them up and drives back inland. The UAV follows the group, then the van.
+- Posts carry an SDR RF-activity indicator next to the GNSS indicators: the strongest burst per step and its band. Ground-level handhelds in forest: log-distance n = 3.5, 10 dB body/foliage loss, -117 dBm floor, 4 dB shadowing (all assumed), so a 5 W radio is heard ~2.4 km away and a phone ~0.65 km. One or two posts hear it; the RF fix is a wide circle (power-weighted centre).
+- Fusion for RF: strength = persistence (bursts near the fix in the last 10 min), agreement = 1 for coordination (a two-way exchange, two kinds of emitter, or one band keyed from two places too far apart for one emitter), else 0.45. With the T1 prior, coordinated activity in a known corridor reaches CUE; the same activity in a low-prior area (A2, contrast) stays on WATCH.
+- Escalation (extrapolation, not documented on this border): the GNSS jammer events are kept (A3 shadowing patrol F1).
+- ROADMAP features shown as simulated: steered-array direction finding on up to 4 posts nearest the T1 corridor (RF bearing ~5 deg, crossed bearings give a ~0.35 km fix); drone control/video link detection by the same receivers (A4, 23:35); a learning-loop label event for every T3 result (rule-based today; labels for a future model; no accuracy figures).
+
 ## Tracking, path prediction and intercept (simulated)
 
 - A constant-velocity Kalman filter tracks the localisation fixes (measurement noise from each fix's ellipse, assumed acceleration noise 0.15 km/min²). A fix more than 3 km (and 4σ) from the track starts a new track: it is another incident.

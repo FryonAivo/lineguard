@@ -697,3 +697,5 @@ details.why > summary { cursor: pointer; font-size: 10.5px; letter-spacing: .08e
 details.why > summary::before { content: '▸ '; }
 details.why[open] > summary::before { content: '▾ '; }
 .passkv.brief { margin-bottom: 2px; }
+
+.bar.rfbar { background: var(--t2); }

@@ -483,7 +483,7 @@
       <div class="grp"><span>${SYM.patrol(C.friend, 'none')}Friendly patrol</span><span>${SYM.patrol(C.muted, 'none', true)}Silent friendly</span><span>${SYM.femitter(C.friend)}Own emitter</span></div>
       <div class="grp"><span>${SYM.uav(C.friend, 'none')}UAV</span><span>${SYM.base(C.friend, 'none')}UAV base</span><span>${SYM.intercept('#fff')}Intercept</span><span>${SYM.sat(C.friend)}VHR satellite</span></div>
       <div class="grp"><span><i style="background:${C.unknown}"></i>Watch</span><span><i style="background:${C.hostile}40;border:1px dashed ${C.hostile}"></i>Cue</span><span><i style="background:${C.hostile}"></i>Confirmed</span><span><i style="background:${C.t1};opacity:.6"></i>T1 prior</span></div>
-      <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Jammer fix (posts)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span><span><i style="background:#ffe14d"></i>S2 new track</span><span><i style="background:#9dff6a"></i>S2 forest loss</span></div>` + '</details>';
+      <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Radio / jammer fix (posts)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span><span><i style="background:#ffe14d"></i>S2 new track</span><span><i style="background:#9dff6a"></i>S2 forest loss</span></div>` + '</details>';
     d.querySelector('details').addEventListener('toggle', (e) => { try { localStorage.setItem('lg-legend', e.target.open ? 'open' : 'closed'); } catch (err) { /* ignore */ } });
     return d;
   };
@@ -495,7 +495,8 @@
   const ladderSpans = [...ladder.children];
   const ladstate = document.getElementById('ladstate');
   const tbody = document.querySelector('#posts tbody');
-  tbody.innerHTML = TL.posts.map((p, i) => `<tr data-i="${i}"><td></td><td></td><td></td><td></td><td></td><td class="brg"></td></tr>`).join('');
+  const DFUP = new Set(posts.features.filter((p) => p.properties.df_upgrade).map((p) => p.properties.id));  // ROADMAP steered array
+  tbody.innerHTML = TL.posts.map((p, i) => `<tr data-i="${i}"><td></td><td></td><td></td><td></td><td></td><td></td><td class="brg"></td></tr>`).join('');
   const postSec = document.getElementById('postsec');
   if (!DF) document.getElementById('posts').classList.add('nodf');
   const allBtn = document.getElementById('allposts');
@@ -515,8 +516,10 @@
       case 'jamming': return `${d.post} jammed, jamInd ${d.jamInd}`;
       case 'spoofing': return `${d.post} spoofed, drift ${d.position_drift_m ?? '?'} m`;
       case 'osnma_fail': return `${d.post} OSNMA authentication failed`;
-      case 'rf_activity': return `${d.post} hears ${d.label}`;
-      case 'localisation': return `Rough fix from ${d.n_posts} posts, ${d.a_km} × ${d.b_km} km`;
+      case 'rf_activity': return `${d.post} hears ${d.band || d.label}${d.rx_dbm != null ? `, ${d.rx_dbm} dBm` : ''}`;
+      case 'localisation': return d.kind === 'rf' ? `RF fix from ${d.n_posts} post${d.n_posts > 1 ? 's' : ''} (${d.method || 'rough'}), ±${d.a_km} km` : `Rough fix from ${d.n_posts} posts, ${d.a_km} × ${d.b_km} km`;
+      case 'uas': return `ROADMAP · drone link heard: ${d.band} (${d.n_posts} post${d.n_posts > 1 ? 's' : ''})`;
+      case 'learning': return `Learning loop: ${d.label} logged as a training label; ${d.applied}`;
       case 'tasking': return `Cue: tasking ${d.asset}`;
       case 'confirmation': return `T3 ${d.result.toLowerCase()}: ${d.finding}`;
       case 'bft': return `Blue force: ${d.note}`;
@@ -567,20 +570,26 @@
         const open = ALERTS.find((x) => x.kind === 'jam' && x.status === 'active' && e.ms - x.last <= 10 * 60e3 && kmBetween(x.at, at) <= 12);
         if (open) { open.last = e.ms; if (!open.posts.includes(d.post)) open.posts.push(d.post); continue; }
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'jam', ms: e.ms, last: e.ms, at, sev: 'medium', status: 'active', posts: [d.post], title: 'GNSS jamming detected', note: '' });
+      } else if (p.type === 'rf_activity') {
+        const open = ALERTS.find((x) => x.kind === 'rf' && x.status === 'active' && e.ms - x.last <= 15 * 60e3 && kmBetween(x.at, at) <= 8);
+        if (open) { open.last = e.ms; if (!open.posts.includes(d.post)) open.posts.push(d.post); continue; }
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'rf', ms: e.ms, last: e.ms, at, sev: 'medium', status: 'active', posts: [d.post], title: 'Radio activity where nobody should be', note: `${d.band || ''} burst at night, simulated` });
+      } else if (p.type === 'uas') {
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'uas', ms: e.ms, last: e.ms, at, sev: 'medium', status: 'active', posts: [], title: 'ROADMAP: drone control link detected', note: d.note || '' });
       } else if (p.type === 'spoofing' || p.type === 'osnma_fail') {
         const open = ALERTS.find((x) => x.kind === 'spoof' && e.ms - x.last <= 3 * 60e3 && kmBetween(x.at, at) <= 10);
         if (open) { open.last = e.ms; if (!open.posts.includes(d.post)) open.posts.push(d.post); continue; }
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'spoof', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [d.post], title: 'GNSS spoofing / OSNMA authentication failure', note: '' });
       } else if (p.type === 'tasking') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'cue', ms: e.ms, last: e.ms, at, sev: 'critical', status: 'active', posts: [], title: `CUE: ${d.asset} tasked`, note: d.reason || '' });
-        const j = ALERTS.filter((x) => x.kind === 'jam' && e.ms - x.ms <= 20 * 60e3 && kmBetween(x.at, at) <= 15).pop();
+        const j = ALERTS.filter((x) => (x.kind === 'jam' || x.kind === 'rf') && e.ms - x.ms <= 30 * 60e3 && kmBetween(x.at, at) <= 15).pop();
         if (j) { j.sev = 'high'; j.note = 'Escalated to CUE'; }
       } else if (p.type === 'confirmation' && d.result === 'RELEASED') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'clear', ms: e.ms, last: e.ms, at, sev: 'info', status: 'active', posts: [], title: 'Situation cleared: UAV returning to base', note: d.finding || '' });
       } else if (p.type === 'confirmation' && d.result === 'CONFIRMED') {
-        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'confirm', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: 'T3 confirmed: hostile vehicle', note: d.finding || '' });
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'confirm', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: 'T3 confirmed: group and pickup vehicle', note: d.finding || '' });
       } else if (p.type === 'bft' && d.kind === 'unknown_near_friendly') {
-        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'bft', ms: e.ms, last: e.ms, at, sev: 'critical', status: 'active', posts: [], title: `Unknown jammer next to ${d.label || d.friendly}`, note: d.note });
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'bft', ms: e.ms, last: e.ms, at, sev: 'critical', status: 'active', posts: [], title: `Escalation (extrapolation): unknown jammer next to ${d.label || d.friendly}`, note: d.note });
       } else if (p.type === 'bft' && d.kind === 'friendly_silent') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'bft', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: `${d.label || d.friendly} silent`, note: d.note });
       } else if (p.type === 'bft' && d.kind === 'friendly_emitter') {
@@ -1840,7 +1849,7 @@
     ladderSpans.forEach((el, k) => { el.classList.toggle('on', k <= RANK[top]); el.classList.toggle('cur', k === RANK[top]); });
     if (peakScore.length <= i) for (let k = peakScore.length; k <= i; k++) peakScore[k] = Math.max(peakScore[k - 1] || 0, ...Object.values(frames[k].cells).map((c) => c[0]), 0);
     document.getElementById('scoreline').textContent = top === 'CONFIRMED' ? `Cued at score ${peakScore[i].toFixed(2)}, confirmed by T3.`
-      : `Highest cell score ${topScore.toFixed(2)}${top === 'NONE' ? '' : `, ${top === 'CUE' ? 'cue at 0.5' : 'watch at 0.2'}`}. Score = interference strength × post agreement × (0.3 + 0.7 × T1 prior).`;
+      : `Highest cell score ${topScore.toFixed(2)}${top === 'NONE' ? '' : `, ${top === 'CUE' ? 'cue at 0.5' : 'watch at 0.2'}`}. Score = signal strength (jamming level, or radio persistence) × agreement (posts, or a two-way exchange) × (0.3 + 0.7 × T1 prior).`;
     threatTop = top;
     const live = top !== 'NONE';
     if (KP.live !== live) { KP.live = live; kpLayer.setStyle(kpStyle); }
@@ -1861,13 +1870,14 @@
       m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}${GAL ? (() => { const g = galTrack(galAt(Date.parse(f.t)).sats, cn0); return `<br><span style="color:#7dffb0">real</span> Galileo in view ${g.length}, tracking ${g.filter((x) => x.tracked).length} (orbits from the broadcast ephemeris)`; })() : ''}${LC.posts && LC.posts[TL.posts[k].id] ? `<br><span style="color:#7dffb0">real</span> land cover within 1 km: ${Object.entries(LC.posts[TL.posts[k].id]).slice(0, 3).map(([c, v]) => `${c} ${Math.round(v)}%`).join(', ')} <span class="muted">(ESA WorldCover, Sentinel-1/2)</span>` : ''}`);
       if (rf) m.rf.addTo(rfLayer);
       const tds = rows[k].children;
-      tds[0].innerHTML = `${TL.posts[k].id}${spoof === 2 ? '<span class="flag">SPOOF</span>' : ''}${rf ? '<span class="flag" style="color:var(--t2)">RF</span>' : ''}`;
-      tds[1].innerHTML = `<span class="bar" style="width:${Math.round(ji / 255 * 40)}px"></span>${ji}`;
-      tds[2].textContent = cn0.toFixed(1);
-      tds[3].innerHTML = `<span class="osnma-${osnma}">${osnma === 'NO_DATA' ? 'no data' : osnma}</span>`;
-      tds[4].textContent = drift == null ? 'no fix' : drift;
-      tds[5].textContent = r[6] != null ? `${String(Math.round(r[6])).padStart(3, '0')}° ±${Math.round(r[7])}°` : '';
-      rows[k].classList.toggle('hot', ji >= 40 || spoof === 2 || osnma !== 'OK');
+      tds[0].innerHTML = `${TL.posts[k].id}${DFUP.has(TL.posts[k].id) ? '<span class="flag" title="ROADMAP: steered antenna array (simulated)">DF</span>' : ''}${spoof === 2 ? '<span class="flag">SPOOF</span>' : ''}`;
+      tds[1].innerHTML = rf ? `<span class="bar rfbar" style="width:${Math.round(Math.max(0, rf + 117) / 40 * 40)}px"></span>${rf}` : '<span class="muted">–</span>';
+      tds[2].innerHTML = `<span class="bar" style="width:${Math.round(ji / 255 * 40)}px"></span>${ji}`;
+      tds[3].textContent = cn0.toFixed(1);
+      tds[4].innerHTML = `<span class="osnma-${osnma}">${osnma === 'NO_DATA' ? 'no data' : osnma}</span>`;
+      tds[5].textContent = drift == null ? 'no fix' : drift;
+      tds[6].textContent = r[6] != null ? `${String(Math.round(r[6])).padStart(3, '0')}° ±${Math.round(r[7])}°` : '';
+      rows[k].classList.toggle('hot', ji >= 40 || spoof === 2 || osnma !== 'OK' || !!rf);
       hot += rows[k].classList.contains('hot');
     });
 
@@ -1919,22 +1929,27 @@
   // One actionable line for the operator: what is happening and what happens next
   let threatTop = 'NONE';
   function threatNote(top, f, nowMs) {
-    const hot = f.posts.map((r, k) => [r[0], TL.posts[k].id]).filter(([ji]) => ji >= 40).sort((a, b) => b[0] - a[0]).map(([, id]) => id);
+    const jam = f.posts.map((r, k) => [r[0], TL.posts[k].id]).filter(([ji]) => ji >= 40).sort((a, b) => b[0] - a[0]).map(([, id]) => id);
+    // RF activity: posts that heard a radio / phone burst in the last two minutes
+    const rfh = []; for (let b = cur; b >= Math.max(0, cur - 4); b--) frames[b].posts.forEach((r, k) => { if (r[5] && !rfh.includes(TL.posts[k].id)) rfh.push(TL.posts[k].id); });
+    const isRF = !jam.length && (rfh.length || (f.loc && f.loc.kind === 'rf'));
+    const hot = jam.length ? jam : rfh;
     const near = hot.slice(0, 3).join(', ') + (hot.length > 3 ? ` +${hot.length - 3}` : '');
+    const what = isRF ? 'radio activity' : 'jamming';
     const u = f.uav, d = droneTask;
     if (top === 'CONFIRMED' || (u && u.acquired)) {
       if (u && u.landed) return '<b>Cleared.</b> Incident handed to ground units; UAV back at base.';
       if (u && u.rtb) return '<b>Cleared.</b> Incident handed to ground units; UAV returning to base.';
       if (u && u.acquired && !u.lock) return '<b>Lock lost.</b> UAV reacquiring; posts keep the track meanwhile.';
-      return `<b>Hostile vehicle confirmed.</b> UAV tracking${f.track ? ` at ${Math.round(f.track.speed_kmh)} km/h` : ''}. Send ground patrol to intercept.`;
+      return `<b>Crossing confirmed.</b> UAV tracking${f.track && f.track.speed_kmh > 8 ? ` the target at ${Math.round(f.track.speed_kmh)} km/h` : ' the target (stopped)'}. Send ground patrol to intercept.`;
     }
     if (top === 'CUE' || u) {
-      if (u && u.phase === 'launching') return `<b>Jammer localised${f.loc ? ` ±${f.loc.a_km} km` : ''}.</b> UAV launching from ${d ? d.drone.base_name.replace(/ \(.*\)$/, '') : 'base'}.`;
-      if (u && u.intercept_eta) return `<b>UAV en route.</b> Eyes on in ${mmss(Date.parse(u.intercept_eta) - nowMs)}${hot.length ? ` · jamming at ${near}` : ''}.`;
-      return `<b>Cue raised.</b> Tasking T3 asset${hot.length ? ` · jamming at ${near}` : ''}.`;
+      if (u && u.phase === 'launching') return `<b>${isRF ? 'Radio source' : 'Jammer'} localised${f.loc ? ` ±${f.loc.a_km} km` : ''}.</b> UAV launching from ${d ? d.drone.base_name.replace(/ \(.*\)$/, '') : 'base'}.`;
+      if (u && u.intercept_eta) return `<b>UAV en route.</b> Eyes on in ${mmss(Date.parse(u.intercept_eta) - nowMs)}${hot.length ? ` · ${what} at ${near}` : ''}.`;
+      return `<b>Cue raised.</b> Tasking T3 asset${hot.length ? ` · ${what} at ${near}` : ''}.`;
     }
-    if (top === 'WATCH') return `<b>Possible jammer</b> near ${near || 'the line'}. Watching, no tasking yet.`;
-    if (hot.length) return `<b>Interference</b> at ${near}. Not yet corroborated.`;
+    if (top === 'WATCH') return isRF ? `<b>Radio activity</b> near ${near || 'the line'} at night. Watching, no tasking yet.` : `<b>Possible jammer</b> near ${near || 'the line'}. Watching, no tasking yet.`;
+    if (hot.length) return isRF ? `<b>Radio burst</b> at ${near}. One signal, not yet corroborated.` : `<b>Interference</b> at ${near}. Not yet corroborated.`;
     return `<b>All quiet.</b> ${f.posts.length} posts reporting normally.`;
   }
   // Everything that moves (rays, fix, track, friendlies, UAV, 3D) is redrawn from an interpolated frame
@@ -2028,8 +2043,9 @@
     const dim = SRC === 'uav' ? 0.25 : 1; // posts become secondary once the UAV is auto-tracking
     if (f.loc) {
       const src = [f.loc.lat, f.loc.lon];
-      f.posts.map((r, k) => [r, k]).filter(([r]) => r[0] >= 8 || r[6] != null).sort((a, b) => a[0][0] - b[0][0]).forEach(([r, k]) => {
-        const ji = r[0];
+      const rfFix = f.loc.kind === 'rf' || f.loc.kind === 'uas';
+      f.posts.map((r, k) => [r, k]).filter(([r]) => (rfFix ? r[5] : r[0] >= 8) || r[6] != null).sort((a, b) => a[0][0] - b[0][0]).forEach(([r, k]) => {
+        const ji = rfFix ? Math.max(40, Math.min(255, (r[5] + 117) * 6)) : r[0];  // RF: line weight from the burst level
         const f01 = Math.min(1, ji / 255);
         const from = postMarkers[k].getLatLng();
         const style = { color: rayColor(ji), weight: (1.5 + 7 * f01) * (dim < 1 ? 0.5 : 1), opacity: (0.45 + 0.5 * f01) * dim, lineCap: 'round' };
@@ -2038,18 +2054,18 @@
           const len = Math.max(3, from.distanceTo(src) / 1000 + 3);
           const end = dest(from, r[6], len);
           L.polygon([from, dest(from, r[6] - r[7], len), dest(from, r[6] + r[7], len)], { stroke: false, fillColor: rayColor(ji), fillOpacity: 0.12 * dim }).addTo(rayLayer);
-          L.polyline([from, end], style).bindTooltip(`${TL.posts[k].id} bearing ${Math.round(r[6])}° ±${r[7]}° (1σ)<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
+          L.polyline([from, end], style).bindTooltip(rfFix ? `${TL.posts[k].id} RF bearing ${Math.round(r[6])}° ±${r[7]}° (1σ)<br>ROADMAP: steered antenna array on an upgraded post (simulated)` : `${TL.posts[k].id} bearing ${Math.round(r[6])}° ±${r[7]}° (1σ)<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
         } else {
-          L.polyline([from, src], style).bindTooltip(`${TL.posts[k].id} → estimated source<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
+          L.polyline([from, src], style).bindTooltip(rfFix ? `${TL.posts[k].id} heard a burst, ${r[5]} dBm (simulated)` : `${TL.posts[k].id} → estimated source<br>jamInd ${ji}/255 (simulated)`).addTo(rayLayer);
         }
       });
       L.marker(src, { icon: symIcon(SYM.unknown(C.unknown, 'rgba(0,0,0,.5)', 18), 18, 18), opacity: Math.max(dim, 0.4) }).addTo(rayLayer)
-        .bindTooltip(`Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts, uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
+        .bindTooltip(f.loc.kind ? `Estimated ${f.loc.kind === 'uas' ? 'drone link (ROADMAP)' : 'radio / phone'} position (rough, simulated)<br>${f.loc.n_posts} post(s): ${f.loc.method}<br>${(f.loc.bands || []).join(', ')}, ±${f.loc.a_km} km` : `Estimated jammer position (rough, simulated)<br>${f.loc.n_posts} posts, uncertainty ${f.loc.a_km}×${f.loc.b_km} km<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
     }
     // localisation
     if (f.loc) {
       locPoly.setLatLngs(f.loc_poly.map(([x, y]) => [y, x]));
-      locPoly.setTooltipContent(`Rough localisation (simulated)<br>${f.loc.n_posts} posts, ${f.loc.a_km}×${f.loc.b_km} km (2σ)<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
+      locPoly.setTooltipContent(f.loc.kind ? `Rough RF fix (simulated)<br>${f.loc.method}<br>${f.loc.n_posts} post(s), ${f.loc.a_km}×${f.loc.b_km} km` : `Rough localisation (simulated)<br>${f.loc.n_posts} posts, ${f.loc.a_km}×${f.loc.b_km} km (2σ)<br>est. EIRP ${f.loc.eirp_est_dbm} dBm`);
       locDot.setLatLng([f.loc.lat, f.loc.lon]);
       if (!locLayer.hasLayer(locPoly)) { locPoly.addTo(locLayer); locDot.addTo(locLayer); }
     } else {
@@ -2358,7 +2374,10 @@
   const firstThreat = ALERTS.filter((a) => !a.field && a.status === 'active' && SEV_RANK[a.sev] >= 2).reduce((m, a) => Math.min(m, a.ms), Infinity);
   // first moment the fusion itself raises a cell to WATCH (posts corroborate a jammer): the threat panel changes
   const firstWatch = frames.find((f) => f.cells && Object.values(f.cells).some((c) => c[1] !== 'NONE'));
-  const firstHot = firstWatch ? Date.parse(firstWatch.t) : firstThreat;
+  // RF story: the walk is long and quiet, so open 6 min before the first CUE (the radio exchange at the pickup
+  // is under way and the cell is already on WATCH); everything earlier is in the recording
+  const firstCue = frames.find((f) => f.cells && Object.values(f.cells).some((c) => c[1] === 'CUE'));
+  const firstHot = firstCue ? Date.parse(firstCue.t) - 6 * 60e3 : firstWatch ? Date.parse(firstWatch.t) : firstThreat;
   const DEMO_START = Number.isFinite(firstHot) ? Math.max(t0, firstHot - 8e3) : t0;
   const i0 = Math.floor((DEMO_START - t0) / stepMs);
   simMs = t0 + i0 * stepMs; liveMs = simMs;

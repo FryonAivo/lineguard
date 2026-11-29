@@ -9802,7 +9802,7 @@
           "eirp_dbm": 20,
           "period_s": 30,
           "uas": true,
-          "n": 2.2,
+          "n": 2.8,
           "body_loss_db": 0,
           "on": "23:35",
           "off": "23:39"

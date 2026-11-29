@@ -421,7 +421,7 @@ def main(fields):
                     "track": [[round(x, 6), round(y, 6), t_] for x, y, t_ in dr], "depart": hhmm(sc["start"], t_on),
                     "route": [[round(x, 6), round(y, 6)] for x, y, _ in dr], "speed_kmh": 50.0,
                     "emitters": [{"id": "uas-link", "label": "2.4 GHz drone control/video link, 0.1 W (assumed)", "band": "2.4 GHz drone link",
-                                  "freq_mhz": 2440, "eirp_dbm": 20, "period_s": 30, "uas": True, "n": 2.2, "body_loss_db": 0,
+                                  "freq_mhz": 2440, "eirp_dbm": 20, "period_s": 30, "uas": True, "n": 2.8, "body_loss_db": 0,
                                   "on": hhmm(sc["start"], t_on), "off": hhmm(sc["start"], dr[-1][2])}],
                     "route_note": f"Flies over documented channel {cid2} (straight line, 50 km/h, assumed). Not documented on this border: shown as a capability."}]
             a1 = group

@@ -1044,7 +1044,7 @@ def run(sc, layout, mode):
                    {"post": p["id"], "spoofDetState": 2, "position_drift_m": drift})
                 ev(2, "osnma_fail", t, 0.9, f"post {p['id']}", {"type": "Point", "coordinates": p["pos"]},
                    {"post": p["id"], "osnma": "FAIL", "note": "navigation message failed authentication"})
-            if rf and (t - last_rf_ev.get(p["id"], t0 - timedelta(hours=1))) >= timedelta(minutes=5):
+            if rf and not rf_em.get("uas") and (t - last_rf_ev.get(p["id"], t0 - timedelta(hours=1))) >= timedelta(minutes=5):
                 last_rf_ev[p["id"]] = t
                 ev(2, "rf_activity", t, 0.5, f"post {p['id']}", {"type": "Point", "coordinates": p["pos"]},
                    {"post": p["id"], "band": rf_em["band"], "label": rf_em["label"], "rx_dbm": round(rf_dbm),
@@ -1283,10 +1283,11 @@ def run(sc, layout, mode):
                 del score[cid]
 
         if loc and (last_loc_ev is None or (t - last_loc_ev) >= timedelta(minutes=2)):
-            ev(2, "localisation", t, min(0.9, 0.3 + 0.15 * loc["n_posts"]), "fusion: RSSI least-squares",
+            ev(2, "localisation", t, min(0.9, 0.3 + 0.15 * loc["n_posts"]), ("fusion: RF fix" if loc.get("kind") else "fusion: RSSI least-squares"),
                {"type": "Polygon", "coordinates": [ellipse_polygon(loc)]},
                {"n_posts": loc["n_posts"], "a_km": loc["a_km"], "b_km": loc["b_km"],
-                "eirp_est_dbm": loc["eirp_est_dbm"], "note": "rough estimate"})
+                "eirp_est_dbm": loc["eirp_est_dbm"], "note": "rough estimate",
+                **({"kind": loc["kind"], "method": loc.get("method"), "bands": loc.get("bands")} if loc.get("kind") else {})})
             last_loc_ev = t
 
         now_min = (t - t0).total_seconds() / 60
