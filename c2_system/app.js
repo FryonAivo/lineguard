@@ -1117,9 +1117,9 @@
       cardsEl.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', () => {
         const d = state.find((x) => x.d.id === b.dataset.id).d;
         const act = b.dataset.act, now = hhmm(frames[cur].t);
-        if (act === 'recall') { OP.recall = now; OP.recallMs = Date.parse(frames[cur].t); }
+        if (act === 'recall') { OP.recall = now; OP.recallMs = Date.parse(frames[cur].t); setTimeout(() => { const c = cur; cur = -1; show(c, false); }, 0); }
         else if (act.startsWith('v-')) OP.verdict = { 'v-confirm': `confirmed at ${now}`, 'v-notperson': `not a person (cleared) at ${now}: the tasking is closed and logged as a CLEARED label`, 'v-unsure': `unsure at ${now}: the UAV keeps watching, no action` }[act];
-        if (act === 'recall' || act.startsWith('v-')) { const el = document.getElementById('hitl-state'); if (el) el.innerHTML = OP.recall ? `<b class="warn">UAV recalled by the operator at ${OP.recall}</b> <span class="muted">(this recorded demo keeps playing the original flight)</span>` : `Operator verdict: <b>${OP.verdict}</b>`; return; }
+        if (act === 'recall' || act.startsWith('v-')) { const el = document.getElementById('hitl-state'); if (el) el.innerHTML = OP.recall ? `<b class="warn">UAV recalled by the operator at ${OP.recall}</b>: flying back to base` : `Operator verdict: <b>${OP.verdict}</b>`; return; }
         if (act === 't3') openT3(); else satPass(d);
       }));
     }
@@ -1189,13 +1189,30 @@
     if (!droneTask) return [];
     const i = Math.max(0, Math.min(frames.length - 1, Math.floor((ms - t0) / stepMs))), out = [];
     for (let k = Math.max(0, i - 90); k <= i; k++) {
-      const u = frames[k].uav; if (!u) continue;
+      const u = withRecall(frames[k]).uav; if (!u) continue;
       const m = Date.parse(frames[k].t); const fp = flightPos(u, m); if (fp) out.push(fp);
-      if (k < i) for (const q of [0.33, 0.66]) { const u2 = frames[k + 1].uav; if (u2 && fp) { const m2 = m + q * stepMs, f2 = flightPos({ ...u, pos: [u.pos[0] + (u2.pos[0] - u.pos[0]) * q, u.pos[1] + (u2.pos[1] - u.pos[1]) * q] }, m2); if (f2) out.push(f2); } }
+      if (k < i) for (const q of [0.33, 0.66]) { const u2 = withRecall(frames[k + 1]).uav; if (u2 && fp) { const m2 = m + q * stepMs, f2 = flightPos({ ...u, pos: [u.pos[0] + (u2.pos[0] - u.pos[0]) * q, u.pos[1] + (u2.pos[1] - u.pos[1]) * q] }, m2); if (f2) out.push(f2); } }
     }
     return out;
   }
   const OP = { recall: null, recallMs: null, verdict: null };  // operator decisions in this session (human in the loop)
+  // Abort / Recall: from the recall moment the UAV flies straight back to its base at cruise speed and lands
+  // (computed here, on top of the recorded flight); the target is then held by the ground posts only.
+  function withRecall(f) {
+    if (!OP.recallMs || !f || !f.uav || !droneTask) return f;
+    const ms = f.ms ?? Date.parse(f.t);
+    if (ms < OP.recallMs) return f;
+    const k = Math.max(0, Math.min(frames.length - 1, Math.floor((OP.recallMs - t0) / stepMs)));
+    const u0 = frames[k].uav || f.uav, base = droneTask.drone.base;
+    const dist = kmBetween(u0.pos, base), flown = droneTask.drone.cruise_kmh * (ms - OP.recallMs) / 3.6e6;
+    const q = dist > 0 ? Math.min(1, flown / dist) : 1;
+    const pos = [u0.pos[0] + (base[0] - u0.pos[0]) * q, u0.pos[1] + (base[1] - u0.pos[1]) * q];
+    const landed = q >= 1 ? new Date(OP.recallMs + dist / droneTask.drone.cruise_kmh * 3.6e6).toISOString() : null;
+    const uav = { ...f.uav, pos, rtb: f.uav.rtb || new Date(OP.recallMs).toISOString(), landed, lock: false, acquired: f.uav.acquired, intercept_eta: null,
+      phase: landed ? 'landed (recalled by the operator)' : 'returning to base (recalled by the operator)' };
+    const track = f.track && f.track.source === 'uav' ? { ...f.track, source: 'coasting' } : f.track;
+    return { ...f, uav, track };
+  }
   function renderDrone(u, ms) {
     // UAVs (positions come from the simulator)
     droneLayer.clearLayers();
@@ -2074,7 +2091,7 @@
     if (tgt) from.forEach((p) => L.polyline([[p[1], p[0]], tgt], { color: '#5fd3ff', weight: 1.4, opacity: 0.85, dashArray: '1 5', lineCap: 'round', interactive: false }).addTo(trackedLayer));
   }
   function render(i, flash) {
-    const f = frames[i];
+    const f = withRecall(frames[i]);
     renderPatrol(f);
     renderTrackedBy(f);
     const nowMs = Date.parse(f.t);
@@ -2181,6 +2198,7 @@
     const what = isRF ? 'radio activity' : 'jamming';
     const sea = f.track && f.track.phase === 'Boat inbound';  // Blue Border radar contact at sea
     const u = f.uav, d = droneTask;
+    if (u && /recalled/.test(u.phase || '')) return `<b>UAV recalled by the operator.</b> ${u.landed ? 'Back at base.' : 'Returning to base.'} The ground posts keep the track${hot.length ? ` (${near})` : ''}.`;
     if (top === 'CONFIRMED' || (u && u.acquired)) {
       if (u && u.landed) return '<b>Cleared.</b> Incident handed to ground units; UAV back at base.';
       if (u && u.rtb) return '<b>Cleared.</b> Incident handed to ground units; UAV returning to base.';
@@ -2275,7 +2293,7 @@
     motionTs = ts;
     const x = (ms - t0) / stepMs, i = Math.max(0, Math.min(frames.length - 1, Math.floor(x)));
     if (i !== cur) return; // the full render for this step runs first
-    renderMotion(lerpFrame(i, x - i), true);
+    renderMotion(withRecall(lerpFrame(i, x - i)), true);
   }
   let slowTs = 0;
   function renderMotion(f, partial) {
@@ -2453,6 +2471,7 @@
   playBtn.onclick = () => setPlaying(!playing);
   // Restart: back to where the demo opens (6 min before the first CUE) and play; the presenter pauses by hand.
   document.getElementById('restart').onclick = () => {
+    OP.recall = OP.recallMs = OP.verdict = null;
     startLive(); liveMs = Math.max(liveMs, DEMO_START);
     seek(DEMO_START, true);
   };
