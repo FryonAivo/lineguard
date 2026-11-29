@@ -469,7 +469,7 @@
     sec.innerHTML = `<details><summary><h2 style="display:inline">Connected systems</h2> <span class="muted">Demo connectors — not a live integration</span></summary>
       <table class="conntab"><thead><tr><th>System</th><th>Feed</th><th>Format</th><th>Status</th></tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, k) => `<td${k === 3 ? ` class="cst"` : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>
       ${BB ? `<p class="muted">${BB.source_note}</p>` : ''}</details>`;
-    document.getElementById('status').after(sec);
+    document.getElementById('tasking').after(sec);  // below the T3 card, so it never pushes the card off-screen
   }
   const layerCtl = L.control.layers(bases, {
     'Other borders': allBordersLayer,
@@ -1079,9 +1079,10 @@
         const payload = pl ? `<ul class="payload">${['eo', 'thermal', 'lidar', 'rf'].filter((k) => pl[k]).map((k) => `<li data-s="${k}"><b>${pl[k].label}</b> ${pl[k].use}${pl[k].detect_km ? `, ~${pl[k].detect_km} km` : ''}${pl[k].range_km ? `, ~${pl[k].range_km} km range` : ''}</li>`).join('')}</ul>` : '';
         return `<div class="card${conf ? ' done' : ''}">
           <div class="row"><b>${d.id}: ${d.responders ? 'Patrol + UAV' : d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
-          <p>${conf ? conf.properties.details.finding : d.reason}</p>
+          ${d.responders ? `<ul class="resp">${d.responders.slice().sort((a, b) => a.eta_min - b.eta_min).map((r, k) => `<li><b>${k ? 'Also' : 'Primary'}:</b> ${r.label}, ETA ~${r.eta_min} min</li>`).join('')}<li><b>Verification:</b> UAV (below)</li></ul>` : ''}
           <p class="tti" id="tti"></p>
-          ${d.responders ? `<ul class="resp">${d.responders.slice().sort((a, b) => a.eta_min - b.eta_min).map((r, k) => `<li><b>${k ? 'Also' : 'Primary'}:</b> ${r.label}, ETA ~${r.eta_min} min</li>`).join('')}<li><b>Verification:</b> UAV (below)</li></ul><p class="muted">${d.responder_note}</p>` : ''}
+          <p>${conf ? conf.properties.details.finding : d.reason}</p>
+          ${d.responders ? `<p class="muted">${d.responder_note}</p>` : ''}
           ${d.chosen === 'drone' ? UAV_CARD() : ''}
           ${thumb}
           ${payload}
@@ -1199,8 +1200,8 @@
   }
 
   // UAV status block in the T3 card: wireframe model + live stats (all from the simulator; airframe and figures assumed)
-  let uavInfoOpen = true;
-  try { uavInfoOpen = localStorage.getItem('lg-uavinfo') !== '0'; } catch (e) { /* storage blocked */ }
+  let uavInfoOpen = false;  // collapsed by default: the primary, verification and ETA lines come first
+  try { uavInfoOpen = localStorage.getItem('lg-uavinfo') === '1'; } catch (e) { /* storage blocked */ }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('.uavtoggle'); if (!b) return;
     uavInfoOpen = !uavInfoOpen;

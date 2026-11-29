@@ -749,3 +749,5 @@ body.seafield.focus .pquiet { opacity: .3; }
 
 .trackedby { margin: 6px 0 0; font-size: 12px; color: #5fd3ff; }
 .trackedby b { font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; color: #5fd3ff; }
+
+#cards { max-height: 360px; overflow: auto; }
