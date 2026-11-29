@@ -46,7 +46,7 @@ Each field has its own network and scenario (`sim/scenarios/<id>.json`, real lin
 | Field | Posts | First CUE | CONFIRMED | Depth |
 | --- | --- | --- | --- | --- |
 | strandzha | 52 | 22:32 | 23:01 | deep (the land RF add-on story) |
-| blacksea | 22 | 22:09 | 22:25 | sea scenario (Blue Border integration, see P0.2) |
+| blacksea | 22 (Lineguard RF add-on) + 12 Blue Border (notional sites) | 21:46 | 22:02 | sea: the Blue Border integration proof |
 | evros | 34 | 21:50 | 22:06 | config preset |
 | podlasie | 57 | 22:08 | 22:34 | config preset |
 
@@ -107,6 +107,10 @@ Friendly patrols (F1 Border Police, F2 Frontex) send signed, encrypted position 
 6. 23:00: the same radio and phone activity on a road in a low-prior area → WATCH only. That is why T1 matters.
 7. 23:24: a vehicle with a GNSS jammer shadows F1 → flagged hostile (escalation, an extrapolation).
 8. 23:35: a small drone's control link heard by the posts (roadmap, simulated).
+
+## Black Sea: the Blue Border integration proof (simulated)
+
+The sea field shows Lineguard as a fusion layer on top of the existing system, **Blue Border** (from the team's research, TODO verify: 12 fixed posts, 2 mobile ground units, 12 boats, radar to 24 nm for large vessels and 12 nm for small craft, FLIR thermal, AIS, ops centres Sozopol / Galata / Burgas / Sofia, EUROSUR feed). Post positions on the map are notional. The chain: Blue Border radar track (small craft, AIS dark) 21:30 → AIS gap 21:40 → EO/IR cue 21:46 → Lineguard fusion (radar + AIS gap + EO/IR, inside the T1 corridor) = CUE 21:46 → primary responder: Border Police land patrol (Nesebar, ETA ~32 min) or the Blue Border patrol boat (Burgas, ETA ~69 min), UAV for verification → beach landing near Banya 22:00 → on foot → pickup vehicle 22:34. Lineguard's own posts are labelled "RF add-on". The connector panel lists the Blue Border feeds (radar, AIS, EO/IR, boat AVL, ops-centre link / EUROSUR) as a demo connector, not a live integration. Responder bases, speeds and the EO/IR range are assumptions.
 
 ## Demo script (90 seconds)
 

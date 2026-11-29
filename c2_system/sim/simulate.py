@@ -606,6 +606,18 @@ def run(sc, layout, mode):
     rng_rf = random.Random(sc["seed"] + 7)
     rf_hist = []         # (time, lonlat of the RF fix, set of bands heard) for the RF fusion window
     last_rf_ev = {}      # post id -> time of its last rf_activity event
+    # --- Blue Border (existing system, sea fields): its radar, AIS and EO/IR feed the core through a demo
+    # connector. Posts are NOTIONAL positions along the coast; ranges are the stated spec / assumptions.
+    bbc = sc.get("blue_border")
+    bb_posts, bb = [], {"first": None, "last_ev": None, "ais_ev": False, "eoir_ev": False, "landed": False, "phase": None}
+    if bbc:
+        for i_ in range(bbc["posts"]):
+            tt_ = pc["t_from"] + (pc["t_to"] - pc["t_from"]) * (i_ + 0.5) / bbc["posts"]
+            e_ = edge.at(tt_)
+            if e_ is not None:
+                q_ = edge.inward(edge.pt(tt_, e_), 0.3)
+                bb_posts.append({"id": f"BB{i_ + 1:02d}", "pos": [round(q_[0], 5), round(q_[1], 5)]})
+        sea_of = __import__("roadnet").sea_test(site["id"])
     score = {}      # cell id -> score
     state = {}      # cell id -> NONE/WATCH/CUE/CONFIRMED/CLEARED
     locked = {}     # cell id -> locked state (CUE until T3, CONFIRMED after)
@@ -1126,6 +1138,40 @@ def run(sc, layout, mode):
                 rf_fix["other_sources"] = [[fx["lon"], fx["lat"]] for fx in fixes if fx is not rf_fix]
             loc = rf_fix
         rf_hist[:] = [h for h in rf_hist if t - h[0] <= timedelta(minutes=rfp["window_min"])]
+        bb_fix = None
+        if bbc and bb_posts:
+            boats = [a_ for a_ in actors_now if a_.get("kind") != "uas" and sea_of([a_["lon"], a_["lat"]])]
+            rr = bbc["radar_small_nm"] * 1.852
+            for a_ in boats:
+                ap = [a_["lon"], a_["lat"]]
+                near_p = min(bb_posts, key=lambda q: dist_km(q["pos"], ap))
+                dkm = dist_km(near_p["pos"], ap)
+                if dkm > rr:
+                    continue
+                prev_ = bb.get("prev")
+                kt = round(dist_km(prev_, ap) / (sc["step_s"] / 3600) / 1.852, 1) if prev_ else None
+                bb["prev"] = ap
+                bb_fix = {"lon": round(ap[0] + rng.gauss(0, 0.0006), 5), "lat": round(ap[1] + rng.gauss(0, 0.0004), 5),
+                          "a_km": 0.15, "b_km": 0.15, "angle_deg": 0.0, "n_posts": 1, "eirp_est_dbm": None, "kind": "bb",
+                          "method": f"Blue Border radar ({near_p['id']})", "bands": []}
+                if bb["first"] is None:
+                    bb["first"] = t
+                if bb["last_ev"] is None or (t - bb["last_ev"]) >= timedelta(minutes=10):
+                    bb["last_ev"] = t
+                    ev(2, "bb_radar", t, 0.6, "Blue Border radar (demo connector)", {"type": "Point", "coordinates": [bb_fix["lon"], bb_fix["lat"]]},
+                       {"post": near_p["id"], "speed_kt": kt, "range_km": round(dkm, 1), "ais": "dark",
+                        "label": f"Blue Border radar track: small craft{f', {kt:.0f} kt' if kt else ''}, AIS dark",
+                        "note": "Existing system feed via the Blue Border connector (simulated contact)"})
+                if not bb["ais_ev"] and t - bb["first"] >= timedelta(minutes=bbc["ais_gap_min"]):
+                    bb["ais_ev"] = True
+                    ev(2, "bb_ais_gap", t, 0.6, "AIS (demo connector)", {"type": "Point", "coordinates": [bb_fix["lon"], bb_fix["lat"]]},
+                       {"minutes": bbc["ais_gap_min"], "label": f"AIS gap: no identity for the radar track, {bbc['ais_gap_min']} min"})
+                if not bb["eoir_ev"] and dkm <= bbc["eoir_km"]:
+                    bb["eoir_ev"] = True
+                    ev(2, "bb_eoir", t, 0.8, "Blue Border EO/IR (demo connector)", {"type": "Point", "coordinates": [bb_fix["lon"], bb_fix["lat"]]},
+                       {"post": near_p["id"], "label": f"Blue Border EO/IR cue: {near_p['id']} thermal, small craft with people aboard"})
+            if bb_fix and not loc:
+                loc = bb_fix
 
         # blue force tracking: match the fix against friendlies' authenticated positions and declared emitters
         bft_out = None
@@ -1262,6 +1308,19 @@ def run(sc, layout, mode):
                     s = strength * agree * (0.3 + 0.7 * c["prior"]) * ctx_f
                     if s > score.get(c["id"], 0):
                         score[c["id"]] = s
+        if bbc and bb_fix and bb["first"] is not None:
+            # Blue Border chain into the core: radar track (0.5) + AIS gap (0.2) + EO/IR (0.3) = strength; the
+            # landing cells (land cells nearest the boat) take it, weighted by their T1 prior
+            s_bb = 0.5 + (0.2 if bb["ais_ev"] else 0) + (0.3 if bb["eoir_ev"] else 0)
+            ag_bb = 1.0 if bb["eoir_ev"] else 0.6
+            bp = [bb_fix["lon"], bb_fix["lat"]]
+            land_c = sorted(cells, key=lambda c: dist_km(c["c"], bp))[:4]
+            for c in land_c:
+                s = s_bb * ag_bb * (0.3 + 0.7 * c["prior"])
+                if s > score.get(c["id"], 0):
+                    score[c["id"]] = s
+            rf_info = rf_info or None
+            bb["chain"] = [k for k, on in (("radar track", True), ("AIS gap", bb["ais_ev"]), ("EO/IR cue", bb["eoir_ev"])) if on]
         changed_to_cue = []
         for c in cells:
             cid = c["id"]
@@ -1368,7 +1427,29 @@ def run(sc, layout, mode):
                         q["pos"] = path[q["t_min"]]; q["how"] = "road"
             else:
                 drawn["state"] = None
-            track_out = {"pos": to_ll(sxy or dxy), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
+            phase = None
+            if bbc and bb.get("gen") != st["gen"]:
+                bb["gen"], bb["vehicle"], bb["fast"] = st["gen"], False, 0
+            if bbc:  # target phase from what the sensors see: at sea, just landed, on foot, in a vehicle
+                if at_sea:
+                    phase, bb["was_sea"] = "Boat inbound", True
+                else:
+                    if bb.get("was_sea") and not bb["landed"]:
+                        bb["landed"] = t
+                        lp_ = to_ll(sxy or dxy)
+                        nm = min(setts, key=lambda s_: dist_km([s_["lon"], s_["lat"]], lp_), default=None)
+                        place = f"near {nm['name']}" if nm and dist_km([nm['lon'], nm['lat']], lp_) <= 8 else "on the coast"
+                        bb["place"] = place
+                        ev(2, "bb_landing", t, 0.8, "fusion", {"type": "Point", "coordinates": [round(v, 5) for v in lp_]},
+                           {"label": f"Beach landing {place}", "place": place})
+                    spd_ = math.hypot(*st["v"]) * 60
+                    in_landing = bb["landed"] and t - bb["landed"] <= timedelta(minutes=6)
+                    bb["fast"] = bb.get("fast", 0) + 1 if (spd_ > 25 and not in_landing) else 0
+                    if bb["fast"] >= 3:
+                        bb["vehicle"] = True  # sticky: once it drives off at road speed it is the pickup vehicle
+                    phase = ("Beach landing" if bb["landed"] and t - bb["landed"] <= timedelta(minutes=6)
+                             else "Pickup vehicle" if bb.get("vehicle") else "On foot")
+            track_out = {"pos": to_ll(sxy or dxy), **({"phase": phase} if phase else {}), "speed_kmh": round(math.hypot(*st["v"]) * 60, 1),
                          "heading_deg": round(math.degrees(math.atan2(st["v"][0], st["v"][1])) % 360),
                          "sigma_km": round(st["sp"], 2), "pred": preds, "path": path, "fixes": st["n"],
                          "source": source if meas else "coasting", **({"via": [[round(x, 5), round(y, 5)] for x, y in via]} if via else {}), **({"matched": True} if sxy is not None else {})}
@@ -1416,10 +1497,16 @@ def run(sc, layout, mode):
                                if rf_info else
                                f"GNSS jamming seen by {len(strong)} posts (max jamInd {int(strength * 255)}) inside a T1 known-corridor cell (prior {max(c['prior'] for c in new_cue):.2f}); score {maxs:.2f} >= CUE {fu['cue']}"),
                     "asset": dr["label"] if chosen == "drone" else t3["satellite"]["label"],
+                    **({"reason": f"Lineguard fusion of the Blue Border chain ({' + '.join(bb.get('chain', []))}){' + RF' if rf_dets else ''} at the coast inside a T1 known-corridor cell (prior {max(c['prior'] for c in new_cue):.2f}); score {maxs:.2f} >= CUE {fu['cue']}",
+                        "responders": [{**r_, "eta_min": round(dist_km(r_["base"], aoi_c) / r_["kmh"] * 60 * (1.3 if r_["kind"] == "car" else 1.0))} for r_ in bbc["responders"]],
+                        "responder_note": "primary responder from the existing Blue Border / Border Police assets; the UAV verifies. ETAs from assumed bases and speeds (road distance ~1.3x straight line)"}
+                       if bbc and bb.get("chain") else {}),
                     "time_to_eyes_min": round(tte),
                     "time_to_eyes_note": "from assumed base, launch time and cruise speed (not sourced)"}
             if chosen == "drone":
-                truth_actor = min((a for a in actors_now if a["jam"] or a["rf"]), key=lambda a: dist_km([a["lon"], a["lat"]], aoi_c), default=None)
+                # the target the UAV is sent for: the emitter / radar contact nearest the tasking area
+                truth_actor = min((a for a in actors_now if a.get("kind") != "uas" and (a["jam"] or a["rf"] or dist_km([a["lon"], a["lat"]], aoi_c) <= 5)),
+                                  key=lambda a: dist_km([a["lon"], a["lat"]], aoi_c), default=None)
                 ready = now_min + dr["launch_min"]
                 kmpm = dr["cruise_kmh"] / 60
                 base_xy = to_xy(dr["base"])
@@ -1528,7 +1615,7 @@ def run(sc, layout, mode):
                         c["prior"] = min(1.0, c["prior"] + 0.1)  # feedback into prior
                 ev(3, "confirmation", t, 0.9, "T3 operator (simulated)", {"type": "Point", "coordinates": to_ll(uav["xy"])},
                    {"task": tk["card"]["id"], "result": "CONFIRMED",
-                    "finding": "Operator confirmed from the auto-tracked feed: vehicle on the forest track (SIMULATED result)",
+                    "finding": (bbc or {}).get("copy", {}).get("confirmed", "Operator confirmed from the auto-tracked feed: group and pickup vehicle (SIMULATED result)"),
                     "retargets": retargets, "prior_feedback": "+0.1 on confirmed cells"})
                 ev(3, "learning", t, 1.0, "learning loop (simulated)", {"type": "Point", "coordinates": to_ll(uav["xy"])},
                    {"label": "CONFIRMED", "task": tk["card"]["id"], "cells": tk["cells"],
@@ -1627,6 +1714,13 @@ def run(sc, layout, mode):
     dump("border.geojson", border_fc)
     dump("aoi.geojson", {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {
         "name": site["name"], "simulated": False}, "geometry": {"type": "Polygon", "coordinates": [aoi_ring]}}]})
+    if bbc:  # the existing system's layer (notional positions) for the map
+        dump("blue_border.json", {"label": bbc["label"], "source_note": bbc["source_note"], "radar_small_km": round(bbc["radar_small_nm"] * 1.852, 1),
+                                  "eoir_km": bbc["eoir_km"], "eoir_note": bbc["eoir_note"], "posts": bb_posts,
+                                  "ops_centres": bbc["ops_centres"], "responders": bbc["responders"],
+                                  "connector": {"name": "Blue Border", "status": "demo connector, not a live integration",
+                                                "feeds": [["Radar tracks", "ASTERIX / NMEA or the system's export (TODO: confirm)"], ["AIS", "NMEA 0183 / 2000"],
+                                                          ["EO/IR cameras", "ONVIF / RTSP"], ["Boat AVL / GPS", "NMEA"], ["Ops-centre link and EUROSUR export", "TODO: confirm"]]}})
     dump("posts.geojson", {"type": "FeatureCollection", "features": [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": p["pos"]},
          "properties": {"id": p["id"], "tier": 2, "type": "post", "simulated": True,

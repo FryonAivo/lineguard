@@ -419,12 +419,36 @@
   const taskLayer = L.layerGroup();
 
   [allBordersLayer, aoiLayer, cellLayer, priorLayer, borderLayer, t1Layer, t1RealLayer, rfLayer, rayLayer, postLayer].forEach((l) => l.addTo(map));
+  // Existing system on a sea field: Blue Border (notional post positions; fed by scenario events through a demo connector)
+  const BB = await load(`data/${FIELD.id}/blue_border.json`).catch(() => null);
+  const bbLayer = L.layerGroup();
+  if (BB) {
+    const bbIcon = (lbl) => L.divIcon({ className: '', html: `<div class="bbpost"><svg width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#05080b" stroke-width="4"><path d="M4 20h16M12 20V9"/><path d="M5 6a10 10 0 0 1 14 0M8 9a6 6 0 0 1 8 0"/></g><g stroke="#e8edf1" stroke-width="2"><path d="M4 20h16M12 20V9"/><path d="M5 6a10 10 0 0 1 14 0M8 9a6 6 0 0 1 8 0"/></g></g></svg>${lbl ? `<span class="lbl">${lbl}</span>` : ''}</div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+    BB.posts.forEach((p) => {
+      L.circle([p.pos[1], p.pos[0]], { radius: BB.radar_small_km * 1000, color: '#e8edf1', weight: 0.8, opacity: 0.25, dashArray: '2 6', fill: false, interactive: false }).addTo(bbLayer);
+      L.marker([p.pos[1], p.pos[0]], { icon: bbIcon(p.id) }).bindTooltip(`<b>${p.id}</b> · ${BB.label}<br>Coastal radar (small craft ~${BB.radar_small_km} km), FLIR EO/IR, AIS<br><span class="muted">Notional position, not the real site. Existing system, fed through a demo connector.</span>`).addTo(bbLayer);
+    });
+    BB.ops_centres.forEach((o) => L.marker([o.pos[1], o.pos[0]], { icon: bbIcon(o.name.toUpperCase()) }).bindTooltip(`${o.name} (Blue Border, existing; approximate location)`).addTo(bbLayer));
+    BB.responders.forEach((r) => L.marker([r.base[1], r.base[0]], { icon: symIcon(r.kind === 'boat' ? SYM.hboat(C.friend, 'none') : SYM.patrol(C.friend, 'none'), 18, 18, r.label.replace(/ \(.*$/, '').toUpperCase()) }).bindTooltip(`${r.label}: ${r.note}`).addTo(bbLayer));
+    bbLayer.addTo(map);
+    // Connected systems: the existing system first, then Lineguard's own add-ons (all demo connectors)
+    const sec = document.createElement('section');
+    sec.className = 'panel'; sec.id = 'connectors';
+    const row = (name, feeds, st) => `<div class="conn"><div class="row"><b>${name}</b><span class="cst">${st}</span></div>${feeds.map(([f, fmt]) => `<div class="cfeed"><span>${f}</span><span class="muted">${fmt}</span></div>`).join('')}</div>`;
+    sec.innerHTML = `<details><summary><h2 style="display:inline">Connected systems</h2> <span class="muted">${BB.connector.status}</span></summary>
+      ${row(`${BB.connector.name} <span class="muted">(existing)</span>`, BB.connector.feeds, 'demo')}
+      ${row('Lineguard RF add-on', [['Post radio-activity and GNSS-integrity readings', 'GeoJSON events (simulated)']], 'simulated')}
+      ${row('UAV ground station', [['Tasking, video, auto-track', 'STANAG 4609 video (roadmap)']], 'simulated')}
+      <p class="muted">${BB.source_note}</p></details>`;
+    document.getElementById('status').after(sec);
+  }
   const layerCtl = L.control.layers(bases, {
     'Other borders': allBordersLayer,
     'Operating area': aoiLayer,
     [TL.meta.site.id === 'blacksea' ? 'Coastline' : 'Border']: borderLayer,
     'Fusion cells': cellLayer,
-    'T2 posts': postLayer,
+    ...(BB ? { [BB.label]: bbLayer } : {}),
+    [BB ? 'Lineguard RF add-on (simulated)' : 'T2 posts']: postLayer,
     'T2 RF activity': rfLayer,
     'Signal lines': rayLayer,
     'Uncertainty ellipse': locLayer,
@@ -483,6 +507,7 @@
       <div class="grp"><span>${SYM.patrol(C.friend, 'none')}Friendly patrol</span><span>${SYM.patrol(C.muted, 'none', true)}Silent friendly</span><span>${SYM.femitter(C.friend)}Own emitter</span></div>
       <div class="grp"><span>${SYM.uav(C.friend, 'none')}UAV</span><span>${SYM.base(C.friend, 'none')}UAV base</span><span>${SYM.intercept('#fff')}Intercept</span><span>${SYM.sat(C.friend)}VHR satellite</span></div>
       <div class="grp"><span><i style="background:${C.unknown}"></i>Watch</span><span><i style="background:${C.hostile}40;border:1px dashed ${C.hostile}"></i>Cue</span><span><i style="background:${C.hostile}"></i>Confirmed</span><span><i style="background:${C.t1};opacity:.6"></i>T1 prior</span></div>
+      ${BB ? `<div class="grp"><span><svg width="14" height="14" viewBox="0 0 24 24"><g fill="none" stroke="#e8edf1" stroke-width="2"><path d="M4 20h16M12 20V9"/><path d="M5 6a10 10 0 0 1 14 0M8 9a6 6 0 0 1 8 0"/></g></svg>Blue Border post (existing, notional site)</span><span><i style="border:1px dashed #e8edf1;background:none"></i>Radar coverage, small craft</span><span>${SYM.post(C.friend, POST_FILL.ok)}Lineguard RF add-on post</span></div>` : ''}
       <div class="grp"><span>${SYM.unknown(C.unknown, 'none', 14)}Radio / jammer fix (posts)</span><span>${SYM.hvehicle(C.hostile, 'none', 14)}Hostile vehicle</span><span>${SYM.hboat(C.hostile, 'none', 14)}Hostile boat</span><span>${SYM.pred(C.hostile)}Predicted +5/10/15′</span><span><i style="background:#ffe14d"></i>S2 new track</span><span><i style="background:#9dff6a"></i>S2 forest loss</span></div>` + '</details>';
     d.querySelector('details').addEventListener('toggle', (e) => { try { localStorage.setItem('lg-legend', e.target.open ? 'open' : 'closed'); } catch (err) { /* ignore */ } });
     return d;
@@ -517,7 +542,11 @@
       case 'spoofing': return `${d.post} spoofed, drift ${d.position_drift_m ?? '?'} m`;
       case 'osnma_fail': return `${d.post} OSNMA authentication failed`;
       case 'rf_activity': return `${d.post} hears ${d.band || d.label}${d.rx_dbm != null ? `, ${d.rx_dbm} dBm` : ''}`;
-      case 'localisation': return d.kind === 'rf' ? `RF fix from ${d.n_posts} post${d.n_posts > 1 ? 's' : ''} (${d.method || 'rough'}), ±${d.a_km} km` : `Rough fix from ${d.n_posts} posts, ${d.a_km} × ${d.b_km} km`;
+      case 'localisation': return d.kind === 'bb' ? `${d.method || 'Blue Border radar'} fix, ±${d.a_km} km` : d.kind === 'rf' ? `RF fix from ${d.n_posts} post${d.n_posts > 1 ? 's' : ''} (${d.method || 'rough'}), ±${d.a_km} km` : `Rough fix from ${d.n_posts} posts, ${d.a_km} × ${d.b_km} km`;
+      case 'bb_radar': return d.label;
+      case 'bb_ais_gap': return d.label;
+      case 'bb_eoir': return d.label;
+      case 'bb_landing': return d.label;
       case 'uas': return `ROADMAP · drone link heard: ${d.band} (${d.n_posts} post${d.n_posts > 1 ? 's' : ''})`;
       case 'learning': return `Learning loop: ${d.label} logged as a training label; ${d.applied}`;
       case 'tasking': return `Cue: tasking ${d.asset}`;
@@ -574,6 +603,15 @@
         const open = ALERTS.find((x) => x.kind === 'rf' && x.status === 'active' && e.ms - x.last <= 15 * 60e3 && kmBetween(x.at, at) <= 8);
         if (open) { open.last = e.ms; if (!open.posts.includes(d.post)) open.posts.push(d.post); continue; }
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'rf', ms: e.ms, last: e.ms, at, sev: 'medium', status: 'active', posts: [d.post], title: 'Radio activity where nobody should be', note: `${d.band || ''} burst at night, simulated` });
+      } else if (p.type === 'bb_radar') {
+        const open = ALERTS.find((x) => x.kind === 'bb' && x.status === 'active' && e.ms - x.last <= 20 * 60e3);
+        if (open) { open.last = e.ms; continue; }
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'bb', ms: e.ms, last: e.ms, at, sev: 'medium', status: 'active', posts: [d.post], title: 'Blue Border: dark small craft inbound', note: d.label });
+      } else if (p.type === 'bb_eoir' || p.type === 'bb_ais_gap') {
+        const open = ALERTS.find((x) => x.kind === 'bb' && x.status === 'active');
+        if (open) { open.last = e.ms; open.sev = p.type === 'bb_eoir' ? 'high' : open.sev; open.note = d.label; }
+      } else if (p.type === 'bb_landing') {
+        ALERTS.push({ id: `a${ALERTS.length}`, kind: 'landing', ms: e.ms, last: e.ms, at, sev: 'high', status: 'active', posts: [], title: d.label, note: 'Target phase: boat → beach → on foot' });
       } else if (p.type === 'uas') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'uas', ms: e.ms, last: e.ms, at, sev: 'medium', status: 'active', posts: [], title: 'ROADMAP: drone control link detected', note: d.note || '' });
       } else if (p.type === 'spoofing' || p.type === 'osnma_fail') {
@@ -961,8 +999,9 @@
         const pl = d.drone.payload;
         const payload = pl ? `<ul class="payload">${['eo', 'thermal', 'lidar', 'rf'].filter((k) => pl[k]).map((k) => `<li data-s="${k}"><b>${pl[k].label}</b> ${pl[k].use}${pl[k].detect_km ? `, ~${pl[k].detect_km} km` : ''}${pl[k].range_km ? `, ~${pl[k].range_km} km range` : ''}</li>`).join('')}</ul>` : '';
         return `<div class="card${conf ? ' done' : ''}">
-          <div class="row"><b>${d.id}: ${d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
+          <div class="row"><b>${d.id}: ${d.responders ? 'Patrol + UAV' : d.chosen === 'drone' ? 'UAV' : 'VHR satellite'}</b><span class="status ${conf ? 'confirmed' : 'pending'}" id="tkstatus"></span></div>
           <p>${conf ? conf.properties.details.finding : d.reason}</p>
+          ${d.responders ? `<ul class="resp">${d.responders.slice().sort((a, b) => a.eta_min - b.eta_min).map((r, k) => `<li><b>${k ? 'Also' : 'Primary'}:</b> ${r.label}, ETA ~${r.eta_min} min</li>`).join('')}<li><b>Verification:</b> UAV (below)</li></ul><p class="muted">${d.responder_note}</p>` : ''}
           ${d.chosen === 'drone' ? UAV_CARD() : ''}
           ${thumb}
           ${payload}
@@ -1348,7 +1387,7 @@
     const tr = f.track;
     if (!tr) { predLayer.clearLayers(); trkMk = null; return; }
     const uavSrc0 = tr.source === 'uav', atSea0 = TL.meta.site.id === 'blacksea' && !inAoi(tr.pos);
-    const key = `${uavSrc0}|${atSea0}|${tr.source}`;
+    const key = `${uavSrc0}|${atSea0}|${tr.source}|${tr.phase || ''}`;
     if (!slow && trkMk && key === trkKey) { trkMk.setLatLng([tr.pos[1], tr.pos[0]]); return; }
     predLayer.clearLayers();
     const path = tr.path.map(([x, y]) => L.latLng(y, x));
@@ -1371,11 +1410,11 @@
         .bindTooltip(`Predicted position +${q.t_min} min, ±${q.r_km} km (2σ)`).addTo(predLayer);
     });
     const uavSrc = tr.source === 'uav';
-    const atSea = TL.meta.site.id === 'blacksea' && !inAoi(tr.pos);
+    const atSea = tr.phase ? tr.phase === 'Boat inbound' : TL.meta.site.id === 'blacksea' && !inAoi(tr.pos);
     const tfill = uavSrc ? C.hostile : 'rgba(0,0,0,.7)';
     const tsym = atSea ? SYM.hboat(C.hostile, tfill) : SYM.hvehicle(C.hostile, tfill);
     trkKey = key;
-    trkMk = L.marker([tr.pos[1], tr.pos[0]], { icon: symIcon(tsym, 18, atSea ? 18 : 22, atSea ? 'BOAT' : (uavSrc ? '' : 'TRK')) })
+    trkMk = L.marker([tr.pos[1], tr.pos[0]], { icon: symIcon(tsym, 18, atSea ? 18 : 22, tr.phase ? tr.phase.toUpperCase() : atSea ? 'BOAT' : (uavSrc ? '' : 'TRK')) })
       .bindTooltip(`Tracked vehicle, source: ${uavSrc ? 'UAV auto-track' : tr.source === 'posts' ? 'ground posts' : 'none (coasting)'}<br>Kalman filter, ${tr.fixes} fixes, ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
   }
 
@@ -1959,6 +1998,7 @@
     const hot = jam.length ? jam : rfh;
     const near = hot.slice(0, 3).join(', ') + (hot.length > 3 ? ` +${hot.length - 3}` : '');
     const what = isRF ? 'radio activity' : 'jamming';
+    const sea = f.track && f.track.phase === 'Boat inbound';  // Blue Border radar contact at sea
     const u = f.uav, d = droneTask;
     if (top === 'CONFIRMED' || (u && u.acquired)) {
       if (u && u.landed) return '<b>Cleared.</b> Incident handed to ground units; UAV back at base.';
@@ -1967,10 +2007,12 @@
       return `<b>Crossing confirmed.</b> UAV tracking${f.track && f.track.speed_kmh > 8 ? ` the target at ${Math.round(f.track.speed_kmh)} km/h` : ' the target (stopped)'}. Send ground patrol to intercept.`;
     }
     if (top === 'CUE' || u) {
+      if (u && u.phase === 'launching' && sea) return `<b>Dark small craft on Blue Border radar.</b> Patrol tasked; UAV launching from ${d ? d.drone.base_name.replace(/ \(.*\)$/, '') : 'base'} to verify.`;
       if (u && u.phase === 'launching') return `<b>${isRF ? 'Radio source' : 'Jammer'} localised${f.loc ? ` ±${f.loc.a_km} km` : ''}.</b> UAV launching from ${d ? d.drone.base_name.replace(/ \(.*\)$/, '') : 'base'}.`;
       if (u && u.intercept_eta) return `<b>UAV en route.</b> Eyes on in ${mmss(Date.parse(u.intercept_eta) - nowMs)}${hot.length ? ` · ${what} at ${near}` : ''}.`;
       return `<b>Cue raised.</b> Tasking T3 asset${hot.length ? ` · ${what} at ${near}` : ''}.`;
     }
+    if (sea) return `<b>Dark small craft inbound</b> on Blue Border radar, ${f.track.speed_kmh ? `${Math.round(f.track.speed_kmh / 1.852)} kt, ` : ''}no AIS. ${top === 'WATCH' ? 'Watching.' : 'Not yet corroborated.'}`;
     if (top === 'WATCH') return isRF ? `<b>Radio activity</b> near ${near || 'the line'} at night. Watching, no tasking yet.` : `<b>Possible jammer</b> near ${near || 'the line'}. Watching, no tasking yet.`;
     if (hot.length) return isRF ? `<b>Radio burst</b> at ${near}. One signal, not yet corroborated.` : `<b>Interference</b> at ${near}. Not yet corroborated.`;
     return `<b>All quiet.</b> ${f.posts.length} posts reporting normally.`;

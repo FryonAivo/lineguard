@@ -47,7 +47,7 @@
     {
       "id": "t1-blacksea-01",
       "date": "2026-11-10",
-      "label": "New vehicle track through vegetation behind the line",
+      "label": "New beach-access track behind the coast",
       "method": "Sentinel-1 GRD log-ratio + Sentinel-2 NDVI difference",
       "placeholder": true,
       "line": [
@@ -7001,5 +7001,57 @@
     },
     "post_road_min_km": 0.5,
     "road_km": 0.6
+  },
+  "blue_border": {
+    "label": "Blue Border (existing)",
+    "source_note": "Existing Bulgarian maritime surveillance system, from the team's open-source research (TODO: verify against a public source): 12 fixed posts, 2 mobile ground units, 12 boats, surface radar specified to 24 nm for large vessels and 12 nm for smaller craft, FLIR thermal, AIS, ops centres at Sozopol, Galata, Burgas and Sofia, EUROSUR feed; a ~EUR 20M EU upgrade (radars, long-range thermal/day cameras) is under way. Post positions in this demo are NOTIONAL (spread evenly along the field's coast); the real sites are not used.",
+    "posts": 12,
+    "radar_small_nm": 12,
+    "eoir_km": 10,
+    "eoir_note": "EO/IR detection range for a small boat at night: ASSUMED 10 km (no public figure used)",
+    "ais_gap_min": 10,
+    "ops_centres": [
+      {
+        "name": "Burgas ops centre",
+        "pos": [
+          27.47,
+          42.5
+        ]
+      },
+      {
+        "name": "Galata ops centre (Varna)",
+        "pos": [
+          27.94,
+          43.17
+        ]
+      }
+    ],
+    "responders": [
+      {
+        "id": "bb-boat",
+        "label": "Blue Border patrol boat (Burgas)",
+        "kind": "boat",
+        "base": [
+          27.49,
+          42.48
+        ],
+        "kmh": 45,
+        "note": "existing Blue Border boat; base and speed ASSUMED (~24 kt)"
+      },
+      {
+        "id": "land-patrol",
+        "label": "Border Police land patrol (Nesebar)",
+        "kind": "car",
+        "base": [
+          27.73,
+          42.66
+        ],
+        "kmh": 60,
+        "note": "base and road speed ASSUMED"
+      }
+    ],
+    "copy": {
+      "confirmed": "Operator confirmed: boat beached; group and vehicle on the shore road (SIMULATED result)"
+    }
   }
 }
