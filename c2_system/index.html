@@ -113,11 +113,13 @@
     <select id="archive" autocomplete="off" aria-label="Recordings" title="Recorded nights and archived incidents"></select>
   </div>
   <div class="jumps">
-    <button data-jump="21:44">Main event</button>
+    <button id="rundemo" class="rundemo" title="90-second guided run: plays the main incident fast and pauses at CUE and CONFIRMED">▶ Run demo</button>
+    <button data-jump="main">Main event</button>
     <button data-jump="22:58">Contrast event</button>
   </div>
 </footer>
 
+<div id="democap" class="democap" hidden><span id="democap-t"></span><button id="democap-go">Continue</button></div>
 <div id="cursor" aria-hidden="true"></div>
 
 <div id="modal" hidden>

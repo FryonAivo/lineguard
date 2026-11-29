@@ -2299,6 +2299,40 @@
     if (play != null) setPlaying(play);
   };
   playBtn.onclick = () => setPlaying(!playing);
+  // ---- Run demo: a guided ~90 s run of the main incident. Starts 12 min before the CUE at high speed,
+  // pauses with a caption at CUE and at CONFIRMED (the presenter clicks Continue), ends 3 min after CONFIRMED.
+  const demo = { on: false, stops: [], timer: null };
+  const capEl = document.getElementById('democap'), capT = document.getElementById('democap-t'), capGo = document.getElementById('democap-go');
+  const SEA = TL.meta.site.id === 'blacksea';
+  function demoStop() { demo.on = false; clearInterval(demo.timer); capEl.hidden = true; document.getElementById('rundemo').classList.remove('on'); }
+  function demoCaption(text, last) {
+    setPlaying(false);
+    capT.textContent = text; capGo.textContent = last ? 'End demo' : 'Continue'; capEl.hidden = false;
+    capGo.onclick = () => { capEl.hidden = true; if (last) demoStop(); else setPlaying(true); };
+  }
+  document.getElementById('rundemo').onclick = () => {
+    if (demo.on) { demoStop(); return; }
+    if (!CUE_MS) return;
+    const end = (CONF_MS || CUE_MS + 20 * 60e3) + 3 * 60e3;
+    const span = (end - MAIN_MS) / 1000;
+    demo.on = true; document.getElementById('rundemo').classList.add('on');
+    demo.stops = [
+      { ms: CUE_MS, text: SEA ? 'CUE · Blue Border radar + AIS gap + EO/IR, fused inside a known corridor: patrol tasked, UAV to verify.' : 'CUE · Radio exchange at the pickup inside a known corridor: fusion cues a UAV.' },
+      ...(CONF_MS ? [{ ms: CONF_MS, text: SEA ? 'CONFIRMED · Boat beached; group and vehicle on the shore road. Hand over to the ground patrol.' : 'CONFIRMED · Target confirmed by the UAV. Hand over to the ground patrol.' }] : []),
+      { ms: end, text: 'End of the guided run. Scrub the timeline or press "Contrast event": the same signal off-corridor stays on WATCH.', last: true },
+    ];
+    startLive(); liveMs = Math.max(liveMs, tEnd); // the night is recorded: replay it
+    speedSel.value = span / 60 > 30 * 1.33 ? '60' : '30'; // ~60 s of playing time plus the pauses
+    seek(MAIN_MS, true);
+    const a = TL.meta.actors.find((x) => x.id === 'A1') || TL.meta.actors[0];
+    map.fitBounds(L.polyline(a.route.map(([x, y]) => [y, x])).getBounds().pad(0.3), PAD());
+    clearInterval(demo.timer);
+    demo.timer = setInterval(() => {
+      if (!demo.on || !playing) return;
+      const s0 = demo.stops[0];
+      if (s0 && simMs >= s0.ms) { demo.stops.shift(); seek(s0.ms); demoCaption(s0.text, s0.last); }
+    }, 100);
+  };
   scrub.oninput = () => { seek(t0 + Number(scrub.value) * stepMs); };
   badge.onclick = () => { leaveArchive(); startLive(); seek(liveMs, true); };
   goTime.onchange = () => {
@@ -2436,11 +2470,16 @@
   tlc.addEventListener('dblclick', () => { resetWin(); drawTL(); hint('Last 24 hours'); });
   window.addEventListener('resize', drawTL);
 
+  // the main incident's key moments, from the data (they differ per field)
+  const evMs = (type, pred = () => true) => { const e = events.find((x) => x.properties.type === type && x.ms >= t0 && pred(x.properties.details || {})); return e ? e.ms : null; };
+  const CUE_MS = evMs('tasking'), CONF_MS = evMs('confirmation', (d) => d.result === 'CONFIRMED');
+  const MAIN_MS = CUE_MS ? Math.max(t0, CUE_MS - 12 * 60e3) : t0 + 14 * 60e3;
   document.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
-    const target = t0 + frameAt(b.dataset.jump) * stepMs;
+    const main = b.dataset.jump === 'main';
+    const target = main ? MAIN_MS : t0 + frameAt(b.dataset.jump) * stepMs;
     startLive(); liveMs = Math.max(liveMs, target); // demo shortcut: fast-forward the live edge to the event
-    const i = frameAt(b.dataset.jump); simMs = t0 + i * stepMs; show(i, false);
-    const a = TL.meta.actors[b.dataset.jump < '22:30' ? 0 : 1];
+    const i = Math.floor((target - t0) / stepMs); simMs = t0 + i * stepMs; show(i, false);
+    const a = TL.meta.actors.find((x) => x.id === (main ? 'A1' : 'A2')) || TL.meta.actors[0];
     map.fitBounds(L.polyline(a.route.map(([x, y]) => [y, x])).getBounds().pad(0.5), PAD());
     setPlaying(true);
   }));

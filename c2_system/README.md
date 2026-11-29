@@ -114,11 +114,14 @@ The sea field shows Lineguard as a fusion layer on top of the existing system, *
 
 ## Demo script (90 seconds)
 
-1. Open `http://<host>:8080/?field=strandzha`. The map opens live, six minutes before the cue, playing at 1×.
-2. Set speed to 30× (bottom right). Point at the posts that light up with radio bursts and the cell on WATCH: "radio where nobody should be, inside a corridor Sentinel-2 flagged".
-3. CUE (22:32): the tasking card picks the UAV and shows time to eyes. Upgraded DF posts (badge "DF") cross their bearings into a tight fix.
-4. CONFIRMED (23:01): the UAV's thermal view finds the van; the threat line says "Crossing confirmed"; the feed logs a learning label.
-5. Press "Contrast event": the same signal off-corridor stays on WATCH.
+1. Open `http://<host>:8080/?field=strandzha` (or `?field=blacksea` for the Blue Border story) and wait for the map.
+2. Press **▶ Run demo** (bottom right). It replays the main incident from 12 min before the cue at 30× or 60× (whichever keeps it near 60 s of playing time) and pauses with a caption:
+   - at **CUE** (Strandzha 22:32: the radio exchange at the pickup inside a known corridor; Black Sea 21:46: Blue Border radar + AIS gap + EO/IR fused, patrol tasked, UAV to verify). Point at the tasking card and the upgraded "DF" posts' crossed bearings. Click **Continue**.
+   - at **CONFIRMED** (Strandzha 23:01, Black Sea 22:02): the UAV's thermal view finds the target; the feed logs a learning label. Click **Continue**.
+   - 3 min later: end of the run. Click **End demo**.
+3. Press **Contrast event**: the same radio and phone activity in a low-prior area stays on WATCH. That is why T1 matters.
+
+The cue and confirmation times come from the data, so the run adapts after the scenario is regenerated.
 
 ## Known limitations
 

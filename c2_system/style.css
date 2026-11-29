@@ -720,3 +720,8 @@ details.why[open] > summary::before { content: '▾ '; }
 
 #sensmap[data-loading]::after { content: 'Loading imagery… (stand-in for the UAV camera)'; position: absolute; inset: 0; display: grid; place-items: center; font: 500 12px var(--mono); color: #8a9299; background: #0b0f12; z-index: 500; pointer-events: none; }
 #senstabs button:disabled { opacity: .5; cursor: progress; }
+
+.rundemo { font-weight: 600; border: 1px solid var(--t2) !important; }
+.rundemo.on { background: var(--t2) !important; color: #05080b !important; }
+.democap { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1200; max-width: min(720px, calc(100vw - 32px)); display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: rgba(5, 8, 11, .92); border: 1px solid var(--t2); color: #e8edf1; font: 500 14px/1.35 var(--sans); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+.democap button { flex: none; font: 600 12px var(--mono); padding: 6px 12px; background: var(--t2); color: #05080b; border: 0; cursor: pointer; }
