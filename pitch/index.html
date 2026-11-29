@@ -67,6 +67,7 @@ svg .tg-real { fill: var(--green); } svg .tg-sim { fill: var(--amber); } svg .tg
 .slot { flex: 0 0 15%; border: 2px dashed var(--red); color: var(--red); font-family: var(--mono); font-size: .65em; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: .8em; letter-spacing: .08em; text-transform: uppercase; }
 .slot small { text-transform: none; letter-spacing: 0; margin-top: .3em; }
 .logos p { flex: 1; font-size: .78em; line-height: 1.45; align-self: center; }
+svg.proj text.s { font-family: var(--sans); letter-spacing: 0; font-size: 18px; }
 .notes { display: none; }
 body.shownotes .slide.on .notes { display: block; position: absolute; left: 0; right: 0; bottom: 0; max-height: 40%; overflow: auto; background: #111; color: #eee; padding: 1em 5.5%; font-size: .8em; line-height: 1.5; font-family: var(--mono); }
 .notes::before { content: "SPEAKER NOTES"; display: block; color: #999; letter-spacing: .2em; font-size: .8em; margin-bottom: .4em; }
@@ -300,6 +301,43 @@ body.overview .counter { display: none; }
   </div>
   <div class="foot"><span class="logo">LINEGUARD</span><span>06</span></div>
   <aside class="notes">~25 s. All costs are BEST-CASE ESTIMATES from research/06-budget-and-financing.md (EUR 2026, ex-VAT, drones excluded); say "estimate" out loud. Do not say "cheaper wall", "EUR 1 M prize" or "EUR 600 M package". The €86.9 M comparison is confirmed in media but is continuous camera coverage, a different job. Who pays at scale: the Border Police (BMVI or its successor fund); we can't apply to BMVI ourselves. Horizon Europe border call deadline 4 Nov 2027, consortium only. LOGOS (TODO before the pitch): Copernicus logo only after accepting the licence and registering; no endorsement implied, not combined with other logos, no changes beyond resizing. CASSINI logo from the EUSPA pack. No Galileo, EC, EU flag or partner logos (Frontex, Border Police etc.): names in text only. If the logos are not ready, delete the two slots. Kept from the removed "what is real" slide: only Copernicus and Galileo data are real; posts, routes, UAV, patrols and Blue Border connectors are simulated or mock. Guard rails: 1 km geofence, a person approves every launch, jamming only by an army team, OSNMA failure is a warning sign, not proof. From the removed Next slide, if asked: roadmap = direction-finding antennas, drone RF detection, learning loop (all shown simulated in the demo); planned certifications, none held today: CE (RED, ETSI EN 303 413), Cyber Resilience Act, AI Act high-risk conformity by Dec 2027, DPIA + FRIA before the pilot, ISO 27001 before procurement; ask (TODO agree as a team): a pilot sector, read access to existing feeds, a route to Frontex / Copernicus Security Service.</aside>
+</section>
+
+<!-- FUTURE PROJECTIONS -->
+<section class="slide">
+  <h2>Future projections</h2>
+  <div class="art">
+    <svg class="proj" viewBox="0 0 1200 440" aria-label="Timeline from the hackathon to a pilot and procurement, and the border forces we approach with a ready-made solution for their own area">
+      <path d="M60 90H1140" class="l" style="stroke-width:4"/>
+      <g><circle cx="110" cy="90" r="12" class="fred"/><text x="110" y="50" text-anchor="middle" class="t">NOW</text><text x="110" y="130" text-anchor="middle" class="s">working demo,</text><text x="110" y="150" text-anchor="middle" class="s">4 fields</text></g>
+      <g><circle cx="330" cy="90" r="12" class="l fpaper" style="stroke-width:4"/><text x="330" y="50" text-anchor="middle" class="t">CASSINI CHALLENGES</text><text x="330" y="130" text-anchor="middle" class="s">€100k · TRL 5</text></g>
+      <g><circle cx="600" cy="90" r="12" class="l fpaper" style="stroke-width:4"/><text x="600" y="50" text-anchor="middle" class="t">2027</text><text x="600" y="130" text-anchor="middle" class="s">Horizon Europe call</text><text x="600" y="150" text-anchor="middle" class="s">AI Act + CRA ready</text></g>
+      <g><circle cx="860" cy="90" r="12" class="l fpaper" style="stroke-width:4"/><text x="860" y="50" text-anchor="middle" class="t">2028 PILOT</text><text x="860" y="130" text-anchor="middle" class="s">Malko Tarnovo → coast</text><text x="860" y="150" text-anchor="middle" class="s">~67 km · 20 posts</text></g>
+      <g><circle cx="1090" cy="90" r="12" class="l fpaper" style="stroke-width:4"/><text x="1090" y="50" text-anchor="middle" class="t">2030</text><text x="1090" y="130" text-anchor="middle" class="s">first procurement</text><text x="1090" y="150" text-anchor="middle" class="s">service per field-year</text></g>
+
+      <rect x="20" y="190" width="1160" height="240" class="fill"/>
+      <text x="50" y="232" class="t" style="fill:var(--paper);font-size:28px">WE APPROACH FRONTEX AND NATIONAL BORDER FORCES</text>
+      <text x="50" y="260" class="s" style="fill:#b9b4aa">with a specific area of interest and a ready-made integrated solution for it</text>
+      <g transform="translate(50 290)">
+        <rect width="255" height="115" fill="none" stroke="#efebe3" stroke-width="2"/>
+        <text x="18" y="38" class="t" style="fill:var(--paper);font-size:24px">STRANDZHA</text><text x="18" y="66" class="s" style="fill:#b9b4aa">forest · BG–TR</text><text x="18" y="92" class="s" style="fill:#efebe3">Bulgarian Border Police</text>
+      </g>
+      <g transform="translate(335 290)">
+        <rect width="255" height="115" fill="none" stroke="#efebe3" stroke-width="2"/>
+        <text x="18" y="38" class="t" style="fill:var(--paper);font-size:24px">BLACK SEA</text><text x="18" y="66" class="s" style="fill:#b9b4aa">coast · with Blue Border</text><text x="18" y="92" class="s" style="fill:#efebe3">Bulgarian Border Police</text>
+      </g>
+      <g transform="translate(620 290)">
+        <rect width="255" height="115" fill="none" stroke="#efebe3" stroke-width="2"/>
+        <text x="18" y="38" class="t" style="fill:var(--paper);font-size:24px">EVROS</text><text x="18" y="66" class="s" style="fill:#b9b4aa">river plain · GR–TR</text><text x="18" y="92" class="s" style="fill:#efebe3">Hellenic Police</text>
+      </g>
+      <g transform="translate(905 290)">
+        <rect width="245" height="115" fill="none" stroke="#efebe3" stroke-width="2"/>
+        <text x="18" y="38" class="t" style="fill:var(--paper);font-size:24px">PODLASIE</text><text x="18" y="66" class="s" style="fill:#b9b4aa">forest · PL–BY</text><text x="18" y="92" class="s" style="fill:#efebe3">Polish Border Guard</text>
+      </g>
+    </svg>
+  </div>
+  <div class="foot"><span class="logo">LINEGUARD</span><span>07</span></div>
+  <aside class="notes">~20 s. Go-to-market: we don't sell a generic platform; we walk into Frontex and each national border force with their own area of interest already modelled (border line, posts, corridors from Sentinel-2) and the connectors to their existing systems. None of these organisations is a partner or customer yet: names only, no logos. Dates and figures from research/06-budget-and-financing.md (best-case plan): CASSINI Challenges €100k needs TRL ≥ 5; Horizon Europe border call ~€4 M per project, consortium only, deadline 4 Nov 2027; AI Act high-risk conformity and Cyber Resilience Act by Dec 2027; CE (RED, ETSI EN 303 413) before the 2028 pilot; first procurement ~2030, paid by the Border Police (BMVI or successor fund; we can't apply to BMVI ourselves). TODO: confirm which national force covers each field (Evros: Hellenic Police border guard units; Podlasie: Straż Graniczna) and whether Frontex is a buyer or a door-opener.</aside>
 </section>
 
 <!-- 7 CLOSE -->
