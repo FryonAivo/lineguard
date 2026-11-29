@@ -344,6 +344,9 @@
     L.geoJSON(border, { style: { color: '#ffffff', weight: 2.5, opacity: 0.9 } }).bindTooltip(`${TL.meta.site.line_label}, operating segment`),
   ]);
   setTimeout(applyFocus, 0);
+  if (TL.meta.geofence && TL.meta.geofence.length > 1)  // the UAV's do-not-cross line, 1 km inside the national border
+    L.polyline(TL.meta.geofence.map(([x, y]) => [y, x]), { color: '#ffb000', weight: 1.4, dashArray: '10 4 2 4', opacity: 0.85 })
+      .bindTooltip('UAV geofence: 1 km inside the border. The drone holds here and never follows a target across.').addTo(borderLayer);
 
   const priorLayer = L.geoJSON(grid, {
     style: (f) => ({ stroke: false, fillColor: C.t1, fillOpacity: Math.max(0, (f.properties.prior - 0.1)) * 0.45 }),
@@ -602,6 +605,7 @@
       case 'bb_fusion': return 'CUE: radar, AIS gap and camera agree inside a known corridor';
       case 'bb_task': return d.label.replace('; UAV to verify', ', UAV to verify');
       case 'patrol': return d.label;
+      case 'geofence': return d.label;
       case 'uas': return `Drone control link heard, ${d.n_posts} post${d.n_posts > 1 ? 's' : ''}`;
       case 'learning': return `Result logged for learning (${d.label.toLowerCase()})`;
       case 'tasking': return `UAV tasked, ETA ${d.time_to_eyes_min} min`;

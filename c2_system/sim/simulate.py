@@ -340,6 +340,7 @@ def mat_add(A, B, sgn=1):
     return [[a + sgn * b for a, b in zip(ra, rb)] for ra, rb in zip(A, B)]
 
 
+GEOFENCE_KM = 1.0  # the UAV never flies closer than this to the national border (land fields)
 GATE_KM = 3.0  # a fix further than this (and 4 sigma) from the track starts a new track
 
 
@@ -609,6 +610,13 @@ def run(sc, layout, mode):
     # --- Blue Border (existing system, sea fields): its radar, AIS and EO/IR feed the core through a demo
     # connector. Posts are NOTIONAL positions along the coast; ranges are the stated spec / assumptions.
     bbc = sc.get("blue_border")
+    geofence_line = []
+    for i_ in range(121):  # the do-not-cross line, GEOFENCE_KM inside the border
+        tt_ = pc["t_from"] + (pc["t_to"] - pc["t_from"]) * i_ / 120
+        e_ = edge.at(tt_)
+        if e_ is not None:
+            q_ = edge.inward(edge.pt(tt_, e_), GEOFENCE_KM)
+            geofence_line.append([round(q_[0], 5), round(q_[1], 5)])
     bb_posts, bb = [], {"first": None, "last_ev": None, "ais_ev": False, "eoir_ev": False, "landed": False, "phase": None}
     if bbc:
         bb_posts = [{"id": q_["id"], "name": q_["name"], "pos": [q_["lon"], q_["lat"]]} for q_ in bbc["posts"]]
@@ -1619,6 +1627,7 @@ def run(sc, layout, mode):
                                 best = (d_, q)
                     uav["tgt"] = best[1] if best and best[0] <= sr_ + 1 else sp_
             if now_min >= uav["ready"] and uav.get("tgt"):
+                prev_xy_ = list(uav["xy"])
                 dx, dy = uav["tgt"][0] - uav["xy"][0], uav["tgt"][1] - uav["xy"][1]
                 d = math.hypot(dx, dy)
                 stepk = uav["kmpm"] * dt
@@ -1628,6 +1637,26 @@ def run(sc, layout, mode):
                         uav["landed"], uav["landed_air"] = clock.iso(t), air_min
                 else:
                     uav["xy"] = [uav["xy"][0] + dx / d * stepk, uav["xy"][1] + dy / d * stepk]
+                # geofence: on a land border the UAV never goes within GEOFENCE_KM of the line or across it;
+                # it holds (loiters) at the fence and the posts keep the track
+                if not bbc:
+                    nl_ = to_ll(uav["xy"])
+                    ok_ = lambda q_: edge_dist(to_ll(q_)) >= GEOFENCE_KM  # it starts on the EU side and cannot cross without entering the 1 km band
+                    if not ok_(uav["xy"]):
+                        # slide along the fence: the allowed step that gets closest to the target, else hold
+                        h0 = math.atan2(dy, dx)
+                        cands = [[prev_xy_[0] + math.cos(h0 + a_) * stepk, prev_xy_[1] + math.sin(h0 + a_) * stepk] for a_ in
+                                 [math.radians(v) for v in (30, -30, 60, -60, 90, -90, 120, -120)]]
+                        cands = [q_ for q_ in cands if ok_(q_)]
+                        uav["xy"] = min(cands, key=lambda q_: math.dist(q_, uav["tgt"])) if cands else prev_xy_
+                        if cands and math.dist(uav["xy"], uav["tgt"]) >= math.dist(prev_xy_, uav["tgt"]):
+                            uav["xy"] = prev_xy_  # no progress possible: loiter at the fence
+                        if uav["xy"] == prev_xy_ and not uav.get("fenced"):
+                            uav["fenced"] = True
+                            ev(3, "geofence", t, 1.0, "UAV autopilot (simulated)", {"type": "Point", "coordinates": [round(v, 5) for v in to_ll(uav["xy"])]},
+                               {"label": f"UAV holds at the geofence, {GEOFENCE_KM:g} km inside the border: it will not follow the target across"})
+                    else:
+                        uav["fenced"] = False
             miss = dist_km(to_ll(uav["xy"]), [truth["lon"], truth["lat"]]) if truth else None
             if miss is not None and now_min >= uav["ready"]:
                 uav["min_miss"] = min(uav.get("min_miss", 1e9), miss)
@@ -1825,6 +1854,7 @@ def run(sc, layout, mode):
     dump("timeline.json", {
         "meta": {"scenario": sc["name"], "site": site, "seed": sc["seed"], "start": clock.iso(t0), "end": clock.iso(t_end),
                  "step_s": sc["step_s"], "propagation": pp, "fusion": fu, "layout": layout, "mode": mode, "direction_finding": df, "stats": stats,
+                 "geofence": geofence_line if not bbc else None,
                  "post_fields": ["jamInd", "cn0_dbhz", "spoofDetState", "osnma", "drift_m", "rf", "bearing_deg", "bearing_sigma_deg"],
                  "actors": [{"id": a["id"], "label": a["label"], "route": a["route"]} for a in sc["actors"]]},
         "posts": [{"id": p["id"], "pos": p["pos"], "baseline": baseline[k], "road_km": round(post_road[k], 2)} for k, p in enumerate(posts)],
