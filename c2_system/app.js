@@ -304,6 +304,21 @@
   const view3d = L.control({ position: 'topright' });
   view3d.onAdd = () => { const b = L.DomUtil.create('button', 'btn3d'); b.textContent = '3D'; b.title = 'Toggle 3D terrain view'; L.DomEvent.disableClickPropagation(b); b.onclick = () => toggle3d(); return b; };
   view3d.addTo(map);
+  // Focus mode (on by default for the demo): quiet posts fade (hidden when zoomed out), the target is
+  // enlarged and brightened, the line is drawn thicker. Off = the full sensor mesh.
+  let FOCUS = true;
+  try { FOCUS = localStorage.getItem('lg-focus') !== 'off'; } catch (e) { /* storage blocked */ }
+  const applyFocus = () => {
+    document.body.classList.toggle('focus', FOCUS);
+    document.body.classList.toggle('lowzoom', map.getZoom() < 10);
+    const fb = document.querySelector('.btnfocus'); if (fb) fb.classList.toggle('on', FOCUS);
+    if (typeof borderLayer !== 'undefined') borderLayer.eachLayer((l) => l.setStyle && l.setStyle({ weight: FOCUS ? 4 : 2.5 }));
+  };
+  const focusCtl = L.control({ position: 'topright' });
+  focusCtl.onAdd = () => { const b = L.DomUtil.create('button', 'btn3d btnfocus'); b.textContent = 'FOC'; b.title = 'Focus mode: target first, quiet posts faded (click for the full sensor mesh)'; L.DomEvent.disableClickPropagation(b);
+    b.onclick = () => { FOCUS = !FOCUS; try { localStorage.setItem('lg-focus', FOCUS ? 'on' : 'off'); } catch (e) { /* ignore */ } applyFocus(); }; return b; };
+  focusCtl.addTo(map);
+  map.on('zoomend', applyFocus);
   let FOLLOW = false;
   const followCtl = L.control({ position: 'topright' });
   followCtl.onAdd = () => { const b = L.DomUtil.create('button', 'btnfollow'); b.textContent = 'FOLLOW'; b.title = 'Camera follows the UAV (3D)'; L.DomEvent.disableClickPropagation(b); b.onclick = () => { FOLLOW = !FOLLOW; b.classList.toggle('on', FOLLOW); if (FOLLOW && m3) m3.easeTo({ zoom: Math.max(m3.getZoom(), 13.2), pitch: 72, duration: 600 }); }; return b; };
@@ -326,6 +341,7 @@
   const borderLayer = L.layerGroup([
     L.geoJSON(border, { style: { color: '#ffffff', weight: 2.5, opacity: 0.9 } }).bindTooltip(`${TL.meta.site.line_label}, operating segment`),
   ]);
+  setTimeout(applyFocus, 0);
 
   const priorLayer = L.geoJSON(grid, {
     style: (f) => ({ stroke: false, fillColor: C.t1, fillOpacity: Math.max(0, (f.properties.prior - 0.1)) * 0.45 }),
@@ -1468,6 +1484,7 @@
     const tfill = uavSrc ? C.hostile : 'rgba(0,0,0,.7)';
     const tsym = atSea ? SYM.hboat(C.hostile, tfill) : SYM.hvehicle(C.hostile, tfill);
     trkKey = key;
+    setTimeout(() => trkMk && trkMk.getElement() && trkMk.getElement().classList.add('trkmk'), 0);
     trkMk = L.marker([tr.pos[1], tr.pos[0]], { icon: symIcon(tsym, 18, atSea ? 18 : 22, tr.phase ? tr.phase.toUpperCase() : atSea ? 'BOAT' : (uavSrc ? '' : 'TRK')) })
       .bindTooltip(`Tracked vehicle, source: ${uavSrc ? 'UAV auto-track' : tr.source === 'posts' ? 'ground posts' : 'none (coasting)'}<br>Kalman filter, ${tr.fixes} fixes, ±${(tr.sigma_km * 2).toFixed(2)} km`).addTo(predLayer);
   }
@@ -2025,6 +2042,7 @@
       if (spoof === 2) st = 'spoof';
       const key = st + (ji >= 40 ? '+' : '');
       if (m.state !== key) { m.state = key; m.setIcon(postIcon(st, ji >= 40)); }
+      { const el = m.getElement(); if (el) el.classList.toggle('pquiet', st === 'ok' && !rf); }
       const bl = TL.posts[k].baseline ? TL.posts[k].baseline[Number(f.t.slice(11, 13))] : 0;
       m.setTooltipContent(`<b>${TL.posts[k].id}</b> <span style="color:var(--t2)">simulated</span><br>jamInd ${ji}/255 (learned normal for this hour: ${bl}${bl ? `, alert on +40 above it` : ''}), C/N0 ${cn0} dB-Hz<br>OSNMA ${osnma}, spoofDetState ${spoof}<br>drift ${drift ?? 'no fix'} m, RF ${rf ? 'yes' : 'no'}${r[6] != null ? `<br>bearing ${Math.round(r[6])}° ±${r[7]}°` : ''}${GAL ? (() => { const g = galTrack(galAt(Date.parse(f.t)).sats, cn0); return `<br><span style="color:#7dffb0">real</span> Galileo in view ${g.length}, tracking ${g.filter((x) => x.tracked).length} (orbits from the broadcast ephemeris)`; })() : ''}${LC.posts && LC.posts[TL.posts[k].id] ? `<br><span style="color:#7dffb0">real</span> land cover within 1 km: ${Object.entries(LC.posts[TL.posts[k].id]).slice(0, 3).map(([c, v]) => `${c} ${Math.round(v)}%`).join(', ')} <span class="muted">(ESA WorldCover, Sentinel-1/2)</span>` : ''}`);
       if (rf) m.rf.addTo(rfLayer);

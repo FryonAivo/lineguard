@@ -733,3 +733,10 @@ details.why[open] > summary::before { content: '▾ '; }
 #feed small.fdet { display: none; margin-top: 2px; color: var(--muted, #8a9299); font: 400 10.5px/1.35 var(--mono); }
 #feed li.open small.fdet { display: block; }
 #feed li { cursor: pointer; }
+
+body.focus .pquiet { opacity: .22; }
+body.focus.lowzoom .pquiet { opacity: .12; }
+body.focus .trkmk { z-index: 900 !important; }
+body.focus .trkmk .sym svg { transform: scale(1.45); filter: drop-shadow(0 0 4px rgba(255, 77, 64, .9)); }
+body.focus .trkmk .sym .lbl { font-weight: 700; }
+.btnfocus.on { color: #000; background: var(--t2); }
