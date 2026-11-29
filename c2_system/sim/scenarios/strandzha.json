@@ -4,7 +4,7 @@
   "day0": "2026-11-20",
   "utc_offset": "+02:00",
   "start": "21:30",
-  "end": "23:50",
+  "end": "23:59",
   "step_s": 30,
   "posts": {
     "comment": "Front line ~1.5 km in from the border, ~5 km spacing; rear line 5 km in, shifted half a step (zigzag). Extended west past Lesovo (26.45E).",
@@ -8362,7 +8362,7 @@
   "false_positives": [
     {
       "post": "P05",
-      "at": "22:50",
+      "at": "22:15",
       "jam_ind": 70,
       "frames": 2
     }
@@ -8476,8 +8476,8 @@
         "start": "21:30",
         "cuas": {
           "eirp_dbm": 30,
-          "on": "22:40",
-          "off": "22:43",
+          "on": "23:21",
+          "off": "23:24",
           "note": "counter-UAS GNSS jammer, declared ON in its reports"
         },
         "short": "Army C-UAS",
@@ -8507,8 +8507,8 @@
         "lag_s": 35,
         "jammer_eirp_dbm": 30,
         "window": {
-          "on": "23:24",
-          "off": "23:38"
+          "on": "23:26",
+          "off": "23:40"
         },
         "extrapolation": true
       }
@@ -8522,8 +8522,8 @@
     "road_factor": 0.5,
     "border_km": 2.5,
     "benign_truck": {
-      "depart": "22:44",
-      "off": "22:58",
+      "depart": "23:50",
+      "off": "23:59",
       "speed_kmh": 50,
       "eirp_dbm": 33,
       "length_km": 8,

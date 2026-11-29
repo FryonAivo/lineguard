@@ -1326,7 +1326,7 @@ def run(sc, layout, mode):
                 ctx_f, mask_f, move_f, move = last[1], last[2], last[4], last[5] + " (held)"
             if ctx_f < 1:
                 mit_state["last_ctx"] = (lp, ctx_f, mask_f, t, move_f, move.replace(" (held)", ""))
-            if uav and st_prev and dist_km(to_ll(st_prev["xy"]), lp) <= 2.0:
+            if uav and st_prev and not stopped and dist_km(to_ll(st_prev["xy"]), lp) <= 2.0:  # once the target is held, no exemption
                 ctx_f, move = 1.0, "target already cued and tracked (no reduction)"
             if bft_out and bft_out.get("class") == "unknown_near_friendly":
                 ctx_f, move = 1.0, "next to a friendly patrol (no reduction)"  # blue force alert overrides

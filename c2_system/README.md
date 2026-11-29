@@ -47,10 +47,10 @@ Each field has its own network and scenario (`sim/scenarios/<id>.json`, real lin
 
 | Field | Posts | First CUE | CONFIRMED | Depth |
 | --- | --- | --- | --- | --- |
-| strandzha | 52 | 22:32 | 23:03 | deep (the land RF add-on story) |
-| blacksea | 22 (Lineguard RF add-on) + 12 Blue Border (MOCK) | 21:40 | 21:57 | sea: the Blue Border integration proof |
-| evros | 34 | 21:50 | 22:06 | config preset |
-| podlasie | 57 | 22:08 | 22:34 | config preset |
+| strandzha | 52 | 22:32 | 22:48 | deep (the land RF add-on story) |
+| blacksea | 22 (Lineguard RF add-on) + 12 Blue Border (MOCK) | 21:40 | 21:56 | sea: the Blue Border integration proof |
+| evros | 34 | 21:50 | 22:03 | config preset |
+| podlasie | 57 | 22:08 | 22:31 | config preset |
 
 Every site uses the same scenario pattern (simulated): a group crosses on a documented channel with radios (on the coast: a boat lands first), a pickup van, a single-post jamming false positive, the same RF activity in a low-prior area that only reaches Watch (contrast), a jammer shadowing a patrol (escalation, extrapolation), and a drone-link detection (roadmap).
 
@@ -97,18 +97,19 @@ Fleet view (header button "Fleet", or click a base on the map): every drone base
 
 ## Blue force tracking (simulated)
 
-Friendly patrols (F1 Border Police, F2 Frontex) send signed, encrypted position reports with Galileo OSNMA-authenticated positions and the state of their own emitters. The fusion ignores only a friendly's own declared emitter: at 22:40 F1 switches on its counter-UAS jammer, the posts hear it, the fix matches F1 and that one alert is suppressed. Nothing else near a friendly is ignored: at 23:24 a vehicle with a jammer shadows F1 ~300 m behind; F1 declares no emitter and its own GNSS gets jammed, so the jammer is flagged as hostile next to F1 and the crew is alerted. F2 stops reporting at 23:03 and is flagged silent after 3 min. This avoids a beacon that blinds sensors around patrols, which a smuggler could exploit by driving behind one.
+Friendly units (F1 Army anti-drone team, F2 Frontex) send signed, encrypted position reports with Galileo OSNMA-authenticated positions and the state of their own emitters. The fusion ignores only a friendly's own declared emitter: at 23:21, after the main event is resolved, F1 switches on its counter-UAS jammer, the posts hear it, the fix matches F1 and that one alert is suppressed. Nothing else near a friendly is ignored: at 23:26 a vehicle with a jammer shadows F1 ~300 m behind; F1 declares no emitter and its own GNSS gets jammed, so the jammer is flagged as hostile next to F1 and the crew is alerted. F2 stops reporting at 23:03 and is flagged silent after 3 min. This avoids a beacon that blinds sensors around patrols, which a smuggler could exploit by driving behind one.
 
 ## Scenario beats (Strandzha, simulated)
 
 1. Day −10: T1 change: the documented channel's stretch behind the border gets corridor prior 0.85.
 2. 21:40: the guided group crosses on foot with UHF radios; posts P22/R22 hear faint bursts → WATCH.
 3. ~22:22: the group waits at the first road; radio exchange with the pickup van's driver (bursts every 30 s), phones at the end → coordination + prior → CUE 22:32 → UAV tasked.
-4. 22:55: the group boards the van; the UAV finds the van, operator CONFIRMED 23:03 (learning-loop label logged).
-5. 22:40: friendly patrol F1's declared counter-UAS jammer → suppressed. 22:50: single-post jamming false positive at P05 → no escalation.
+4. 22:47: the UAV has the target in thermal, operator CONFIRMED 22:48 (learning-loop label logged); a Border Police ground patrol is dispatched and follows the UAV's position. It is on scene at 23:18 and the target is stopped and RESOLVED at 23:20. No jammer is involved: the chase is radio only, so the posts keep Galileo throughout.
+5. 22:15 (before the CUE): single-post jamming false positive at P05 → no escalation.
 6. 23:00: the same radio and phone activity on a road in a low-prior area → WATCH only. That is why T1 matters.
-7. 23:24: a vehicle with a GNSS jammer shadows F1 → flagged hostile (escalation, an extrapolation).
+7. 23:21: the Army anti-drone team F1 switches on its declared counter-UAS jammer → matched to F1, suppressed. 23:26: a vehicle with a GNSS jammer shadows F1 → flagged hostile (escalation, an extrapolation).
 8. 23:35: a small drone's control link heard by the posts (roadmap, simulated).
+9. 23:50: a harmless truck with a strong in-cab GPS blocker (33 dBm, assumed) drives a public road → settlement / road filters keep it below Watch, still logged.
 
 ## Black Sea: the Blue Border integration proof (simulated)
 
@@ -116,7 +117,7 @@ The sea field shows Lineguard as a fusion layer on top of the existing system, *
 
 ## Interception (simulated)
 
-After CONFIRMED the response is dispatched: on the sea field the fastest Blue Border / Border Police responder (land patrol Nesebar, MOCK), on land a Border Police ground patrol from the UAV's base town (assumed, 60 km/h). It drives the shared road network to the drawn target, re-planning every 2 min; "on scene" within 300 m, "handover" 2 min later, which releases the UAV. The T3 card shows the ETA, then the time to interdiction from the CUE. Times per field (dispatched → on scene): Strandzha 23:03 → 23:30, Black Sea 21:40 → 22:06, Evros 22:06 → 22:32, Podlasie 22:34 → 23:01.
+After CONFIRMED the response is dispatched: on the sea field the fastest Blue Border / Border Police responder (land patrol Nesebar, MOCK), on land a Border Police ground patrol from the UAV's base town (assumed, 60 km/h). It drives the shared road network to the drawn target, re-planning every 2 min; "on scene" within 300 m, "handover" 2 min later, which releases the UAV. The T3 card shows the ETA, then the time to interdiction from the CUE. Times per field (dispatched → on scene): Strandzha 22:48 → 23:18, Black Sea 21:40 → 22:06, Evros 22:03 → 22:30, Podlasie 22:31 → 22:58.
 
 ## Mock connectors
 
