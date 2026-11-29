@@ -1148,7 +1148,7 @@ def run(sc, layout, mode):
             fr_frame.append({"id": fr["id"], "label": fr["label"], "short": fr.get("short", fr["id"]), "pos": [round(v, 5) for v in (fr.get("last_pos") or x["pos"])],
                              "auth": fr.get("last_auth"), "silent": x["silent"], "cuas": x["cuas"] and not x["silent"],
                              "since": fr["last_report"].strftime("%H:%M") if fr["last_report"] else None})
-        if loc:
+        if loc and not loc.get("kind"):  # blue-force matching is about jammers, not radio fixes
             match_r = max(1.0, loc["a_km"])
             near = [x for x in fr_frame if not x["silent"] and dist_km(x["pos"], [loc["lon"], loc["lat"]]) <= match_r]
             own = [x for x in near if x["cuas"] and x["auth"] == "OSNMA OK"]

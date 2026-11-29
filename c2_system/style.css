@@ -699,3 +699,11 @@ details.why[open] > summary::before { content: '▾ '; }
 .passkv.brief { margin-bottom: 2px; }
 
 .bar.rfbar { background: var(--t2); }
+
+.fpline { margin: 6px 0 0; padding: 4px 8px; border-left: 3px solid var(--hostile); font-size: 12px; color: var(--text, #e8edf1); background: rgba(217, 59, 48, .12); }
+.fpline b { color: var(--hostile); font-weight: 600; margin-right: 6px; text-transform: uppercase; font-size: 10.5px; letter-spacing: .04em; }
+#alerts li.anewer { list-style: none; padding: 4px 0; }
+#alerts li.anewer button { width: 100%; font: 600 11px var(--mono); color: #fff; background: rgba(217, 59, 48, .35); border: 1px solid var(--hostile); padding: 5px; cursor: pointer; }
+#alerts li.others { list-style: none; margin-top: 8px; }
+#alerts li.others summary { cursor: pointer; font: 600 11px var(--mono); color: var(--muted, #8a9299); padding: 4px 0; }
+#alerts li.others ul { padding: 0; margin: 0; }

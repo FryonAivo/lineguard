@@ -583,7 +583,7 @@
       } else if (p.type === 'tasking') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'cue', ms: e.ms, last: e.ms, at, sev: 'critical', status: 'active', posts: [], title: `CUE: ${d.asset} tasked`, note: d.reason || '' });
         const j = ALERTS.filter((x) => (x.kind === 'jam' || x.kind === 'rf') && e.ms - x.ms <= 30 * 60e3 && kmBetween(x.at, at) <= 15).pop();
-        if (j) { j.sev = 'high'; j.note = 'Escalated to CUE'; }
+        if (j) j.escMs = e.ms; // shown as "Escalated to CUE" only once the playhead has reached the cue
       } else if (p.type === 'confirmation' && d.result === 'RELEASED') {
         ALERTS.push({ id: `a${ALERTS.length}`, kind: 'clear', ms: e.ms, last: e.ms, at, sev: 'info', status: 'active', posts: [], title: 'Situation cleared: UAV returning to base', note: d.finding || '' });
       } else if (p.type === 'confirmation' && d.result === 'CONFIRMED') {
@@ -621,7 +621,7 @@
       ALERTS.push(...buildAlerts(evs, fd));
       ALERTS.sort((a, b) => a.ms - b.ms);
       alertKey = '';
-      if (typeof liveMs !== 'undefined') renderAlerts(liveMs);
+      if (typeof liveMs !== 'undefined') renderAlerts();
     }).catch(() => {});
   }, 1500 + k * 700));
   // scenario-local clock (the scenario's UTC offset, not the viewer's time zone)
@@ -677,33 +677,53 @@
     map.setView([a.at[1], a.at[0]], Math.max(map.getZoom(), 12));
     if (document.body.classList.contains('is3d') && m3) m3.jumpTo({ center: a.at });
   }
-  function renderAlerts(nowMs) {
-    // Alerts come from the live feed: the list and the pop-ups follow the live edge, whatever the
-    // playhead is showing (replay or an archived recording), so nothing new is ever missed.
-    nowMs = typeof liveMs === 'number' && liveOn ? liveMs : nowMs;
-    const vis = ALERTS.filter((a) => a.ms <= nowMs);
-    if (liveOn) vis.filter((a) => a.ms > lastAlertMs && a.status === 'active').forEach((a) => { toast(a); beep(a.sev); });
-    lastAlertMs = Math.max(lastAlertMs, nowMs);
-    const unacked = vis.filter((a) => a.status === 'active' && !acked.has(a.id));
+  // The alert list follows the PLAYHEAD: scrubbed back, it shows only what had happened by then, with a
+  // button for what arrived since. Pop-ups and sound follow the live edge, so nothing new is missed.
+  // This field's alerts come first; other fields are opt-in ("other theaters") and grouped below.
+  let playheadMs = null;
+  const otherBox = document.getElementById('othertheaters');
+  otherBox.addEventListener('change', () => { alertKey = ''; renderAlerts(); });
+  const alertItem = (a, viewMs) => {
+    const st = a.status !== 'active' ? a.status : acked.has(a.id) ? 'acknowledged' : 'new';
+    const esc = a.escMs != null && viewMs >= a.escMs && a.status === 'active';
+    const sev = esc ? 'high' : a.sev, note = esc ? 'Escalated to CUE' : a.note;
+    return `<li class="alert sev-${sev} st-${st}" data-id="${a.id}">
+        <div class="arow"><span class="t">${tLocal(a.ms)}</span><b class="sev">${sev}</b><span class="ast">${st}</span>
+        ${st === 'new' ? `<button class="ack" data-id="${a.id}">Ack</button>` : ''}</div>
+        <div class="atitle">${alertLine(a)}</div>${note ? `<div class="anote">${note}</div>` : ''}
+        ${a.field ? `<div class="afield">${a.field.name}</div>` : ''}</li>`;
+  };
+  function renderAlerts() {
+    const liveNow = typeof liveMs === 'number' && liveOn ? liveMs : (playheadMs ?? -Infinity);
+    const behind = typeof liveOn !== 'undefined' && liveOn && playheadMs != null && (archiveRec || !atLive());
+    const viewMs = behind && !archiveRec ? playheadMs : liveNow;
+    const others = otherBox.checked;
+    if (liveOn) ALERTS.filter((a) => a.ms > lastAlertMs && a.ms <= liveNow && a.status === 'active' && (others || !a.field)).forEach((a) => { toast(a); beep(a.sev); });
+    lastAlertMs = Math.max(lastAlertMs, liveNow);
+    const own = ALERTS.filter((a) => !a.field && a.ms <= viewMs);
+    const oth = others ? ALERTS.filter((a) => a.field && a.ms <= viewMs) : [];
+    const newer = behind ? ALERTS.filter((a) => !a.field && a.ms > viewMs && a.ms <= liveNow).length : 0;
+    const unacked = own.filter((a) => a.status === 'active' && !acked.has(a.id));
     alertCount.textContent = unacked.length ? unacked.length : '';
     alertCount.className = `acount${unacked.some((a) => SEV_RANK[a.sev] >= 3) ? ' hot' : ''}`;
-    const key = vis.map((a) => a.id + (acked.has(a.id) ? 'k' : '')).join();
+    const key = [...own, ...oth].map((a) => a.id + (acked.has(a.id) ? 'k' : '') + (a.escMs != null && viewMs >= a.escMs ? 'e' : '')).join() + `|${newer}|${others}`;
     if (key === alertKey) return;
     alertKey = key;
-    if (!vis.length) { alertList.innerHTML = '<li class="empty">No alerts yet.</li>'; return; }
-    alertList.innerHTML = vis.slice().reverse().map((a) => {
-      const st = a.status !== 'active' ? a.status : acked.has(a.id) ? 'acknowledged' : 'new';
-      return `<li class="alert sev-${a.sev} st-${st}" data-id="${a.id}">
-        <div class="arow"><span class="t">${tLocal(a.ms)}</span><b class="sev">${a.sev}</b><span class="ast">${st}</span>
-        ${st === 'new' ? `<button class="ack" data-id="${a.id}">Ack</button>` : ''}</div>
-        <div class="atitle">${alertLine(a)}</div>${a.note ? `<div class="anote">${a.note}</div>` : ''}
-        <div class="afield">${FIELD.name}</div></li>`;
-    }).join('');
+    const newerBtn = newer ? `<li class="anewer"><button id="alertslive">${newer} newer since this moment · GO LIVE</button></li>` : '';
+    const ownHtml = own.length ? own.slice().reverse().map((a) => alertItem(a, viewMs)).join('') : '<li class="empty">No alerts in this field yet.</li>';
+    const othHtml = oth.length ? `<li class="others"><details><summary>Other theaters (${oth.length})</summary><ul>${oth.slice().reverse().map((a) => alertItem(a, viewMs)).join('')}</ul></details></li>` : '';
+    alertList.innerHTML = newerBtn + ownHtml + othHtml;
+    const lb = document.getElementById('alertslive');
+    if (lb) lb.onclick = () => badge.click();
     alertList.querySelectorAll('li.alert').forEach((li) => li.addEventListener('click', (ev) => {
       const a = ALERTS.find((x) => x.id === li.dataset.id);
-      if (ev.target.classList.contains('ack')) { acked.add(a.id); alertKey = ''; renderAlerts(nowMs, false); return; }
+      if (ev.target.classList.contains('ack')) { acked.add(a.id); alertKey = ''; renderAlerts(); return; }
       jumpTo(a);
     }));
+  }
+  // force protection: blue-force / escalation alerts active at the playhead (shown next to the threat state)
+  function fpAlert(ms) {
+    return ALERTS.filter((a) => !a.field && a.kind === 'bft' && a.status === 'active' && a.ms <= ms && ms - a.ms <= 15 * 60e3).pop() || null;
   }
   document.querySelectorAll('#feedsec .tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('#feedsec .tabs [data-tab]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
@@ -1916,7 +1936,10 @@
     ].join(' · ')}${cx.factor < 1 ? ` → score ×${cx.factor}` : ', no reduction'}</span>` : '');
 
     renderFeed(nowMs, flash);
-    if (!liveOn) renderAlerts(nowMs);
+    playheadMs = nowMs;
+    renderAlerts();
+    { const fp = fpAlert(nowMs), el = document.getElementById('fpline');
+      el.hidden = !fp; if (fp) el.innerHTML = `<b>Force protection · ${fp.sev}</b> ${fp.title}`; }
     renderCards(nowMs, f);
     document.getElementById('statusline').innerHTML = threatNote(threatTop, f, nowMs);
     update3d(f, 'step');
@@ -2126,7 +2149,7 @@
     if (liveTs != null && liveMs < tEnd) liveMs = Math.min(tEnd, liveMs + (ts - liveTs));
     if (win && atLive() && prev <= win.b && liveMs > win.b - (win.b - win.a) * 0.05) { const d = liveMs - prev; win = { a: win.a + d, b: win.b + d }; }
     liveTs = ts;
-    if (ts - (liveTick.ui || 0) > 250) { liveTick.ui = ts; updateDvr(); renderAlerts(liveMs); }
+    if (ts - (liveTick.ui || 0) > 250) { liveTick.ui = ts; updateDvr(); renderAlerts(); }
     requestAnimationFrame(liveTick);
   }
   const startLive = () => { if (!liveOn) { liveOn = true; requestAnimationFrame(liveTick); } };

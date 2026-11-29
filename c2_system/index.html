@@ -53,6 +53,7 @@
     <div class="ladder" id="ladder" hidden>
       <span data-s="NONE">None</span><span data-s="WATCH">Watch</span><span data-s="CUE">Cue</span><span data-s="CONFIRMED">Confirmed</span>
     </div>
+    <p id="fpline" class="fpline" hidden title="Force protection: blue-force and electronic-warfare alerts, separate from the threat state of the grid cells"></p>
     <p id="statusline" class="action">All quiet.</p>
     <details class="why"><summary>Why</summary><p id="scoreline" class="muted"></p><p id="fix" class="muted"></p></details>
   </section>
@@ -74,6 +75,7 @@
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="feed" class="on" aria-selected="true">Events</button>
       <button role="tab" data-tab="alerts" aria-selected="false">Alerts <span id="alertcount" class="acount"></span></button>
+      <label class="snd" title="Show alerts from the other fields of operations, grouped below this field's"><input type="checkbox" id="othertheaters"> other theaters</label>
       <label class="snd" title="Sound on new alerts"><input type="checkbox" id="alertsound" checked> sound</label>
     </div>
     <ul id="feed"><li class="empty">Nothing yet. Press play.</li></ul>
