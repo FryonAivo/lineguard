@@ -205,6 +205,7 @@
     { id: 'blacksea', name: 'Black Sea coast · Burgas–Varna', live: true },
     { id: 'evros', name: 'Evros · Greece–Turkey', live: true },
     { id: 'podlasie', name: 'Podlasie · Poland–Belarus', live: true },
+    { id: 'strandzha-map', name: 'Strandzha · border map only', live: true, quiet: true },
   ];
   const FIELD = FIELDS.find((x) => x.id === new URLSearchParams(location.search).get('field')) || FIELDS[0];
   const fieldSel = document.getElementById('field');
@@ -233,6 +234,12 @@
     return;
   }
   bootStep('field', FIELD.name.toUpperCase());
+  if (FIELD.quiet) {  // border map only: no scenario, so no event jumps and no T1 prior in the tier key
+    document.body.classList.add('quietfield');
+    document.querySelector('footer .jumps')?.remove();
+    const t1k = document.querySelector('header .tier.t1');
+    if (t1k) t1k.innerHTML = '<b>T1</b> Sentinel-2 real · no changes shown';
+  }
   // Fixed sensor configuration: two staggered post lines, servo-swept directional antenna on every post.
   const MODE = 'servo';
   const [border, posts, grid, t1, TL] = await Promise.all([
@@ -646,7 +653,7 @@
   function renderFeed(nowMs, flash) {
     const visible = events.filter((e) => e.ms <= nowMs);
     if (visible.length === shownEvents) return;
-    if (!visible.length) { feed.innerHTML = '<li class="empty">Nothing yet. Press play.</li>'; shownEvents = 0; return; }
+    if (!visible.length) { feed.innerHTML = `<li class="empty">${FIELD.quiet ? 'Border map only: no scenario, no events.' : 'Nothing yet. Press play.'}</li>`; shownEvents = 0; return; }
     const added = visible.length - Math.max(shownEvents, 0);
     shownEvents = visible.length;
     feed.innerHTML = visible.slice().reverse().map((e, i) => {
@@ -738,7 +745,7 @@
   const ALERTS = buildAlerts(events, null);
   // The other fields of operations keep running in the background: their alerts arrive here too, tagged
   // with the field, and a click switches to that field at that moment.
-  const loadOtherAlerts = () => FIELDS.filter((x) => x.id !== FIELD.id && x.live).forEach((fd, k) => setTimeout(() => {
+  const loadOtherAlerts = () => FIELDS.filter((x) => x.id !== FIELD.id && x.live && !x.quiet).forEach((fd, k) => setTimeout(() => {
     load(`data/${fd.id}/timeline.json`).then((tl) => {
       const evs = tl.events.map((e) => ({ ...e, ms: Date.parse(e.properties.time) }));
       ALERTS.push(...buildAlerts(evs, fd));
@@ -2475,6 +2482,7 @@
   // they show in the feed and as low alerts and never escalate, which is what the fusion should do with them.
   let nextRandomMs = null;
   function randomEvents() {
+    if (FIELD.quiet) return;  // border map only: no detections at all
     if (nextRandomMs == null) nextRandomMs = liveMs + (3 + Math.random() * 5) * 60e3;
     while (liveMs >= nextRandomMs && nextRandomMs <= tEnd) {
       const k = Math.floor(Math.random() * TL.posts.length), p = TL.posts[k], rf = Math.random() < 0.6;
@@ -2799,7 +2807,7 @@
     if (!map.getPane('imagery')) map.createPane('imagery').style.zIndex = 250; // above base tiles, below vectors
     const S2_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg';
     const ESRI_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-    const t1p = t1.features[0].properties;
+    const t1p = t1.features[0]?.properties;  // undefined in a quiet field with no T1 changes
     const day = (iso) => iso.slice(0, 10);
     const ageTxt = (ms) => { const d = Math.round((day0 - ms) / 864e5); return d < 1 ? 'same day' : d < 60 ? `${d} days before ${DAY0_LABEL}` : d < 730 ? `${Math.round(d / 30)} months before ${DAY0_LABEL}` : `${Math.round(d / 365)} years before ${DAY0_LABEL}`; };
     const SRC = [
@@ -2813,22 +2821,22 @@
         layer: L.tileLayer(ESRI_URL, { pane: 'imagery', className: 'img-esri', maxZoom: 19, maxNativeZoom: 18, attribution: 'Esri World Imagery (stand-in for T3)' }),
         rows: [['Date', '<span data-live="date">Varies by area. Turn on to look it up here.</span>'], ['Resolution', '<span data-live="res">About 0.3 to 1 m, varies by area</span>'], ['Source', '<span data-live="src">Esri World Imagery (commercial providers)</span>'], ['Quality', 'Stands in for a T3 UAV or VHR capture. Not tasked, not of this event.']],
       },
-      {
+      ...(t1p ? [{
         id: 't1', name: 'Scenario prior (synthetic)', tag: t1p.details.placeholder ? 'simulated' : 'real', on: true, opacity: 1, vector: true, short: `${day(t1p.time)}, ${ageTxt(Date.parse(t1p.time))}`,
         layer: t1Layer, set: (o) => t1Layer.eachLayer((l) => l.setStyle({ opacity: o })),
         rows: [['Date', `${day(t1p.time)}, ${ageTxt(Date.parse(t1p.time))}`], ['Resolution', '10 m inputs'], ['Source', t1p.source], ['Quality', t1p.details.placeholder ? 'Synthetic: the stretch of a documented channel (simulated history) that sets the corridor prior. Not a satellite detection.' : `Confidence ${t1p.confidence}.`]],
-      },
+      }] : []),
       ...(t1Real.features.length ? [{
         id: 't1real', name: 'Real Sentinel-2 change', tag: 'real', on: true, opacity: 1, vector: true,
         short: `${t1Real.features.length} forest-loss areas, ${t1Real.features.filter((f) => f.properties.details.linear).length} linear`,
         layer: t1RealLayer, set: (o) => t1RealLayer.eachLayer((l) => l.setStyle({ opacity: o, fillOpacity: 0.25 * o })),
         rows: [['Date', t1Real.features[0].properties.source.replace(/^.*difference /, '').replace(/ \(tile.*$/, '')], ['Resolution', '20 m analysis of 10 m bands'], ['Source', 'Copernicus Sentinel-2 L2A (public AWS archive), forest mask ESA WorldCover'], ['Quality', `Not ground-truthed. Cloud-free pixels only (SCL 4/5 on all dates). ${t1Real.meta.method}. Yellow = elongated (possible new track), green = other forest loss. Not ground-truthed.`]],
       }] : []),
-      {
+      ...(t1p ? [{
         id: 'prior', name: 'T1 corridor prior', tag: 'derived', on: true, opacity: 1, vector: true, short: '1 km cells, from T1 changes',
         layer: priorLayer, set: (o) => priorLayer.eachLayer((l) => { l.options.fo0 ??= l.options.fillOpacity; l.setStyle({ fillOpacity: l.options.fo0 * o }); }),
         rows: [['Date', `From the ${day(t1p.time)} change product`], ['Resolution', '1 km grid cells'], ['Source', 'Computed from T1 changes'], ['Quality', 'Raises the score of cells on known tracks.']],
-      },
+      }] : []),
       {
         id: 'paths', name: 'Incident and route history', tag: 'simulated', on: true, opacity: 1, vector: true, group: 'Databases',
         short: `<span data-live="kpcount">${kp.feats.length} entries</span>`,

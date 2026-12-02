@@ -44,6 +44,7 @@ Each field has its own network and scenario (`sim/scenarios/<id>.json`, real lin
 | blacksea | Coastline, Nesebar to Varna | west (land) | Nesebar |
 | evros | GR–TR border | west | Orestiada |
 | podlasie | PL–BY border | west | Sokółka |
+| strandzha-map | BG–TR border (same as strandzha) | north | none: border map only, no scenario |
 
 | Field | Posts | First CUE | CONFIRMED | Depth |
 | --- | --- | --- | --- | --- |
@@ -51,6 +52,8 @@ Each field has its own network and scenario (`sim/scenarios/<id>.json`, real lin
 | blacksea | 22 (Lineguard RF add-on) + 12 Blue Border (MOCK) | 21:40 | 21:56 | sea: the Blue Border integration proof |
 | evros | 34 | 21:50 | 22:03 | config preset |
 | podlasie | 57 | 22:08 | 22:31 | config preset |
+
+`strandzha-map` is the Strandzha network with no scenario: real border, AOI, roads and settlements, the 52 posts reporting idle readings (simulated), no actors, no T1 prior or change polygons, no detections, cues or tasking. Built from `data/strandzha/` by `python3 c2_system/sim/map_only.py`.
 
 Every site uses the same scenario pattern (simulated): a group crosses on a documented channel with radios (on the coast: a boat lands first), a pickup van, a single-post jamming false positive, the same RF activity in a low-prior area that only reaches Watch (contrast), a jammer shadowing a patrol (escalation, extrapolation), and a drone-link detection (roadmap).
 
